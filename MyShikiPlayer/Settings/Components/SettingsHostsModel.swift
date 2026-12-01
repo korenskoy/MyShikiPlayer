@@ -26,6 +26,8 @@ import SwiftUI
 
 @MainActor
 final class SettingsHostsModel: ObservableObject {
+    static let kodikAPIPresets = [KodikConfiguration.default.apiHost, "v1.kod-api.com"]
+
     enum Field: Hashable {
         case shikimoriAPI
         case shikimoriOAuth
@@ -84,6 +86,11 @@ final class SettingsHostsModel: ObservableObject {
         case .kodikReferer:
             return KodikHostsStore.isAcceptableInput(kodikRefererDraft)
         }
+    }
+
+    func selectKodikAPIHost(_ host: String) {
+        kodikAPIDraft = host
+        commit(.kodikAPI)
     }
 
     /// Persists the draft for `field` if it is valid. Empty draft removes the

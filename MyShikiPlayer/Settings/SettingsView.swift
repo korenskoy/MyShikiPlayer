@@ -113,13 +113,7 @@ struct SettingsView: View {
                     isValid: hostsModel.isValid(.shikimoriOAuth),
                     onCommit: { hostsModel.commit(.shikimoriOAuth) }
                 )
-                hostField(
-                    title: "Kodik API",
-                    placeholder: hostsModel.placeholder(.kodikAPI),
-                    text: $hostsModel.kodikAPIDraft,
-                    isValid: hostsModel.isValid(.kodikAPI),
-                    onCommit: { hostsModel.commit(.kodikAPI) }
-                )
+                kodikAPIField
                 hostField(
                     title: "Kodik Referer",
                     placeholder: hostsModel.placeholder(.kodikReferer),
@@ -147,6 +141,25 @@ struct SettingsView: View {
         }
     }
 
+    private var kodikAPIField: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            hostField(
+                title: "Kodik API",
+                placeholder: hostsModel.placeholder(.kodikAPI),
+                text: $hostsModel.kodikAPIDraft,
+                isValid: hostsModel.isValid(.kodikAPI),
+                onCommit: { hostsModel.commit(.kodikAPI) }
+            )
+            HStack(spacing: 8) {
+                ForEach(SettingsHostsModel.kodikAPIPresets, id: \.self) { host in
+                    Button(host) { hostsModel.selectKodikAPIHost(host) }
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+    }
+
     @ViewBuilder
     private func hostField(
         title: String,
@@ -160,6 +173,7 @@ struct SettingsView: View {
                 .font(.dsLabel(11, weight: .semibold))
                 .foregroundStyle(theme.fg2)
             TextField(placeholder, text: text)
+                .accessibilityLabel(title)
                 .textFieldStyle(.roundedBorder)
                 .disableAutocorrection(true)
                 .onSubmit(onCommit)

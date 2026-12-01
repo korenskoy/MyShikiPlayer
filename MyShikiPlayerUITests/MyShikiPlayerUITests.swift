@@ -35,6 +35,28 @@ final class MyShikiPlayerUITests: XCTestCase {
     }
 
     @MainActor
+    func testKodikDomainPresetsAndCustomFieldAreVisible() throws {
+      let app = XCUIApplication()
+      app.launch()
+
+      let profile = app.buttons["Профиль"]
+      try XCTSkipUnless(profile.waitForExistence(timeout: 10), "Тесту нужна активная сессия Shikimori.")
+      profile.click()
+      app.buttons["Настройки"].click()
+
+      let domains = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Домены")).firstMatch
+      XCTAssertTrue(domains.waitForExistence(timeout: 5))
+      let customField = app.textFields["Kodik API"]
+      let wasCollapsed = !customField.exists
+      if wasCollapsed { domains.click() }
+      defer { if wasCollapsed { domains.click() } }
+
+      XCTAssertTrue(customField.waitForExistence(timeout: 5))
+      XCTAssertTrue(app.buttons["kodik-api.com"].exists)
+      XCTAssertTrue(app.buttons["v1.kod-api.com"].exists)
+    }
+
+    @MainActor
     func testLaunchPerformance() throws {
         // This measures how long it takes to launch your application.
         measure(metrics: [XCTApplicationLaunchMetric()]) {

@@ -171,6 +171,7 @@ struct AppTopBar: View {
                 )
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Профиль")
         .help("Профиль")
     }
 
