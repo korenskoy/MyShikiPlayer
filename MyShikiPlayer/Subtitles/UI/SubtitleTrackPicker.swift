@@ -42,7 +42,7 @@ struct SubtitleTrackPicker: View {
     Text(group.language.groupTitle)
       .font(.dsLabel(10, weight: .bold))
       .tracking(1.5)
-      .foregroundStyle(.secondary)
+      .foregroundStyle(Color.white.opacity(0.5))
       .padding(.horizontal, 10)
       .padding(.top, 8)
       .padding(.bottom, 2)
