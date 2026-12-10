@@ -32,10 +32,7 @@ struct LibraryView: View {
     private let sortOptions: [AnimeOrder] = [.ranked, .airedOn]
 
     private var variant: Binding<CatalogVariant> {
-        Binding(
-            get: { CatalogVariant(rawValue: variantRaw) ?? .grid },
-            set: { variantRaw = $0.rawValue }
-        )
+        CatalogVariant.binding(raw: $variantRaw)
     }
 
     private var order: Binding<AnimeOrder?> {

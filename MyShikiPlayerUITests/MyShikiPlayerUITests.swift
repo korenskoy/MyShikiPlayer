@@ -5,6 +5,7 @@
 //  Created by Антон Коренской on 07.04.2026.
 //
 
+import Carbon.HIToolbox
 import XCTest
 
 final class MyShikiPlayerUITests: XCTestCase {
@@ -54,6 +55,58 @@ final class MyShikiPlayerUITests: XCTestCase {
       XCTAssertTrue(customField.waitForExistence(timeout: 5))
       XCTAssertTrue(app.buttons["kodik-api.com"].exists)
       XCTAssertTrue(app.buttons["v1.kod-api.com"].exists)
+    }
+
+    @MainActor
+    func testSearchTabOpensSectionAndShortcutRefocusesField() throws {
+      let app = XCUIApplication()
+      app.launch()
+
+      let searchTab = app.buttons["Поиск"]
+      try XCTSkipUnless(searchTab.waitForExistence(timeout: 10), "Тесту нужна активная сессия Shikimori.")
+      searchTab.click()
+
+      let field = app.textFields["searchQuery"]
+      XCTAssertTrue(field.waitForExistence(timeout: 5))
+      XCTAssertTrue(app.staticTexts["Поиск"].exists)
+
+      field.typeText("x")
+      XCTAssertTrue((field.value as? String)?.hasSuffix("x") == true)
+
+      app.typeKey(.escape, modifierFlags: [])
+      app.typeKey(.escape, modifierFlags: [])
+      let emptyValue = field.value as? String
+      app.typeKey(localizedKey(kVK_ANSI_X, fallback: "x"), modifierFlags: [])
+      XCTAssertEqual(field.value as? String, emptyValue)
+
+      app.activate()
+      app.windows["main"].typeKey(localizedKey(kVK_ANSI_K, fallback: "k"), modifierFlags: .command)
+      field.typeText("x")
+      XCTAssertEqual(field.value as? String, "x")
+      app.typeKey(.escape, modifierFlags: [])
+    }
+
+    // XCUITest needs a character that the active keyboard layout can type.
+    private func localizedKey(_ keyCode: Int, fallback: String) -> String {
+      guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+            let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return fallback }
+
+      let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue()
+      guard let bytes = CFDataGetBytePtr(data) else { return fallback }
+
+      let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
+      var deadKey: UInt32 = 0
+      var length = 0
+      var character: UniChar = 0
+      let result = withExtendedLifetime(data) {
+        UCKeyTranslate(
+          layout, UInt16(keyCode), UInt16(kUCKeyActionDown), 0, UInt32(LMGetKbdType()),
+          OptionBits(kUCKeyTranslateNoDeadKeysMask), &deadKey, 1, &length, &character
+        )
+      }
+
+      guard result == noErr, length == 1, character > 127 else { return fallback }
+      return String(decoding: [character], as: UTF16.self)
     }
 
     @MainActor

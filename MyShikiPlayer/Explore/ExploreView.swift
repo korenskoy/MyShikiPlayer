@@ -103,7 +103,7 @@ struct ExploreView: View {
                             .onAppear {
                                 if item.id == model.items.last?.id {
                                     guard let config = auth.configuration else { return }
-                                    model.loadMoreIfNeeded(configuration: config, filter: filter)
+                                    model.loadMoreIfNeeded(configuration: config)
                                 }
                             }
                     }

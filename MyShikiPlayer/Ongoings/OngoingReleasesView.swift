@@ -115,7 +115,7 @@ struct OngoingReleasesView: View {
             // the grid has something to show.
             guard displayedItems.count < 10 else { return }
             guard let config = auth.configuration else { return }
-            model.loadMoreIfNeeded(configuration: config, filter: filter)
+            model.loadMoreIfNeeded(configuration: config)
         }
     }
 
@@ -224,7 +224,7 @@ struct OngoingReleasesView: View {
     private func prefetchIfNeeded(_ item: AnimeListItem) {
         guard item.id == displayedItems.last?.id else { return }
         guard let config = auth.configuration else { return }
-        model.loadMoreIfNeeded(configuration: config, filter: filter)
+        model.loadMoreIfNeeded(configuration: config)
     }
 
     private func openDetails(_ item: AnimeListItem) {

@@ -24,6 +24,17 @@ enum CatalogVariant: String, CaseIterable, Identifiable {
     }
 }
 
+extension CatalogVariant {
+    /// Binding from the raw `@AppStorage` value. Every screen persists its own
+    /// variant key, but the conversion is the same.
+    static func binding(raw: Binding<String>) -> Binding<CatalogVariant> {
+        Binding(
+            get: { CatalogVariant(rawValue: raw.wrappedValue) ?? .grid },
+            set: { raw.wrappedValue = $0.rawValue }
+        )
+    }
+}
+
 struct CatalogVariantToggle: View {
     @Environment(\.appTheme) private var theme
     @Binding var selection: CatalogVariant

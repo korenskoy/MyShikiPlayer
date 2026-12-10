@@ -3,7 +3,7 @@
 //  MyShikiPlayer
 //
 //  Sticky top bar: Wordmark + browser-style history (back/forward with
-//  hover-tooltip) + 5 navigation tabs + search-pill (⌘K) + avatar.
+//  hover-tooltip) + navigation tabs + avatar.
 //  Replaces the NavigationSplitView sidebar.
 //
 
@@ -21,7 +21,6 @@ struct AppTopBar: View {
     var isDetailVisible: Bool = false
     var onGoBack: () -> Void = {}
     var onGoForward: () -> Void = {}
-    var onOpenSearch: () -> Void = {}
     /// Tapping a nav tab must always reset deep state (open detail / sub-screen),
     /// even when the chosen branch equals the current one — otherwise SwiftUI
     /// skips `.onChange(selectedBranch)` and the user gets stuck on the detail
@@ -39,9 +38,6 @@ struct AppTopBar: View {
                 .padding(.leading, 8)
 
             Spacer(minLength: 16)
-
-            searchPill
-                .frame(width: 280)
 
             trailingActions
         }
@@ -83,9 +79,7 @@ struct AppTopBar: View {
             onSelectBranch(branch)
         } label: {
             HStack(spacing: 7) {
-                if let icon = DSIconName(rawValue: branch.iconName) {
-                    DSIcon(name: icon, size: 14, weight: .medium)
-                }
+                DSIcon(name: branch.icon, size: 14, weight: .medium)
                 if showLabel {
                     Text(branch.title)
                         .font(.dsBody(13, weight: .medium))
@@ -103,44 +97,8 @@ struct AppTopBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(branch.title)
         .help(branch.title)
-    }
-
-    // MARK: - Search trigger
-
-    private var searchPill: some View {
-        Button(action: onOpenSearch) {
-            HStack(spacing: 8) {
-                DSIcon(name: .search, size: 15, weight: .medium)
-                    .foregroundStyle(theme.fg3)
-                Text("Найти аниме, студию, тег…")
-                    .font(.dsBody(13))
-                    .foregroundStyle(theme.fg3)
-                Spacer()
-                Text("⌘K")
-                    .font(.dsMono(10, weight: .semibold))
-                    .foregroundStyle(theme.fg3)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .stroke(theme.line, lineWidth: 1)
-                    )
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(theme.chipBg)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(theme.line, lineWidth: 1)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Открыть поиск (⌘K)")
     }
 
     // MARK: - Trailing: progress + avatar

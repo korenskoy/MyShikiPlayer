@@ -18,7 +18,7 @@ struct CatalogHeader: View {
     @Binding var ascending: Bool
     /// Grid/dense/rows switch. Screens with a single card layout pass nil.
     var variant: Binding<CatalogVariant>?
-    var orderOptions: [AnimeOrder] = [.ranked, .airedOn, .popularity]
+    var orderOptions: [AnimeOrder]? = [.ranked, .airedOn, .popularity]
     let activeFacetLabels: [String]
     let onResetFilters: () -> Void
 
@@ -44,17 +44,21 @@ struct CatalogHeader: View {
             Spacer(minLength: 12)
 
             HStack(spacing: 8) {
-                CatalogSortChips(
-                    order: $order,
-                    ascending: $ascending,
-                    options: orderOptions
-                )
+                if let orderOptions {
+                    CatalogSortChips(
+                        order: $order,
+                        ascending: $ascending,
+                        options: orderOptions
+                    )
+                }
 
                 if let variant {
-                    Rectangle()
-                        .fill(theme.line)
-                        .frame(width: 1, height: 20)
-                        .padding(.horizontal, 4)
+                    if orderOptions != nil {
+                        Rectangle()
+                            .fill(theme.line)
+                            .frame(width: 1, height: 20)
+                            .padding(.horizontal, 4)
+                    }
 
                     CatalogVariantToggle(selection: variant)
                 }

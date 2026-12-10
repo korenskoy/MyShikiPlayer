@@ -5,7 +5,7 @@
 
 import Foundation
 
-struct AnimeListQuery: Sendable {
+struct AnimeListQuery: Sendable, Equatable {
     var page: Int? = nil
     var limit: Int? = nil
     var order: String? = nil

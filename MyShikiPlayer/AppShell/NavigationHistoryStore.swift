@@ -31,6 +31,7 @@ final class NavigationHistoryStore: ObservableObject {
     /// just applied.
     private(set) var isNavigating: Bool = false
 
+    private let defaults: UserDefaults
     private let maxStackSize = 50
     /// Bumped to v2 when `Entry` gained `socialTab`/`socialTopic`. Old v1
     /// payloads cannot be decoded by the new schema, so we just start fresh.
@@ -38,7 +39,8 @@ final class NavigationHistoryStore: ObservableObject {
 
     // MARK: - Lifecycle
 
-    init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         load()
     }
 
@@ -60,6 +62,18 @@ final class NavigationHistoryStore: ObservableObject {
     var nextEntry: Entry? {
         guard cursor >= 0, cursor < stack.count - 1 else { return nil }
         return stack[cursor + 1]
+    }
+
+    /// The screen a detail should be restored on top of: the nearest
+    /// non-detail entry before the cursor. Meaningful only when the current
+    /// entry is a `.detail`; callers use it before applying a back/forward step.
+    var detailOrigin: Entry? {
+        guard cursor > 0 else { return nil }
+
+        return stack[..<cursor].reversed().first { entry in
+            if case .detail = entry { return false }
+            return true
+        }
     }
 
     // MARK: - Mutations
@@ -151,11 +165,11 @@ final class NavigationHistoryStore: ObservableObject {
     private func persist() {
         let payload = Persisted(stack: stack, cursor: cursor)
         guard let data = try? JSONEncoder().encode(payload) else { return }
-        UserDefaults.standard.set(data, forKey: persistKey)
+        defaults.set(data, forKey: persistKey)
     }
 
     private func load() {
-        guard let data = UserDefaults.standard.data(forKey: persistKey),
+        guard let data = defaults.data(forKey: persistKey),
               let payload = try? JSONDecoder().decode(Persisted.self, from: data)
         else { return }
         // Sanitize in case the persisted cursor is out of bounds.

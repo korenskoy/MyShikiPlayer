@@ -24,10 +24,7 @@ struct CatalogView: View {
     @State private var openedDetailShikimoriId: Int?
 
     private var variant: Binding<CatalogVariant> {
-        Binding(
-            get: { CatalogVariant(rawValue: variantRaw) ?? .grid },
-            set: { variantRaw = $0.rawValue }
-        )
+        CatalogVariant.binding(raw: $variantRaw)
     }
 
     private var order: Binding<AnimeOrder?> {
@@ -210,7 +207,7 @@ struct CatalogView: View {
     private func prefetchIfNeeded(_ item: AnimeListItem) {
         guard item.id == model.items.last?.id else { return }
         guard let config = auth.configuration else { return }
-        model.loadMoreIfNeeded(configuration: config, filter: filter)
+        model.loadMoreIfNeeded(configuration: config)
     }
 
     private func scheduleReload() {
@@ -224,15 +221,7 @@ struct CatalogView: View {
     }
 
     private func resetAllFilters() {
-        filter.selectedKinds.removeAll()
-        filter.selectedStatuses.removeAll()
-        filter.selectedRatings.removeAll()
-        filter.selectedDurations.removeAll()
-        filter.selectedSeasons.removeAll()
-        filter.selectedOrigins.removeAll()
-        filter.selectedGenreIds.removeAll()
-        filter.selectedStudioIds.removeAll()
-        filter.selectedMyListStatuses.removeAll()
+        filter.clearFacets()
         scheduleReload()
     }
 

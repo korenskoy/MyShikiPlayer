@@ -44,6 +44,7 @@ final class AnimeFilterViewModel: ObservableObject {
     @Published var searchText: String
 
     private var subscriptions: Set<AnyCancellable> = []
+    private var persistTask: Task<Void, Never>?
 
     init(scope: String = "default") {
         self.scope = scope
@@ -167,6 +168,11 @@ final class AnimeFilterViewModel: ObservableObject {
     }
 
     func reset() {
+        clearFacets()
+        searchText = ""
+    }
+
+    func clearFacets() {
         selectedKinds = []
         selectedStatuses = []
         selectedRatings = []
@@ -183,7 +189,14 @@ final class AnimeFilterViewModel: ObservableObject {
         licensedOnly = false
         excludeCensored = false
         minScore = nil
-        searchText = ""
+    }
+
+    /// Writes the current state without waiting for the debounce, keeping the
+    /// change observation intact.
+    func flushPersistence() {
+        persistTask?.cancel()
+        persistTask = nil
+        persist()
     }
 
     // MARK: - Toggling helpers
@@ -244,11 +257,19 @@ final class AnimeFilterViewModel: ObservableObject {
 
     private func observeChanges() {
         objectWillChange
-            .debounce(for: .milliseconds(250), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.persist()
+                self?.schedulePersist()
             }
             .store(in: &subscriptions)
+    }
+
+    private func schedulePersist() {
+        persistTask?.cancel()
+        persistTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            self?.persist()
+        }
     }
 
     private func persist() {
