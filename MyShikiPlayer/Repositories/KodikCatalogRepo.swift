@@ -52,9 +52,12 @@ final class KodikCatalogRepo: KodikCatalogRepository {
 
     /// Synchronous access to the cache without network. allowStale — also
     /// returns expired entries (for SWR "what we had" display while a
-    /// refresh runs in the background).
+    /// refresh runs in the background). An empty catalog is never returned:
+    /// it is a negative result, not cached data, and must not block a retry.
     func cachedCatalog(shikimoriId: Int, allowStale: Bool = false) -> [KodikCatalogEntry]? {
-        allowStale ? cache.getStale(shikimoriId) : cache.get(shikimoriId)
+        let entries = allowStale ? cache.getStale(shikimoriId) : cache.get(shikimoriId)
+        guard let entries, !entries.isEmpty else { return nil }
+        return entries
     }
 
     /// Main entry point: cached value (if TTL is valid) or a fresh request.
@@ -66,7 +69,7 @@ final class KodikCatalogRepo: KodikCatalogRepository {
         forceRefresh: Bool = false
     ) async throws -> [KodikCatalogEntry] {
         let client = client ?? KodikClient(session: session)
-        if !forceRefresh, let cached = cache.get(shikimoriId) {
+        if !forceRefresh, let cached = cachedCatalog(shikimoriId: shikimoriId) {
             NetworkLogStore.shared.logUIEvent(
                 "kodik_catalog_repo_hit shikimori_id=\(shikimoriId) entries=\(cached.count)"
             )
@@ -91,13 +94,29 @@ final class KodikCatalogRepo: KodikCatalogRepository {
             defer { self?.pending.removeValue(forKey: shikimoriId) }
             do {
                 let entries = try await client.loadCatalog(shikimoriId: shikimoriId, token: token)
-                self?.cache.set(entries, for: shikimoriId)
-                if let strongSelf = self {
-                    DiskBackup.save(cache: strongSelf.cache, filename: Self.diskFilename)
+                // A successful-but-empty response is a negative result: do not
+                // cache it, otherwise one unlucky response locks the title out
+                // of playback for the whole TTL (and, via DiskBackup, across
+                // launches).
+                if entries.isEmpty {
+                    self?.cache.invalidate(shikimoriId)
+                    if let strongSelf = self {
+                        // Keep the disk copy in sync: otherwise a previous
+                        // non-empty entry comes back after a restart.
+                        DiskBackup.save(cache: strongSelf.cache, filename: Self.diskFilename)
+                    }
+                    NetworkLogStore.shared.logUIEvent(
+                        "kodik_catalog_repo_empty shikimori_id=\(shikimoriId)"
+                    )
+                } else {
+                    self?.cache.set(entries, for: shikimoriId)
+                    if let strongSelf = self {
+                        DiskBackup.save(cache: strongSelf.cache, filename: Self.diskFilename)
+                    }
+                    NetworkLogStore.shared.logUIEvent(
+                        "kodik_catalog_repo_cached shikimori_id=\(shikimoriId) entries=\(entries.count)"
+                    )
                 }
-                NetworkLogStore.shared.logUIEvent(
-                    "kodik_catalog_repo_cached shikimori_id=\(shikimoriId) entries=\(entries.count)"
-                )
                 return entries
             } catch {
                 NetworkLogStore.shared.logAppError(
