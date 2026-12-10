@@ -194,13 +194,16 @@ struct DetailsHero: View {
                 DSButton(
                     vm.isPreparingPlayback
                         ? "Открываем эпизод \(vm.nextEpisodeToWatch)…"
-                        : "Смотреть эпизод \(vm.nextEpisodeToWatch)",
+                        : (vm.canWatch ? "Смотреть эпизод \(vm.nextEpisodeToWatch)" : "Нет доступных источников"),
                     variant: .primary,
                     size: .large,
                     icon: .play,
                     isLoading: vm.isPreparingPlayback,
                     action: onWatch
                 )
+                .disabled(!vm.canWatch)
+                .opacity(vm.canWatch ? 1 : 0.5)
+                .help(vm.canWatch ? "Открыть плеер" : "Нет доступных источников для просмотра")
             }
 
             statusButton

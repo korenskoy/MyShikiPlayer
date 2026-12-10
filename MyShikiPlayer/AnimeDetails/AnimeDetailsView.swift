@@ -156,7 +156,7 @@ struct AnimeDetailsView: View {
                     EpisodeGrid(
                         episodeCount: vm.episodeCount,
                         watchedUpTo: vm.userEpisodesWatched,
-                        episodesWithSources: vm.episodesWithSources,
+                        availability: vm.episodeAvailability,
                         episodePreviews: vm.episodePreviews,
                         episodeDurationMinutes: vm.detail?.duration,
                         onTap: openEpisode(_:)
@@ -293,7 +293,7 @@ struct AnimeDetailsView: View {
     // MARK: - Actions
 
     private func openEpisode(_ episode: Int) {
-        guard !vm.isPreparingPlayback else { return }
+        guard !vm.isPreparingPlayback, vm.canPlay(episode: episode) else { return }
         Task {
             await vm.preparePlayback(episode: episode)
             // Episode sync with Shikimori — 85% threshold inside PlaybackSession,

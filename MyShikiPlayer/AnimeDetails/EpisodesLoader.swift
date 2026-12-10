@@ -12,6 +12,22 @@
 
 import Foundation
 
+/// Which episodes of the selected translation can actually be played.
+/// `isKnown` is false until a detail snapshot with the Kodik catalog has been
+/// applied — until then every episode stays optimistically playable.
+struct EpisodeAvailability: Equatable {
+    let isKnown: Bool
+    let episodes: Set<Int>
+
+    func canPlay(_ episode: Int) -> Bool {
+        !isKnown || episodes.contains(episode)
+    }
+
+    var hasPlayable: Bool {
+        !isKnown || !episodes.isEmpty
+    }
+}
+
 @MainActor
 enum EpisodesLoader {
     /// Best-guess number of episodes for the picker. Order:

@@ -19,7 +19,7 @@ struct EpisodeGrid: View {
 
     let episodeCount: Int
     let watchedUpTo: Int
-    let episodesWithSources: Set<Int>
+    let availability: EpisodeAvailability
     /// Episode number → preview image URL (YouTube thumbnail).
     let episodePreviews: [Int: URL]
     /// Episode duration in minutes.
@@ -181,7 +181,7 @@ struct EpisodeGrid: View {
 
     private func compactTile(for episode: Int) -> some View {
         let watched = episode <= watchedUpTo
-        let available = episodesWithSources.isEmpty || episodesWithSources.contains(episode)
+        let available = availability.canPlay(episode)
         let current = episode == (watchedUpTo + 1) && available
 
         return Button {
@@ -267,7 +267,7 @@ struct EpisodeGrid: View {
 
     private func card(for episode: Int) -> some View {
         let watched = episode <= watchedUpTo
-        let available = episodesWithSources.isEmpty || episodesWithSources.contains(episode)
+        let available = availability.canPlay(episode)
         let current = episode == (watchedUpTo + 1) && available
         let preview = episodePreviews[episode]
 

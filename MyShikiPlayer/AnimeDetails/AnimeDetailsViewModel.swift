@@ -109,6 +109,22 @@ final class AnimeDetailsViewModel: ObservableObject {
         EpisodesLoader.uniqueStudiosCount(catalogEntries: catalogEntries)
     }
 
+    /// The catalog is "known" once a detail snapshot has been applied.
+    /// An empty catalog from a failed Kodik fetch is indistinguishable from a
+    /// genuinely empty one at this layer, so consumers stay optimistic before
+    /// this point and treat an empty result as "nothing to watch" after it.
+    var isCatalogKnown: Bool { detail != nil }
+
+    var episodeAvailability: EpisodeAvailability {
+        EpisodeAvailability(isKnown: isCatalogKnown, episodes: episodesWithSources)
+    }
+
+    /// False only when the catalog is known and no episode of the selected
+    /// translation has a source. Stays optimistic while the catalog loads.
+    var canWatch: Bool { episodeAvailability.hasPlayable }
+
+    func canPlay(episode: Int) -> Bool { episodeAvailability.canPlay(episode) }
+
     /// Episode previews from `/api/animes/{id}/videos`, filtered by
     /// `kind == "episode_preview"`. Key is episode number (from `name`,
     /// usually a zero-padded string like "07").
@@ -145,9 +161,16 @@ final class AnimeDetailsViewModel: ObservableObject {
     }
 
     /// Next episode for the "Watch" button (userEpisodesWatched + 1, clamped).
+    /// Skips ahead to the next episode that actually has a source, and wraps
+    /// to the earliest one when nothing later is available.
     var nextEpisodeToWatch: Int {
-        let next = userEpisodesWatched + 1
-        return max(1, min(next, episodeCount))
+        let next = max(1, min(userEpisodesWatched + 1, episodeCount))
+        let availability = episodeAvailability
+        guard availability.isKnown, !availability.episodes.isEmpty else { return next }
+        if availability.episodes.contains(next) { return next }
+        return availability.episodes.filter { $0 >= next }.min()
+            ?? availability.episodes.min()
+            ?? next
     }
 
     // MARK: - Load
@@ -399,7 +422,7 @@ final class AnimeDetailsViewModel: ObservableObject {
     /// select + load source. Opening the NSWindow is done by the caller
     /// (PlayerWindowCoordinator) — AppKit is not pulled in here.
     func preparePlayback(episode: Int) async {
-        guard let detail else { return }
+        guard let detail, canPlay(episode: episode) else { return }
         isPreparingPlayback = true
         defer { isPreparingPlayback = false }
         await session.prepare(
@@ -413,4 +436,3 @@ final class AnimeDetailsViewModel: ObservableObject {
         session.loadSelectedSource(autoPlay: false)
     }
 }
-

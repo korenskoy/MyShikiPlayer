@@ -437,6 +437,35 @@ final class AnimeDetailsViewModelTests: XCTestCase {
 }
 
 extension AnimeDetailsViewModelTests {
+    func testCanWatchFalseWhenCatalogLoadedWithoutSources() async {
+        let viewModel = await loaded(detail: makeDetail(episodes: 12, episodesAired: 12))
+
+        XCTAssertTrue(viewModel.isCatalogKnown)
+        XCTAssertFalse(viewModel.canWatch)
+        XCTAssertFalse(viewModel.canPlay(episode: 1))
+    }
+
+    func testCanWatchTrueWhileCatalogNotLoaded() {
+        let viewModel = makeViewModel(repository: StubAnimeDetailsRepository(), shikimoriId: 1)
+
+        XCTAssertFalse(viewModel.isCatalogKnown)
+        XCTAssertTrue(viewModel.canWatch)
+        XCTAssertTrue(viewModel.canPlay(episode: 1))
+    }
+
+    func testNextEpisodeToWatchSkipsToEpisodeWithSource() async {
+        let viewModel = await loaded(
+            detail: makeDetail(
+                episodes: 12,
+                episodesAired: 12,
+                userRate: UserRateREST(id: 1, score: nil, status: "watching", episodes: 2, rewatches: 0)
+            ),
+            catalog: [makeCatalogEntry(translationId: 1, episodes: [5, 6])]
+        )
+
+        XCTAssertEqual(viewModel.nextEpisodeToWatch, 5)
+    }
+
     func testMarkEpisodeWatchedUsesKnownTotalForCompletion() async {
         let cases: [(total: Int?, status: String?)] = [(12, nil), (nil, nil), (0, nil), (8, "completed"), (7, nil)]
 
