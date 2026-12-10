@@ -2,7 +2,7 @@
 
 Нативное macOS-приложение для просмотра аниме через [Shikimori](https://shikimori.one) и [Kodik](https://kodik.cc). Написано на Swift / SwiftUI.
 
-![MyShikiPlayer — главный экран](screenshots/screenshot_01.webp)
+![MyShikiPlayer — раздел поиска](screenshots/screenshot_01.webp)
 
 ## Возможности
 
