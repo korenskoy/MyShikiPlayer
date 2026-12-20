@@ -37,9 +37,12 @@ struct ExploreView: View {
             .frame(width: 240)
         }
         .padding(12)
-        .task(id: auth.profile?.id) {
+        .task(id: auth.configuration?.apiBaseURL) {
             guard let config = auth.configuration else { return }
             filterCatalog.loadIfNeeded(configuration: config)
+        }
+        .task(id: auth.profile?.id) {
+            guard let config = auth.configuration else { return }
             model.reload(configuration: config, filter: filter)
         }
         .onChange(of: filter.searchText) { _ in

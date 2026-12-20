@@ -94,10 +94,13 @@ struct OngoingReleasesView: View {
         .padding(.vertical, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.bg)
+        .task(id: auth.configuration?.apiBaseURL) {
+            guard let config = auth.configuration else { return }
+            filterCatalog.loadIfNeeded(configuration: config)
+        }
         .task(id: auth.profile?.id) {
             guard let config = auth.configuration else { return }
             applyScreenDefaults()
-            filterCatalog.loadIfNeeded(configuration: config)
             if let userId = auth.profile?.id {
                 myList.loadIfNeeded(configuration: config, userId: userId)
             }

@@ -66,7 +66,7 @@ struct FilterSidebarView: View {
                         if showsRating { ratingSection }
                         if showsOrigin { originSection }
                         if showsGenres { genresSection }
-                        if showsStudios && !catalog.studios.isEmpty { studiosSection }
+                        if showsStudios && (!catalog.studios.isEmpty || catalog.studiosLoadFailed) { studiosSection }
                         if showsFlags { flagsSection }
                         scoreSection
                     }
@@ -368,7 +368,10 @@ private struct GenresFilterSection: View {
         ) {
             VStack(alignment: .leading, spacing: 4) {
                 if catalog.genres.isEmpty {
-                    Text(catalog.isLoading ? "Загрузка..." : "Недостаточно данных")
+                    let emptyMessage = catalog.genresLoadFailed
+                        ? "Не удалось загрузить жанры"
+                        : "Недостаточно данных"
+                    Text(catalog.isLoading ? "Загрузка..." : emptyMessage)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 } else {
@@ -390,6 +393,13 @@ private struct GenresFilterSection: View {
                             .font(.system(size: 11))
                             .foregroundStyle(.tertiary)
                     }
+                }
+                if catalog.genresLoadFailed {
+                    Button("Повторить") { catalog.retryFailed() }
+                        .font(.system(size: 11))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityIdentifier("filterCatalog.retryGenres")
                 }
             }
         }
@@ -432,9 +442,18 @@ private struct StudiosFilterSection: View {
                     }
                 }
                 if filtered.isEmpty {
-                    Text(query.isEmpty ? "Начните вводить название" : "Ничего не найдено")
+                    Text(catalog.studios.isEmpty && catalog.studiosLoadFailed
+                        ? "Не удалось загрузить студии"
+                        : (query.isEmpty ? "Начните вводить название" : "Ничего не найдено"))
                         .font(.system(size: 11))
                         .foregroundStyle(.tertiary)
+                }
+                if catalog.studiosLoadFailed {
+                    Button("Повторить") { catalog.retryFailed() }
+                        .font(.system(size: 11))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityIdentifier("filterCatalog.retryStudios")
                 }
             }
         }

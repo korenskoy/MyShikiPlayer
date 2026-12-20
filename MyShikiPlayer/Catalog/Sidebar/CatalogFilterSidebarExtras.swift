@@ -102,9 +102,16 @@ extension CatalogFilterSidebar {
                 }
 
                 if visibleStudios.isEmpty {
-                    Text(catalog.studios.isEmpty ? "Список загружается…" : "Ничего не найдено")
+                    let emptyMessage = catalog.studiosLoadFailed
+                        ? "Не удалось загрузить студии"
+                        : "Список загружается…"
+                    Text(catalog.studios.isEmpty ? emptyMessage : "Ничего не найдено")
                         .font(.dsBody(11))
                         .foregroundStyle(theme.fg3)
+                }
+                if catalog.studiosLoadFailed {
+                    DSButton("Повторить", variant: .ghost, size: .small) { catalog.retryFailed() }
+                        .accessibilityIdentifier("filterCatalog.retryStudios")
                 }
             }
         }

@@ -72,9 +72,12 @@ struct CatalogView: View {
             }
         }
         .animation(.easeInOut(duration: 0.22), value: openedDetailShikimoriId)
-        .task(id: auth.profile?.id) {
+        .task(id: auth.configuration?.apiBaseURL) {
             guard let config = auth.configuration else { return }
             filterCatalog.loadIfNeeded(configuration: config)
+        }
+        .task(id: auth.profile?.id) {
+            guard let config = auth.configuration else { return }
             model.reload(configuration: config, filter: filter)
         }
     }

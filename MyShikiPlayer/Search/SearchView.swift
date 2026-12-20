@@ -78,7 +78,7 @@ struct SearchView: View {
     .padding(.vertical, 16)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .background(theme.bg)
-    .task(id: auth.profile?.id) {
+    .task(id: auth.configuration?.apiBaseURL) {
       guard let configuration = auth.configuration else { return }
       filterCatalog.loadIfNeeded(configuration: configuration)
     }

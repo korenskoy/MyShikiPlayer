@@ -99,6 +99,10 @@ struct CatalogFilterSidebar: View {
                     )
                 }
             }
+            if catalog.genresLoadFailed {
+                DSButton("Повторить", variant: .ghost, size: .small) { catalog.retryFailed() }
+                    .accessibilityIdentifier("filterCatalog.retryGenres")
+            }
         }
     }
 
