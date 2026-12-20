@@ -79,10 +79,13 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
       id: 2, url: nil, imageUrl: Bundle.main.url(forResource: "AppIcon", withExtension: "icns")?.absoluteString,
       playerUrl: nil, name: "02", kind: "episode_preview", hosting: nil
     )] : []
+    let fallbackRelated = arguments.contains("-similar-fallback-ui-test")
+    let related = arguments.contains("-similar-ui-test") || fallbackRelated ? [Self.relatedItem] : []
+    let relatedSource: AnimeDetailRepo.RelatedSource = fallbackRelated ? .genre : .similar
 
     return AnimeDetailRepo.Snapshot(
-      detail: detail, stats: nil, kodikCatalog: catalog, screenshots: [], videos: previews, related: [],
-      franchiseItems: [], kodikFailed: failed
+      detail: detail, stats: nil, kodikCatalog: catalog, screenshots: [], videos: previews,
+      related: related, franchiseItems: [], relatedSource: relatedSource, kodikFailed: failed
     )
   }
 
@@ -95,6 +98,12 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
   private static let kodik = KodikCatalogEntry(
     translation: KodikTranslation(id: 7, title: "Студия", kind: .voice),
     episodes: [1: "one", 3: "three"], fallbackLink: nil
+  )
+
+  private static let relatedItem = AnimeListItem(
+    id: 201, name: "Similar Offline", russian: "Похожий тайтл", image: nil, url: nil,
+    kind: "tv", score: "7.9", status: "released", episodes: 12, episodesAired: 12,
+    airedOn: nil, releasedOn: nil
   )
 
   func length(animeId: Int) async throws -> Int { 3 }

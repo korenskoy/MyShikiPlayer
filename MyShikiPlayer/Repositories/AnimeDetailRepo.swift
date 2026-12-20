@@ -61,6 +61,11 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
         subscribeToCacheEvents()
     }
 
+    enum RelatedSource: String, Codable, Sendable {
+        case similar
+        case genre
+    }
+
     struct Snapshot: Codable {
         let detail: AnimeDetail
         let stats: GraphQLAnimeStatsEntry?
@@ -69,9 +74,10 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
         let videos: [AnimeVideoREST]
         let related: [AnimeListItem]
         /// Other titles from the same Shikimori franchise, ordered by aired_on.
-        /// Distinct from `related` (which mixes genre + franchise) and rendered
-        /// as its own section in the details view.
+        /// Distinct from `related` (recommendations or genre fallback) and
+        /// rendered as its own section in the details view.
         let franchiseItems: [AnimeListItem]
+        let relatedSource: RelatedSource
         /// True when the last Kodik catalog load failed (network, token, etc.)
         /// as opposed to a successful response with zero entries.
         fileprivate(set) var kodikFailed: Bool
@@ -84,6 +90,7 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
             videos: [AnimeVideoREST],
             related: [AnimeListItem],
             franchiseItems: [AnimeListItem],
+            relatedSource: RelatedSource = .genre,
             kodikFailed: Bool = false
         ) {
             self.detail = detail
@@ -93,12 +100,12 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
             self.videos = videos
             self.related = related
             self.franchiseItems = franchiseItems
+            self.relatedSource = relatedSource
             self.kodikFailed = kodikFailed
         }
 
-        // Older on-disk snapshots predate `franchiseItems` and `kodikFailed` —
-        // decode them as empty/false when missing instead of failing the whole
-        // snapshot.
+        // Older on-disk snapshots predate `franchiseItems`, `relatedSource` and
+        // `kodikFailed` — decode them with safe defaults instead of failing.
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             detail = try c.decode(AnimeDetail.self, forKey: .detail)
@@ -106,8 +113,10 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
             kodikCatalog = try c.decode([KodikCatalogEntry].self, forKey: .kodikCatalog)
             screenshots = try c.decode([AnimeScreenshotREST].self, forKey: .screenshots)
             videos = try c.decode([AnimeVideoREST].self, forKey: .videos)
-            related = try c.decode([AnimeListItem].self, forKey: .related)
             franchiseItems = try c.decodeIfPresent([AnimeListItem].self, forKey: .franchiseItems) ?? []
+            let cached = try c.decode([AnimeListItem].self, forKey: .related)
+            related = AnimeDetailRepo.deduplicated(cached, excluding: Set(franchiseItems.map(\.id)).union([detail.id]))
+            relatedSource = try c.decodeIfPresent(RelatedSource.self, forKey: .relatedSource) ?? .genre
             kodikFailed = try c.decodeIfPresent(Bool.self, forKey: .kodikFailed) ?? false
         }
     }
@@ -197,13 +206,14 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
                 + " shots=\(shots.count) videos=\(videos.count) stats=\(statsLabel)"
             )
 
-            let relatedRaw = await Self.loadRelated(detail: detail, rest: rest)
+            let franchiseRaw = await Self.loadFranchise(detail: detail, rest: rest)
+            let relatedResult = await Self.loadRelated(
+                detail: detail, rest: rest, excluding: Set(franchiseRaw.map(\.id))
+            )
             let related = await PosterEnricher.shared.enriched(
                 configuration: configuration,
-                items: relatedRaw
+                items: relatedResult.items
             )
-
-            let franchiseRaw = await Self.loadFranchise(detail: detail, rest: rest)
             let franchiseItems = await PosterEnricher.shared.enriched(
                 configuration: configuration,
                 items: franchiseRaw
@@ -224,6 +234,7 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
                 videos: videos,
                 related: related,
                 franchiseItems: franchiseItems,
+                relatedSource: relatedResult.source,
                 kodikFailed: kodik.failed
             )
             self?.cache.set(snapshot, for: id)
@@ -337,40 +348,57 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
         return stale
     }
 
+    private struct RelatedResult {
+        let items: [AnimeListItem]
+        let source: RelatedSource
+    }
+
     private static func loadRelated(
         detail: AnimeDetail,
-        rest: ShikimoriRESTClient
-    ) async -> [AnimeListItem] {
-        var collected: [AnimeListItem] = []
-        var seen = Set<Int>([detail.id])
-        func append(_ items: [AnimeListItem]) {
-            for item in items where !seen.contains(item.id) && collected.count < 12 {
-                seen.insert(item.id)
-                collected.append(item)
+        rest: ShikimoriRESTClient,
+        excluding franchiseIds: Set<Int>
+    ) async -> RelatedResult {
+        let excluded = franchiseIds.union([detail.id])
+        if let similar = try? await rest.animeSimilar(id: detail.id) {
+            let items = deduplicated(similar, excluding: excluded)
+            if !items.isEmpty {
+                return RelatedResult(items: items, source: .similar)
             }
         }
 
-        if let firstGenre = detail.genres?.compactMap(\.id).first {
-            var q = AnimeListQuery()
-            q.limit = 12
-            q.genre = String(firstGenre)
-            q.kind = detail.kind
-            q.excludeIds = String(detail.id)
-            if let items = try? await rest.animes(query: q) { append(items) }
+        guard !Task.isCancelled, let firstGenre = detail.genres?.compactMap(\.id).first else {
+            return RelatedResult(items: [], source: .genre)
         }
-        if collected.count < 12, let franchise = detail.franchise, !franchise.isEmpty {
-            var q = AnimeListQuery()
-            q.limit = 12
-            q.franchise = franchise
-            q.excludeIds = String(detail.id)
-            if let items = try? await rest.animes(query: q) { append(items) }
+
+        var q = AnimeListQuery()
+        q.limit = 12
+        q.genre = String(firstGenre)
+        q.kind = detail.kind
+        q.excludeIds = String(detail.id)
+        let genreItems = (try? await rest.animes(query: q)) ?? []
+        return RelatedResult(items: deduplicated(genreItems, excluding: excluded), source: .genre)
+    }
+
+    nonisolated static let relatedLimit = 10
+
+    nonisolated private static func deduplicated(
+        _ items: [AnimeListItem],
+        excluding excluded: Set<Int>
+    ) -> [AnimeListItem] {
+        var seen = excluded
+        var result: [AnimeListItem] = []
+
+        for item in items where seen.insert(item.id).inserted {
+            result.append(item)
+            if result.count == relatedLimit { break }
         }
-        return collected
+
+        return result
     }
 
     /// Other titles from the same franchise, ordered by air date. Distinct
-    /// from `loadRelated` (genre + franchise mix) — this powers the dedicated
-    /// "Другие части" section. Returns empty if the title has no franchise id.
+    /// from `loadRelated` — this powers the dedicated "Другие части" section.
+    /// Returns empty if the title has no franchise id.
     /// Shikimori caps `/api/animes` at 50 items per page, so we paginate up
     /// to `desiredTotal` items.
     private static func loadFranchise(

@@ -109,6 +109,18 @@ final class ShikimoriRESTClient: Sendable {
         }
     }
 
+    /// Recommendations from the title card's "similar" endpoint.
+    func animeSimilar(id: Int) async throws -> [AnimeListItem] {
+        let url = apiBase.appendingPathComponent("api/animes/\(id)/similar")
+        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
+        try Self.throwIfNeeded(httpResp, data: data)
+        do {
+            return try Self.restDecoder.decode([AnimeListItem].self, from: data)
+        } catch {
+            throw ShikimoriAPIError.decoding(underlying: error, body: data)
+        }
+    }
+
     /// Full user profile (stats, common_info, etc.).
     func userProfile(id: Int) async throws -> UserProfile {
         let url = apiBase.appendingPathComponent("api/users/\(id)")

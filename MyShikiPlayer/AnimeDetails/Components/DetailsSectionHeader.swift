@@ -16,28 +16,41 @@ struct DetailsSectionHeader: View {
     let title: String
     let action: String?
     let isCollapsed: Binding<Bool>?
+    let titleAccessibilityIdentifier: String?
 
     init(
         title: String,
         action: String?,
-        isCollapsed: Binding<Bool>? = nil
+        isCollapsed: Binding<Bool>? = nil,
+        titleAccessibilityIdentifier: String? = nil
     ) {
         self.title = title
         self.action = action
         self.isCollapsed = isCollapsed
+        self.titleAccessibilityIdentifier = titleAccessibilityIdentifier
     }
 
     var body: some View {
         HStack(alignment: .lastTextBaseline, spacing: 12) {
-            Text(title)
-                .font(.dsTitle(22, weight: .bold))
-                .foregroundStyle(theme.fg)
-                .tracking(-0.3)
+            titleText
             Spacer(minLength: 12)
             rightCluster
         }
         .padding(.top, 32)
         .padding(.bottom, 14)
+    }
+
+    @ViewBuilder
+    private var titleText: some View {
+        let text = Text(title)
+            .font(.dsTitle(22, weight: .bold))
+            .foregroundStyle(theme.fg)
+            .tracking(-0.3)
+        if let titleAccessibilityIdentifier {
+            text.accessibilityIdentifier(titleAccessibilityIdentifier)
+        } else {
+            text
+        }
     }
 
     @ViewBuilder

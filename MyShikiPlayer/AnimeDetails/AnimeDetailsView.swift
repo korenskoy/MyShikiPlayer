@@ -305,8 +305,16 @@ extension AnimeDetailsView {
             }
 
             if !vm.related.isEmpty {
-                DetailsSectionHeader(title: "Похожее", action: nil)
-                SimilarSection(items: vm.related, onOpen: onOpenAnime)
+                DetailsSectionHeader(
+                    title: vm.relatedSectionTitle,
+                    action: nil,
+                    titleAccessibilityIdentifier: "details.relatedHeader"
+                )
+                SimilarSection(
+                    items: vm.related,
+                    onOpen: onOpenAnime,
+                    accessibilityPrefix: "details.related"
+                )
             }
         }
     }

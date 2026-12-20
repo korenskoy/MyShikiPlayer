@@ -6,7 +6,7 @@
 //  - AnimeDetail from Shikimori REST,
 //  - scoresStats + statusesStats from Shikimori GraphQL (for the community block),
 //  - Kodik catalog (for episode list and studio count),
-//  - related (through REST by genre + franchise).
+//  - related (REST /similar with genre fallback).
 //
 //  The playback layer (PlaybackSession) is driven externally — the VM only
 //  calls prepare/select/load and exposes session to the caller for opening
@@ -23,6 +23,7 @@ final class AnimeDetailsViewModel: ObservableObject {
     @Published private(set) var stats: GraphQLAnimeStatsEntry?
     var catalogEntries: [KodikCatalogEntry] { translations.kodik }
     @Published private(set) var related: [AnimeListItem] = []
+    @Published private(set) var relatedSource: AnimeDetailRepo.RelatedSource = .genre
     @Published private(set) var franchiseItems: [AnimeListItem] = []
     @Published private(set) var allScreenshots: [AnimeScreenshotREST] = []
     @Published private(set) var allVideos: [AnimeVideoREST] = []
@@ -157,6 +158,10 @@ final class AnimeDetailsViewModel: ObservableObject {
         return s
     }
 
+    var relatedSectionTitle: String {
+        relatedSource == .similar ? "Похожее" : "В том же жанре"
+    }
+
     /// Next episode for the "Watch" button (userEpisodesWatched + 1, clamped).
     /// Skip a gap only when neither catalog offers that episode.
     var nextEpisodeToWatch: Int { translations.nextEpisode }
@@ -263,6 +268,7 @@ final class AnimeDetailsViewModel: ObservableObject {
         allScreenshots = snapshot.screenshots
         allVideos = snapshot.videos
         related = snapshot.related
+        relatedSource = snapshot.relatedSource
         franchiseItems = snapshot.franchiseItems
 
         let recentLocalMutation = lastLocalUserRateMutationAt.map {
