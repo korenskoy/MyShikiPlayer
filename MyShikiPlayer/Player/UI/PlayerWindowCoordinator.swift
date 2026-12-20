@@ -10,6 +10,7 @@ import SwiftUI
 @MainActor
 final class PlayerWindowCoordinator: NSObject {
     private var playerWindow: NSWindow?
+    private var windowMode: PlayerWindowModeController?
     private var currentSession: PlaybackSession?
     private var onClose: (() -> Void)?
     private var sessionObserver: AnyCancellable?
@@ -32,16 +33,15 @@ final class PlayerWindowCoordinator: NSObject {
         }
 
         self.onClose = onClose
-        let rootView = PlayerView(
-            session: session, catalog: catalog, auth: auth,
-            autoWatchStatus: autoWatchStatus, onRetryAutoWatch: onRetryAutoWatch,
-            onRequestClose: { [weak self] in self?.closeWindow() }
-        )
 
-        if let playerWindow {
+        if let playerWindow, let windowMode {
             currentSession = session
             if let hosting = playerWindow.contentViewController as? NSHostingController<PlayerView> {
-                hosting.rootView = rootView
+                hosting.rootView = makePlayerView(
+                    session: session, catalog: catalog, auth: auth,
+                    autoWatchStatus: autoWatchStatus, onRetryAutoWatch: onRetryAutoWatch,
+                    windowMode: windowMode
+                )
             }
             bindWindowTitle(to: session)
             playerWindow.title = makeWindowTitle(for: session)
@@ -49,13 +49,23 @@ final class PlayerWindowCoordinator: NSObject {
             NSApp.activate(ignoringOtherApps: true)
             return
         }
+        if let playerWindow {
+            closeWindow()
+        }
 
         currentSession = session
+        let windowMode = PlayerWindowModeController()
+        self.windowMode = windowMode
+        let rootView = makePlayerView(
+            session: session, catalog: catalog, auth: auth,
+            autoWatchStatus: autoWatchStatus, onRetryAutoWatch: onRetryAutoWatch,
+            windowMode: windowMode
+        )
         let hosting = NSHostingController(rootView: rootView)
 
         let window = NSWindow(contentViewController: hosting)
         window.title = makeWindowTitle(for: session)
-        window.minSize = NSSize(width: 960, height: 620)
+        window.minSize = PlayerWindowModeController.normalMinSize
         window.setContentSize(NSSize(width: 1280, height: 800))
         window.styleMask.insert(.resizable)
         window.styleMask.insert(.miniaturizable)
@@ -71,6 +81,7 @@ final class PlayerWindowCoordinator: NSObject {
         // mechanism. The reference is dropped in `windowWillClose`.
         window.isReleasedWhenClosed = false
         window.delegate = self
+        windowMode.attach(to: window)
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -86,16 +97,36 @@ final class PlayerWindowCoordinator: NSObject {
 
 extension PlayerWindowCoordinator: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
+        if let window = notification.object as? NSWindow {
+            windowMode?.detach(from: window)
+        }
         currentSession?.closePlayback()
         onClose?()
         sessionObserver?.cancel()
         sessionObserver = nil
+        windowMode = nil
         playerWindow = nil
         currentSession = nil
     }
 }
 
 private extension PlayerWindowCoordinator {
+    func makePlayerView(
+        session: PlaybackSession,
+        catalog: TranslationCatalog,
+        auth: ShikimoriAuthController,
+        autoWatchStatus: AutoWatchSyncStatus,
+        onRetryAutoWatch: @escaping () -> Void,
+        windowMode: PlayerWindowModeController
+    ) -> PlayerView {
+        PlayerView(
+            session: session, catalog: catalog, auth: auth,
+            autoWatchStatus: autoWatchStatus, onRetryAutoWatch: onRetryAutoWatch,
+            onRequestClose: { [weak self] in self?.closeWindow() },
+            windowMode: windowMode
+        )
+    }
+
     func bindWindowTitle(to session: PlaybackSession) {
         sessionObserver?.cancel()
         sessionObserver = session.$selectedSource

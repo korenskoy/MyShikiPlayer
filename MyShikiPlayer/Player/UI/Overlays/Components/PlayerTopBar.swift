@@ -17,6 +17,7 @@ struct PlayerTopBar: View {
     let shareCurrentTime: () -> Double
     let onBack: () -> Void
     let onToggleAlwaysOnTop: () -> Void
+    let onToggleCompact: () -> Void
 
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
@@ -71,8 +72,25 @@ struct PlayerTopBar: View {
                 }
                 .buttonStyle(.plain)
                 .help(isAlwaysOnTop ? "Поверх других окон: вкл" : "Поверх других окон: выкл")
+                Button(action: onToggleCompact) {
+                    DSIcon(name: .pip, size: 14, weight: .semibold)
+                        .foregroundStyle(Color.white.opacity(0.7))
+                        .frame(width: 30, height: 30)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color.white.opacity(0.06))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .stroke(Color.white.opacity(0.15), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("Компактное окно поверх других")
+                .accessibilityLabel("Компактный режим")
+                .accessibilityIdentifier("player.compact.toggle")
             }
-            .frame(width: 120)
+            .frame(width: 158)
         }
         // Back button hugs the left edge; trailing stays aligned with the
         // bottom controls (28). The top inset keeps the button below the

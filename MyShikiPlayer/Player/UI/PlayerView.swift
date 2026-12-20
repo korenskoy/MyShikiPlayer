@@ -15,6 +15,7 @@ import SwiftUI
 
 struct PlayerView: View {
     @ObservedObject var session: PlaybackSession
+    @ObservedObject var windowMode: PlayerWindowModeController
     @State private var translations: PlaybackTranslations
     let auth: ShikimoriAuthController
     @ObservedObject var autoWatchStatus: AutoWatchSyncStatus
@@ -39,11 +40,13 @@ struct PlayerView: View {
         auth: ShikimoriAuthController,
         autoWatchStatus: AutoWatchSyncStatus,
         onRetryAutoWatch: @escaping () -> Void,
-        onRequestClose: (() -> Void)? = nil
+        onRequestClose: (() -> Void)? = nil,
+        windowMode: PlayerWindowModeController
     ) {
         self.auth = auth
         _translations = State(initialValue: PlaybackTranslations(catalog: catalog, session: session, inPlayer: true))
         self.session = session
+        self.windowMode = windowMode
         self.autoWatchStatus = autoWatchStatus
         self.onRetryAutoWatch = onRetryAutoWatch
         self.onRequestClose = onRequestClose
@@ -58,25 +61,39 @@ struct PlayerView: View {
                 store: subtitlesAssembly.store,
                 settings: subtitlesAssembly.settings
             )
+            .minimumScaleFactor(windowMode.isCompact ? 0.6 : 1)
 
-            ClassicPlayerOverlay(
-                session: session,
-                engine: session.engine,
-                isVisible: isOverlayVisible,
-                isAlwaysOnTop: alwaysOnTop,
-                shareContent: PlayerShareContent(
-                    shikimoriId: session.currentShikimoriId,
-                    episode: session.selectedSource?.episode,
-                    configuration: auth.configuration
-                ),
-                onRequestClose: requestClose,
-                onToggleAlwaysOnTop: { alwaysOnTop.toggle() }
-            )
-            // Match videoLayer: extend under the (transparent) title bar so the
-            // top gradient hugs the window edge instead of leaving a bright video
-            // strip above it. PlayerTopBar adds its own top inset to clear the
-            // traffic-light buttons.
-            .ignoresSafeArea()
+            if windowMode.isCompact {
+                CompactPlayerOverlay(
+                    engine: session.engine,
+                    isVisible: isOverlayVisible,
+                    onTogglePlay: {
+                        session.engine.playOrPause()
+                        revealOverlayAndScheduleHide()
+                    },
+                    onExitCompact: { windowMode.exitCompact() }
+                )
+                .ignoresSafeArea()
+            } else {
+                ClassicPlayerOverlay(
+                    session: session,
+                    engine: session.engine,
+                    isVisible: isOverlayVisible,
+                    isAlwaysOnTop: alwaysOnTop,
+                    shareContent: PlayerShareContent(
+                        shikimoriId: session.currentShikimoriId,
+                        episode: session.selectedSource?.episode,
+                        configuration: auth.configuration
+                    ),
+                    onRequestClose: requestClose,
+                    onToggleAlwaysOnTop: { alwaysOnTop.toggle() },
+                    onToggleCompact: { windowMode.enterCompact() }
+                )
+                // Match videoLayer: extend under the (transparent) title bar so
+                // the top gradient hugs the window edge instead of leaving a
+                // bright video strip above it.
+                .ignoresSafeArea()
+            }
 
             if session.isPreparing || session.engine.isBuffering {
                 ProgressView()
@@ -96,7 +113,8 @@ struct PlayerView: View {
         .playerShortcuts(
             session: session,
             onSeekFeedback: showSeekFeedback(target:delta:),
-            dismiss: requestClose
+            dismiss: requestClose,
+            isCompact: windowMode.isCompact
         )
         .background(
             PlayerHostWindowObserver(
@@ -109,6 +127,10 @@ struct PlayerView: View {
         )
         .onChange(of: alwaysOnTop) { _, _ in
             syncWindowLevel()
+        }
+        .onChange(of: windowMode.isCompact) { _, _ in
+            syncWindowLevel()
+            revealOverlayAndScheduleHide()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { note in
             // macOS forces .normal level when entering fullscreen and does
@@ -175,12 +197,15 @@ struct PlayerView: View {
             session.saveProgressSnapshot()
             session.engine.stopAndUnload()
         }
-        .frame(minWidth: 960, minHeight: 620)
+        .frame(
+            minWidth: windowMode.minimumContentSize.width,
+            minHeight: windowMode.minimumContentSize.height
+        )
         .onChange(of: autoWatchStatus.failure) { _, failure in
             if failure != nil { revealOverlayAndScheduleHide() }
         }
         .overlay(alignment: .top) {
-            if isOverlayVisible, let failure = autoWatchStatus.failure {
+            if !windowMode.isCompact, isOverlayVisible, let failure = autoWatchStatus.failure {
                 AutoWatchSyncBanner(
                     failure: failure,
                     accessibilityPrefix: "player.autoWatch",
@@ -193,7 +218,7 @@ struct PlayerView: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if let seekFeedback {
+            if !windowMode.isCompact, let seekFeedback {
                 PlayerSeekHUD(feedback: seekFeedback)
                     .padding(.top, 88)
                     .padding(.trailing, 28)
@@ -296,8 +321,7 @@ struct PlayerView: View {
     /// Uses `.floating` (not `.modalPanel` / `.popUpMenu`) so the window can
     /// still be moved, resized, focus other windows, and enter fullscreen.
     private func syncWindowLevel() {
-        let shouldFloat = alwaysOnTop && session.engine.isPlaying
-        session.engine.playerHostWindow?.level = shouldFloat ? .floating : .normal
+        windowMode.syncWindowLevel(alwaysOnTop: alwaysOnTop, isPlaying: session.engine.isPlaying)
     }
 
     /// In cinema mode the traffic-light buttons float over the video. Fade them

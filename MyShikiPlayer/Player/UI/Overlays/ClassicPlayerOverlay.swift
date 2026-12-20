@@ -20,6 +20,7 @@ struct ClassicPlayerOverlay: View {
     let shareContent: PlayerShareContent?
     let onRequestClose: () -> Void
     let onToggleAlwaysOnTop: () -> Void
+    let onToggleCompact: () -> Void
 
     private let accent = Color(hex: 0xFF4D5E) // player always uses midnight-accent
 
@@ -80,7 +81,8 @@ struct ClassicPlayerOverlay: View {
                     shareContent: shareContent,
                     shareCurrentTime: { engine.currentTime },
                     onBack: onRequestClose,
-                    onToggleAlwaysOnTop: onToggleAlwaysOnTop
+                    onToggleAlwaysOnTop: onToggleAlwaysOnTop,
+                    onToggleCompact: onToggleCompact
                 )
 
                 fallbackHintBanner

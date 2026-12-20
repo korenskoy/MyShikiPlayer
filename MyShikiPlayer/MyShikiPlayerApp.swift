@@ -25,6 +25,10 @@ struct MyShikiPlayerApp: App {
             } else if GenreFilterFixture.enabled {
                 GenreFilterFixtureHost()
                 .appTheme(.midnight)
+            } else if PlayerCompactFixture.enabled {
+                PlayerCompactFixtureHost(auth: shikimoriAuth)
+                .frame(minWidth: 360, minHeight: 220)
+                .appTheme(.midnight)
             } else if HomeFixture.enabled {
                 HomeFixtureHost(auth: shikimoriAuth)
                 .frame(minWidth: 1180, minHeight: 720)

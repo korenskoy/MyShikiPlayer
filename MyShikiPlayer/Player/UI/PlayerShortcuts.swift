@@ -94,6 +94,7 @@ struct PlayerShortcuts: ViewModifier {
     @ObservedObject var session: PlaybackSession
     let dismiss: () -> Void
     let onSeekFeedback: (Double, Double) -> Void
+    var isCompact: Bool = false
 
     private func isActiveWindow() -> Bool {
         let keyWindow = NSApp.keyWindow
@@ -134,7 +135,8 @@ struct PlayerShortcuts: ViewModifier {
                 case .downArrow: engine.volume = max(0.0, engine.volume - 0.05)
                 case .space: engine.playOrPause()
                 case .escape: dismiss()
-                case "f": engine.togglePlayerWindowFullScreen()
+                case "f":
+                    if !isCompact { engine.togglePlayerWindowFullScreen() }
                 case "s":
                     let now = engine.currentTime
                     let ranges = [session.currentOpeningRangeSeconds, session.currentEndingRangeSeconds]
@@ -154,8 +156,11 @@ extension View {
     func playerShortcuts(
         session: PlaybackSession,
         onSeekFeedback: @escaping (Double, Double) -> Void,
-        dismiss: @escaping () -> Void
+        dismiss: @escaping () -> Void,
+        isCompact: Bool = false
     ) -> some View {
-        modifier(PlayerShortcuts(session: session, dismiss: dismiss, onSeekFeedback: onSeekFeedback))
+        modifier(PlayerShortcuts(
+            session: session, dismiss: dismiss, onSeekFeedback: onSeekFeedback, isCompact: isCompact
+        ))
     }
 }
