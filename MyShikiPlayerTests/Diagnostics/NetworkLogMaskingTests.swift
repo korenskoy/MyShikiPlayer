@@ -169,6 +169,19 @@ struct NetworkLogSanitizeTests {
 
 @Suite("NetworkLogStore.previewFromResponseData", .serialized)
 struct NetworkLogPreviewTests {
+    @Test func userRateNotesStayOutOfCompleteAndTruncatedPreviews() {
+        let body = Data(#"{"text":"private note","text_html":"<p>private note</p>"}"#.utf8)
+
+        withNetworkLogsEnabled {
+            for path in ["user_rates", "user_rates/42", "user_rates/42/increment"] {
+                let url = URL(string: "https://api.test/api/v2/\(path)")!
+                for limit in [24, 1024] {
+                    #expect(NetworkLogStore.previewFromResponseData(body, maxBytes: limit, url: url) == "***")
+                }
+            }
+        }
+    }
+
     @Test func realOAuthTokenBodyLeaksNoSecrets() throws {
         let body = #"{"access_token":"AAA111","token_type":"Bearer","expires_in":3600,"refresh_token":"RRR222"}"#
         try withNetworkLogsEnabled {

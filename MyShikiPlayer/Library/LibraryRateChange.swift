@@ -20,7 +20,7 @@ struct LibraryRateChange {
 
     @MainActor
     func save(
-        using service: UserRateMutating,
+        using service: UserRateEditing,
         configuration: ShikimoriConfiguration,
         userId: Int
     ) async throws -> UserRateMutationResult {
@@ -29,9 +29,7 @@ struct LibraryRateChange {
             animeId: item.shikimoriId,
             userId: userId,
             rateId: item.id,
-            status: status,
-            score: score,
-            episodesWatched: episodesWatched
+            changes: UserRatePatch(status: status, score: score, episodesWatched: episodesWatched)
         )
     }
 }

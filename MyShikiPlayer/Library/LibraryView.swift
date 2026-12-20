@@ -16,6 +16,7 @@ struct LibraryView: View {
     @StateObject private var model: AnimeListViewModel
     @StateObject private var filter: AnimeFilterViewModel
     @StateObject private var filterCatalog = FilterCatalog()
+    @State private var editor: UserRateEditorViewModel?
 
     @AppStorage("library.variant") private var variantRaw: String = CatalogVariant.grid.rawValue
 
@@ -100,6 +101,9 @@ struct LibraryView: View {
         .padding(.vertical, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.bg)
+        .userRateEditor($editor, currentUserId: account?.userId) { request, result in
+            model.applyEditedRate(animeId: request.animeId, result: result, userId: request.userId)
+        }
         .task(id: auth.profile?.id) {
             #if DEBUG
             if LibraryFixture.enabled { return }
@@ -342,7 +346,9 @@ private extension LibraryView {
                 onOpen: { onOpenDetails(item.shikimoriId) },
                 contextMenu: {
                     if let account {
-                        libraryContextMenu(for: item, configuration: account.configuration, userId: account.userId)
+                        LibraryRateMenu(
+                            model: model, item: item, configuration: account.configuration, userId: account.userId, editor: $editor
+                        )
                     }
                 }
             )
@@ -355,46 +361,5 @@ private extension LibraryView {
             case .rows: LazyVStack(alignment: .leading, spacing: 10) { cards }
             }
         }
-    }
-
-    @ViewBuilder
-    func libraryContextMenu(
-        for item: AnimeListViewModel.Item,
-        configuration: ShikimoriConfiguration,
-        userId: Int
-    ) -> some View {
-        let busy = model.isLoading || model.isUpdating
-
-        Button("+1 серия") {
-            Task { await model.incrementEpisode(for: item, configuration: configuration, userId: userId) }
-        }
-        .disabled(busy || item.nextWatchedEpisode == nil)
-
-        Menu("Изменить статус") {
-            ForEach(AnimeListViewModel.StatusTab.allCases, id: \.self) { status in
-                if status != .all {
-                    Button(status.title) {
-                        Task { await model.setStatus(for: item, status: status, configuration: configuration, userId: userId) }
-                    }
-                    .disabled(item.status == status.rawValue)
-                }
-            }
-        }
-        .disabled(busy)
-
-        Menu("Оценить") {
-            ForEach(1...10, id: \.self) { value in
-                Button("\(value)") {
-                    Task { await model.setScore(for: item, score: value, configuration: configuration, userId: userId) }
-                }
-                .disabled(item.score == value)
-            }
-            Divider()
-            Button("Снять оценку") {
-                Task { await model.setScore(for: item, score: 0, configuration: configuration, userId: userId) }
-            }
-            .disabled(item.score <= 0)
-        }
-        .disabled(busy)
     }
 }

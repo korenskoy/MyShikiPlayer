@@ -41,7 +41,7 @@ final class AnimeDetailsViewModel: ObservableObject {
     let shikimoriId: Int
     let session: PlaybackSession
     private let configuration: ShikimoriConfiguration
-    private let currentUserId: Int?
+    let currentUserId: Int?
     private let kodikClient: KodikClient
     private let repository: AnimeDetailsRepository
     private let mutations: UserRateMutating
@@ -282,9 +282,7 @@ final class AnimeDetailsViewModel: ObservableObject {
                     animeId: shikimoriId,
                     userId: userId,
                     rateId: rateId,
-                    status: status,
-                    score: score,
-                    episodesWatched: nil
+                    changes: UserRatePatch(status: status, score: score)
                 )
                 apply(mutationResult: result)
             } else {
@@ -304,9 +302,21 @@ final class AnimeDetailsViewModel: ObservableObject {
         }
     }
 
+    func makeRateEditor() -> UserRateEditorViewModel? {
+        guard let currentUserId, let userRateId, !isUpdatingList else { return nil }
+
+        return UserRateEditorViewModel(
+            configuration: configuration,
+            userId: currentUserId, animeId: shikimoriId, rateId: userRateId,
+            title: title,
+            episodeLimit: isAnons ? 0 : detail?.episodeCountForPickerFallback,
+            mutations: mutations
+        )
+    }
+
     /// Mirrors a `UserRateMutationResult` (or its absence on delete) into
     /// the published view state. `nil` means the rate was removed.
-    private func apply(mutationResult result: UserRateMutationResult?) {
+    func apply(mutationResult result: UserRateMutationResult?) {
         if let result {
             userRateId = result.rateId
             userStatus = result.status
@@ -345,9 +355,7 @@ final class AnimeDetailsViewModel: ObservableObject {
                     animeId: shikimoriId,
                     userId: userId,
                     rateId: rateId,
-                    status: updateStatus,
-                    score: nil,
-                    episodesWatched: target
+                    changes: UserRatePatch(status: updateStatus, episodesWatched: target)
                 )
                 apply(mutationResult: result)
             } else {

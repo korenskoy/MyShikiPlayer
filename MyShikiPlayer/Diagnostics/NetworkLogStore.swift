@@ -116,10 +116,13 @@ final class NetworkLogStore: ObservableObject {
         return components.string ?? url.absoluteString
     }
 
-    nonisolated static func previewFromResponseData(_ data: Data, maxBytes: Int) -> String {
+    nonisolated static func previewFromResponseData(_ data: Data, maxBytes: Int, url: URL? = nil) -> String {
         // Hottest path on every successful network response: JSON parse +
         // sanitize for an entry that nobody will read when logs are off.
         guard isEnabled else { return "" }
+        // A truncated user rate can contain a note even when the JSON no longer parses.
+        if url?.pathComponents.contains("user_rates") == true { return "***" }
+
         guard !data.isEmpty else { return "\"\"" }
         let prefixData = data.prefix(maxBytes)
 

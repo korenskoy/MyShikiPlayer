@@ -36,7 +36,12 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     kodikClient: KodikClient,
     forceRefresh: Bool
   ) async throws -> AnimeDetailRepo.Snapshot {
-    let json = #"{"id":1,"name":"Offline","russian":"Тестовый сериал","status":"released","episodes":3}"#
+    let rate = LibraryFixture.detailsEnabled
+      ? #", "userRate":{"id":1,"score":7,"status":"watching","episodes":1,"rewatches":2}"#
+      : ""
+    let json = """
+    {"id":\(id),"name":"Offline","russian":"Тестовый сериал","status":"released","episodes":3\(rate)}
+    """
     let detail = try JSONDecoder().decode(AnimeDetail.self, from: Data(json.utf8))
 
     let arguments = ProcessInfo.processInfo.arguments

@@ -492,7 +492,36 @@ extension AnimeDetailsViewModelTests {
 
             XCTAssertEqual(mutations.updatedEpisodesWatched, 8)
             XCTAssertEqual(mutations.updatedStatus, status, "Total episodes: \(String(describing: total))")
+            XCTAssertNil(mutations.updatedChanges?.text)
+            XCTAssertNil(mutations.updatedChanges?.rewatches)
         }
+    }
+}
+
+extension AnimeDetailsViewModelTests {
+    func testEditorUsesCurrentRateAndUpdatesScoreStatusAndProgress() async {
+        let repo = StubAnimeDetailsRepository()
+        repo.snapshotResult = .success(makeSnapshot(detail: makeDetail(
+            userRate: UserRateREST(
+                id: 1, score: 7, status: "watching", episodes: 3, rewatches: 1
+            )
+        )))
+        let viewModel = makeViewModel(repository: repo, currentUserId: 42)
+        await viewModel.load()
+
+        let editor = viewModel.makeRateEditor()
+        XCTAssertEqual(editor?.userId, 42)
+        XCTAssertEqual(editor?.rateId, 1)
+        XCTAssertEqual(editor?.animeId, viewModel.shikimoriId)
+
+        viewModel.apply(mutationResult: UserRateMutationResult(
+            rateId: 1, status: "completed", score: 9, episodesWatched: 4,
+            rewatches: 3, text: ""
+        ))
+
+        XCTAssertEqual(viewModel.userStatus, "completed")
+        XCTAssertEqual(viewModel.userScore, 9)
+        XCTAssertEqual(viewModel.userEpisodesWatched, 4)
     }
 }
 
@@ -541,11 +570,17 @@ private final class NoopUserRateMutating: UserRateMutating {
         animeId: Int,
         userId: Int,
         rateId: Int,
-        status: String?,
-        score: Int?,
-        episodesWatched: Int?
+        changes: UserRatePatch
     ) async throws -> UserRateMutationResult {
         XCTFail("Unexpected updateUserRate call in non-mutation test")
+        throw StubError.unreachable
+    }
+
+    func fetchUserRate(
+        configuration: ShikimoriConfiguration,
+        rateId: Int
+    ) async throws -> UserRateV2 {
+        XCTFail("Unexpected fetchUserRate call in non-mutation test")
         throw StubError.unreachable
     }
 
@@ -590,23 +625,31 @@ private final class StubUserRateMutating: UserRateMutating {
     var nextCreateResult: UserRateMutationResult?
     private(set) var updatedStatus: String?
     private(set) var updatedEpisodesWatched: Int?
+    private(set) var updatedChanges: UserRatePatch?
 
     func updateUserRate(
         configuration: ShikimoriConfiguration,
         animeId: Int,
         userId: Int,
         rateId: Int,
-        status: String?,
-        score: Int?,
-        episodesWatched: Int?
+        changes: UserRatePatch
     ) async throws -> UserRateMutationResult {
         guard let result = nextUpdateResult else {
             XCTFail("updateUserRate called without nextUpdateResult set")
             throw StubError.notSet
         }
-        updatedStatus = status
-        updatedEpisodesWatched = episodesWatched
+        updatedStatus = changes.status
+        updatedEpisodesWatched = changes.episodesWatched
+        updatedChanges = changes
         return result
+    }
+
+    func fetchUserRate(
+        configuration: ShikimoriConfiguration,
+        rateId: Int
+    ) async throws -> UserRateV2 {
+        XCTFail("Unexpected fetchUserRate call in stub")
+        throw StubError.unreachable
     }
 
     func createUserRate(

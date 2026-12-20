@@ -295,6 +295,13 @@ extension AnimeListViewModel {
         await perform(pendingMutation, configuration: configuration, userId: userId)
     }
 
+    func applyEditedRate(animeId: Int, result: UserRateMutationResult, userId: Int) {
+        guard activeUserId == userId else { return }
+
+        let score = result.score ?? allItems.first { $0.shikimoriId == animeId }?.score ?? 0
+        apply(result.cachePayload(fallbackScore: score), animeId: animeId, userId: userId)
+    }
+
     private func perform(_ change: LibraryRateChange, configuration: ShikimoriConfiguration, userId: Int) async {
         guard activeUserId == userId, !isUpdating, !isLoading else { return }
 
@@ -313,11 +320,7 @@ extension AnimeListViewModel {
                 return
             }
 
-            let payload = CacheEvents.UserRatePayload(
-                rateId: result.rateId, status: result.status, score: result.score ?? item.score,
-                episodes: result.episodesWatched, updatedAt: nil
-            )
-            apply(payload, animeId: item.shikimoriId, userId: userId)
+            applyEditedRate(animeId: item.shikimoriId, result: result, userId: userId)
         } catch {
             guard accountGeneration == generation else { return }
 

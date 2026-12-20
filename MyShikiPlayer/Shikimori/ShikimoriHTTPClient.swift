@@ -104,7 +104,7 @@ final class ShikimoriHTTPClient: ShikimoriHTTPClientProtocol, Sendable {
                 statusCode: http?.statusCode,
                 duration: Date().timeIntervalSince(startedAt),
                 responseBytes: data.count,
-                responsePreview: NetworkLogStore.previewFromResponseData(data, maxBytes: 1024),
+                responsePreview: NetworkLogStore.previewFromResponseData(data, maxBytes: 1024, url: req.url),
                 errorDescription: nil
             )
             // A live 401 means the access token went stale mid-session.

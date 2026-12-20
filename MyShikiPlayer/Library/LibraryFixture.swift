@@ -7,6 +7,7 @@ import SwiftUI
 /// to check the error banner and retry.
 enum LibraryFixture {
     static let enabled = ProcessInfo.processInfo.arguments.contains("-library-ui-test")
+    static let detailsEnabled = ProcessInfo.processInfo.arguments.contains("-library-details-rate-ui-test")
     static let userId = 42
 
     @MainActor
@@ -17,22 +18,13 @@ enum LibraryFixture {
     }
 
     @MainActor
+    static let rateService = LibraryFixtureRateService()
+
+    @MainActor
     static func makeModel() -> AnimeListViewModel {
-        var failNext = ProcessInfo.processInfo.arguments.contains("-library-mutation-fail-once")
-
-        return AnimeListViewModel(
-            saveRate: { change, _, _ in
-                if failNext {
-                    failNext = false
-                    throw URLError(.notConnectedToInternet)
-                }
-
-                return UserRateMutationResult(
-                    rateId: change.item.id,
-                    status: change.status ?? change.item.status,
-                    score: change.score ?? change.item.score,
-                    episodesWatched: change.episodesWatched ?? change.item.episodesWatched
-                )
+        AnimeListViewModel(
+            saveRate: { change, configuration, userId in
+                try await change.save(using: rateService, configuration: configuration, userId: userId)
             },
             items: items,
             userId: userId,
@@ -93,6 +85,114 @@ enum LibraryFixture {
             animeEpisodesAired: 5
         )
     ]
+}
+
+@MainActor
+final class LibraryFixtureRateService: UserRateMutating {
+    private struct Rate {
+        let animeId: Int
+        let userId: Int
+        var status: String
+        var score: Int
+        var episodes: Int
+        var rewatches: Int
+        var note: String
+    }
+
+    private var rates: [Int: Rate] = [
+        1: Rate(
+            animeId: 100, userId: 42, status: "watching", score: 7,
+            episodes: 1, rewatches: 2, note: "Старая заметка"
+        ),
+        2: Rate(
+            animeId: 101, userId: 42, status: "planned", score: 0,
+            episodes: 0, rewatches: 0, note: ""
+        ),
+        3: Rate(
+            animeId: 102, userId: 42, status: "watching", score: 9,
+            episodes: 4, rewatches: 1, note: "Онгоинг"
+        )
+    ]
+    private var failNext = ProcessInfo.processInfo.arguments.contains("-library-mutation-fail-once")
+
+    func updateUserRate(
+        configuration: ShikimoriConfiguration,
+        animeId: Int,
+        userId: Int,
+        rateId: Int,
+        changes: UserRatePatch
+    ) async throws -> UserRateMutationResult {
+        if failNext {
+            failNext = false
+            throw URLError(.notConnectedToInternet)
+        }
+        guard var rate = rates[rateId], rate.animeId == animeId, rate.userId == userId else {
+            throw URLError(.badServerResponse)
+        }
+        if let status = changes.status { rate.status = status }
+        if let score = changes.score { rate.score = score }
+        if let episodes = changes.episodesWatched { rate.episodes = episodes }
+        if let rewatches = changes.rewatches { rate.rewatches = rewatches }
+        if let text = changes.text { rate.note = text }
+        rates[rateId] = rate
+        return UserRateMutationResult(
+            rateId: rateId,
+            status: rate.status,
+            score: rate.score,
+            episodesWatched: rate.episodes,
+            rewatches: rate.rewatches,
+            text: rate.note
+        )
+    }
+
+    func fetchUserRate(configuration: ShikimoriConfiguration, rateId: Int) async throws -> UserRateV2 {
+        guard let rate = rates[rateId] else { throw URLError(.badServerResponse) }
+        return UserRateV2(
+            id: rateId,
+            userId: rate.userId,
+            targetId: rate.animeId,
+            targetType: "Anime",
+            score: rate.score,
+            status: rate.status,
+            rewatches: rate.rewatches,
+            episodes: rate.episodes,
+            volumes: 0,
+            chapters: 0,
+            text: rate.note,
+            textHtml: rate.note,
+            createdAt: Date(timeIntervalSince1970: 0),
+            updatedAt: Date(timeIntervalSince1970: 0)
+        )
+    }
+
+    func createUserRate(
+        configuration: ShikimoriConfiguration,
+        animeId: Int,
+        userId: Int,
+        status: String,
+        score: Int?,
+        episodesWatched: Int?
+    ) async throws -> UserRateMutationResult {
+        throw URLError(.unsupportedURL)
+    }
+
+    func deleteUserRate(
+        configuration: ShikimoriConfiguration,
+        animeId: Int,
+        userId: Int,
+        rateId: Int
+    ) async throws {
+        rates.removeValue(forKey: rateId)
+    }
+
+    func toggleFavorite(
+        configuration: ShikimoriConfiguration,
+        animeId: Int,
+        userId: Int,
+        currentlyFavorite: Bool
+    ) async throws -> Bool {
+        !currentlyFavorite
+    }
 }
 
 struct LibraryFixtureHost: View {

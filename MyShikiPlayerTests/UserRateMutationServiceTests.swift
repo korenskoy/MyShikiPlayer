@@ -190,9 +190,7 @@ struct UserRateMutationServiceTests {
             animeId: 50,
             userId: 12,
             rateId: 42,
-            status: "completed",
-            score: 9,
-            episodesWatched: 12
+            changes: UserRatePatch(status: "completed", score: 9, episodesWatched: 12)
         )
 
         #expect(capturedMethod == "PATCH")
@@ -205,7 +203,9 @@ struct UserRateMutationServiceTests {
         #expect(userRate?["target_id"] == nil)
         #expect(userRate?["target_type"] == nil)
         #expect(userRate?["user_id"] == nil)
-        #expect(result == UserRateMutationResult(rateId: 42, status: "completed", score: 9, episodesWatched: 12))
+        #expect(result == UserRateMutationResult(
+            rateId: 42, status: "completed", score: 9, episodesWatched: 12, rewatches: 0
+        ))
     }
 
     @Test func updateUserRateNilStatusPatchesWithoutStatusField() async throws {
@@ -235,9 +235,7 @@ struct UserRateMutationServiceTests {
             animeId: 50,
             userId: 12,
             rateId: 42,
-            status: nil,
-            score: nil,
-            episodesWatched: 7
+            changes: UserRatePatch(episodesWatched: 7)
         )
 
         #expect(capturedMethod == "PATCH")

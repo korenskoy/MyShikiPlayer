@@ -14,6 +14,7 @@ struct AnimeDetailsView: View {
     @Environment(\.appTheme) private var theme
     @ObservedObject var auth: ShikimoriAuthController
     @StateObject private var vm: AnimeDetailsViewModel
+    @State private var editor: UserRateEditorViewModel?
     @State private var playerWindowCoordinator = PlayerWindowCoordinator()
     @State private var linkCopiedFlash: Bool = false
     @State private var lightboxIndex: Int? = nil
@@ -27,6 +28,8 @@ struct AnimeDetailsView: View {
     /// Opens the title's Shikimori discussion topic inside the in-app Social
     /// screen. Nil when the host does not wire navigation (e.g. previews).
     let onOpenTopic: ((Int, String?) -> Void)?
+    private let suppliedUserId: Int?
+    private var editorUserId: Int? { suppliedUserId ?? auth.profile?.id }
 
     init(
         auth: ShikimoriAuthController,
@@ -37,20 +40,25 @@ struct AnimeDetailsView: View {
         onOpenAnime: @escaping (AnimeListItem) -> Void,
         onOpenAnimeId: ((Int) -> Void)? = nil,
         onTitleResolved: ((Int, String) -> Void)? = nil,
-        onOpenTopic: ((Int, String?) -> Void)? = nil
+        onOpenTopic: ((Int, String?) -> Void)? = nil,
+        currentUserId: Int? = nil,
+        mutations: UserRateMutating? = nil
     ) {
         self.auth = auth
+        suppliedUserId = currentUserId
         self.onClose = onClose
         self.onOpenAnime = onOpenAnime
         self.onOpenAnimeId = onOpenAnimeId
         self.onTitleResolved = onTitleResolved
         self.onOpenTopic = onOpenTopic
+        let service = mutations ?? UserRateMutationService.shared
         _vm = StateObject(wrappedValue: AnimeDetailsViewModel(
             shikimoriId: shikimoriId,
             configuration: configuration,
-            currentUserId: auth.profile?.id,
+            currentUserId: currentUserId ?? auth.profile?.id,
             translationClient: repository as? ShikicinemaServing,
-            repository: repository ?? AnimeDetailRepo.shared
+            repository: repository ?? AnimeDetailRepo.shared,
+            mutations: service
         ))
         let storedCollapsed = UserDefaults.standard
             .object(forKey: Self.episodesCollapsedKey(shikimoriId: shikimoriId)) as? Bool ?? false
@@ -91,6 +99,9 @@ struct AnimeDetailsView: View {
             ImageLightbox(urls: screenshotOriginalURLs, selectedIndex: $lightboxIndex)
         }
         .task { await vm.load() }
+        .userRateEditor($editor, currentUserId: editorUserId) { _, result in
+            vm.apply(mutationResult: result)
+        }
         .task(id: vm.translations.includesAnime365) {
             if vm.translations.includesAnime365, !vm.isAnons, let client = vm.translations.client as? ShikicinemaClient {
                 await client.preloadSeries(animeId: vm.shikimoriId)
@@ -235,6 +246,14 @@ struct AnimeDetailsView: View {
                         Task { await vm.setScore(value) }
                     }
                 )
+            }
+
+            if vm.userRateId != nil, let userId = editorUserId, userId == vm.currentUserId {
+                DSButton("Редактировать запись", variant: .secondary, size: .small) {
+                    editor = vm.makeRateEditor()
+                }
+                .disabled(vm.isUpdatingList)
+                .accessibilityIdentifier("details.editRate")
             }
 
             if let detail = vm.detail {

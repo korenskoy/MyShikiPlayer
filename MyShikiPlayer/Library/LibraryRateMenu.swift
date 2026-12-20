@@ -1,0 +1,69 @@
+import SwiftUI
+
+struct LibraryRateMenu: View {
+    let model: AnimeListViewModel
+    let item: AnimeListViewModel.Item
+    let configuration: ShikimoriConfiguration
+    let userId: Int
+    @Binding var editor: UserRateEditorViewModel?
+
+    private var editorService: UserRateEditing {
+        #if DEBUG
+        if LibraryFixture.enabled { return LibraryFixture.rateService }
+        #endif
+
+        return UserRateMutationService.shared
+    }
+
+    var body: some View {
+        let busy = model.isLoading || model.isUpdating
+
+        Button("Редактировать запись") {
+            editor = UserRateEditorViewModel(
+                configuration: configuration,
+                userId: userId,
+                animeId: item.shikimoriId,
+                rateId: item.id,
+                title: item.title,
+                episodeLimit: item.episodeLimit,
+                mutations: editorService
+            )
+        }
+        .disabled(busy)
+        .accessibilityIdentifier("library.menu.editRate")
+
+        Divider()
+
+        Button("+1 серия") {
+            Task { await model.incrementEpisode(for: item, configuration: configuration, userId: userId) }
+        }
+        .disabled(busy || item.nextWatchedEpisode == nil)
+
+        Menu("Изменить статус") {
+            ForEach(AnimeListViewModel.StatusTab.allCases, id: \.self) { status in
+                if status != .all {
+                    Button(status.title) {
+                        Task { await model.setStatus(for: item, status: status, configuration: configuration, userId: userId) }
+                    }
+                    .disabled(item.status == status.rawValue)
+                }
+            }
+        }
+        .disabled(busy)
+
+        Menu("Оценить") {
+            ForEach(1...10, id: \.self) { value in
+                Button("\(value)") {
+                    Task { await model.setScore(for: item, score: value, configuration: configuration, userId: userId) }
+                }
+                .disabled(item.score == value)
+            }
+            Divider()
+            Button("Снять оценку") {
+                Task { await model.setScore(for: item, score: 0, configuration: configuration, userId: userId) }
+            }
+            .disabled(item.score <= 0)
+        }
+        .disabled(busy)
+    }
+}

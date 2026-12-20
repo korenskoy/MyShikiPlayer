@@ -19,6 +19,14 @@ struct MyShikiPlayerApp: App {
                 LibraryFixtureHost(auth: shikimoriAuth)
                 .frame(minWidth: 1180, minHeight: 720)
                 .appTheme(.midnight)
+            } else if LibraryFixture.detailsEnabled {
+                AnimeDetailsView(
+                    auth: shikimoriAuth, configuration: .testing(), shikimoriId: 100,
+                    repository: ShikicinemaFixture(), onClose: {}, onOpenAnime: { _ in },
+                    currentUserId: LibraryFixture.userId, mutations: LibraryFixture.rateService
+                )
+                .frame(minWidth: 1180, minHeight: 720)
+                .appTheme(.midnight)
             } else if ShikicinemaFixture.enabled {
                 AnimeDetailsView(
                     auth: shikimoriAuth, configuration: .testing(), shikimoriId: 1,

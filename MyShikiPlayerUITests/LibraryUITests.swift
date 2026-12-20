@@ -195,6 +195,90 @@ extension MyShikiPlayerUITests {
     }
 
     @MainActor
+    func testLibraryEditRateFormSavesLocalRewatchesAndExplainsNote() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-library-ui-test", "-library.variant", "rows"]
+        app.launch()
+
+        let card = app.buttons["library.card.100"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.rightClick()
+        let edit = app.menuItems["Редактировать запись"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.click()
+
+        let title = app.staticTexts["rateEditor.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let hint = app.staticTexts["rateEditor.noteHint"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 5))
+        XCTAssertEqual(hint.value as? String, "Заметка сохранится в вашем списке на Shikimori.")
+
+        let rewatches = app.textFields["rateEditor.rewatches"]
+        XCTAssertTrue(rewatches.waitForExistence(timeout: 5))
+        XCTAssertEqual(rewatches.value as? String, "2")
+        rewatches.click()
+        rewatches.typeKey(.rightArrow, modifierFlags: [])
+        rewatches.typeKey(.delete, modifierFlags: [])
+        XCTAssertEqual(rewatches.value as? String, "")
+        rewatches.typeText("3")
+        XCTAssertEqual(rewatches.value as? String, "3")
+
+        let note = app.textViews["rateEditor.note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 3))
+        let original = try XCTUnwrap(note.value as? String)
+        XCTAssertEqual(original, "Старая заметка")
+        note.click()
+        note.typeKey(.downArrow, modifierFlags: .command)
+        for _ in original {
+            note.typeKey(.delete, modifierFlags: [])
+        }
+        XCTAssertEqual(note.value as? String, "")
+
+        let save = app.buttons["rateEditor.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntil(timeout: 3) { save.isEnabled })
+        save.click()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+
+        card.rightClick()
+        let increment = app.menuItems["+1 серия"]
+        XCTAssertTrue(increment.waitForExistence(timeout: 5))
+        increment.click()
+        XCTAssertTrue(waitUntil(timeout: 4) { (card.value as? String) == "2 / 3" })
+
+        card.rightClick()
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.click()
+        let reopened = app.textFields["rateEditor.rewatches"]
+        XCTAssertTrue(reopened.waitForExistence(timeout: 5))
+        XCTAssertEqual(reopened.value as? String, "3")
+        XCTAssertTrue(note.waitForExistence(timeout: 3))
+        XCTAssertEqual(note.value as? String, "")
+        app.buttons["rateEditor.cancel"].click()
+    }
+
+    @MainActor
+    func testDetailsEditRateFormOpensFromLocalFixture() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-library-details-rate-ui-test", "-shikicinema-ui-test", "-AppleLanguages", "(ru)"]
+        app.launch()
+
+        let edit = app.buttons["details.editRate"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        edit.click()
+
+        XCTAssertTrue(app.staticTexts["rateEditor.title"].waitForExistence(timeout: 5))
+        let hint = app.staticTexts["rateEditor.noteHint"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 5))
+        XCTAssertEqual(hint.value as? String, "Заметка сохранится в вашем списке на Shikimori.")
+        let rewatches = app.textFields["rateEditor.rewatches"]
+        XCTAssertTrue(rewatches.waitForExistence(timeout: 5))
+        XCTAssertTrue(waitUntil(timeout: 3) { (rewatches.value as? String) == "2" })
+        app.buttons["rateEditor.cancel"].click()
+        XCTAssertTrue(app.staticTexts["rateEditor.title"].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
     func testLibraryShowsOnlyWorkingFilterSections() throws {
         let app = XCUIApplication()
         app.launch()
