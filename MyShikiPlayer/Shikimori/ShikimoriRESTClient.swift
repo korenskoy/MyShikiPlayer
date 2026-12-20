@@ -419,3 +419,25 @@ final class ShikimoriRESTClient: Sendable {
         }
     }
 }
+
+extension ShikimoriRESTClient {
+    func animeRoles(id: Int) async throws -> [AnimeRoleREST] {
+        try await getRolesData("api/animes/\(id)/roles")
+    }
+
+    func character(id: Int) async throws -> AnimeCharacterREST {
+        try await getRolesData("api/characters/\(id)")
+    }
+
+    private func getRolesData<Value: Decodable>(_ path: String) async throws -> Value {
+        let url = apiBase.appendingPathComponent(path)
+        let (data, response) = try await http.jsonRequest(url: url, method: "GET")
+        try Self.throwIfNeeded(response, data: data)
+
+        do {
+            return try Self.restDecoder.decode(Value.self, from: data)
+        } catch {
+            throw ShikimoriAPIError.decoding(underlying: error, body: data)
+        }
+    }
+}

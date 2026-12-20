@@ -103,6 +103,67 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     ]
   }
 
+  @MainActor static func loadRoles(animeId: Int) async throws -> [AnimeRoleREST]? {
+    let arguments = ProcessInfo.processInfo.arguments
+    if arguments.contains("-roles-error-ui-test") {
+      throw URLError(.notConnectedToInternet)
+    }
+    if arguments.contains("-roles-empty-ui-test") { return [] }
+    guard arguments.contains("-roles-ui-test") else {
+      return (enabled || LibraryFixture.detailsEnabled) ? [] : nil
+    }
+    return [
+      AnimeRoleREST(
+        roles: ["Main"], rolesRussian: ["Главный герой"],
+        character: AnimeRolePersonREST(
+          id: 501, name: "Naruto Uzumaki", russian: "Наруто Узумаки", image: nil, url: nil
+        ),
+        person: nil
+      ),
+      AnimeRoleREST(
+        roles: ["Main"], rolesRussian: ["Главный герой"],
+        character: AnimeRolePersonREST(
+          id: 502, name: "Sasuke Uchiha", russian: "Саске Учиха", image: nil, url: nil
+        ),
+        person: nil
+      ),
+      AnimeRoleREST(
+        roles: ["Director"], rolesRussian: ["Режиссёр"],
+        character: nil,
+        person: AnimeRolePersonREST(
+          id: 503, name: "Hayato Date", russian: "Хаято Датэ", image: nil, url: nil
+        )
+      ),
+      AnimeRoleREST(
+        roles: ["Supporting"], rolesRussian: ["Второстепенный"],
+        character: AnimeRolePersonREST(
+          id: 504, name: "Sakura Haruno", russian: "Сакура Харуно", image: nil, url: nil
+        ),
+        person: nil
+      ),
+    ]
+  }
+
+  @MainActor static func loadCharacter(characterId: Int) async throws -> AnimeCharacterREST? {
+    let arguments = ProcessInfo.processInfo.arguments
+    if arguments.contains("-character-error-ui-test") {
+      throw URLError(.notConnectedToInternet)
+    }
+    guard arguments.contains("-roles-ui-test") else { return nil }
+    let seyu: [AnimeRolePersonREST]
+    switch characterId {
+    case 501:
+      seyu = [AnimeRolePersonREST(
+        id: 601, name: "Junko Takeuchi", russian: "Дзюнко Такэути", image: nil, url: nil
+      )]
+    default:
+      seyu = []
+    }
+    return AnimeCharacterREST(
+      id: characterId, name: nil, russian: nil, image: nil, url: nil, seyu: seyu
+    )
+  }
+
   @MainActor static func validate(_ option: TranslationOption) async throws {
     guard option.provider == .anime365 else { return }
     guard let token = anime365Access.load(), try await anime365Access.hasSubscription(token) else {

@@ -365,6 +365,14 @@ extension AnimeDetailsView {
                 DescriptionSection(rawDescription: description, onOpenAnimeId: onOpenAnimeId)
             }
 
+            DetailsSectionHeader(
+                title: "Герои и команда",
+                action: nil,
+                titleAccessibilityIdentifier: "details.roles.header"
+            )
+            AnimeRolesSection(animeId: vm.shikimoriId, configuration: configuration)
+                .id(vm.shikimoriId)
+
             if !vm.allScreenshots.isEmpty {
                 DetailsSectionHeader(
                     title: "Скриншоты",
