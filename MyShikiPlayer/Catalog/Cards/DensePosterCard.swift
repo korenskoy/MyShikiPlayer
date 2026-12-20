@@ -13,6 +13,7 @@ struct DensePosterCard: View {
     let item: AnimeListItem
     /// "watched / out" chip, library screens only.
     var progress: PosterProgressBadge?
+    var isPinned = false
     var onOpen: () -> Void = {}
 
     var body: some View {
@@ -21,9 +22,7 @@ struct DensePosterCard: View {
                 CatalogPoster(item: item, cornerRadius: 6, showsListStatus: true, progress: progress)
                     .aspectRatio(2.0/3.0, contentMode: .fit)
 
-                Text(displayTitle)
-                    .font(.dsBody(10, weight: .semibold))
-                    .foregroundStyle(theme.fg)
+                CatalogCardTitle(title: displayTitle, size: 10, isPinned: isPinned)
                     .lineLimit(1)
 
                 Text(metaText)

@@ -11,26 +11,29 @@ import SwiftUI
 struct CatalogRow: View {
     @Environment(\.appTheme) private var theme
     let item: AnimeListItem
-    /// "watched / out" chip, library screens only.
+    /// Library rows show watch progress in the episode column.
     var progress: PosterProgressBadge?
+    var isPinned = false
     var onOpen: () -> Void = {}
 
     var body: some View {
         Button(action: onOpen) {
             HStack(alignment: .center, spacing: 16) {
-                CatalogPoster(item: item, cornerRadius: 6, showsScoreBadge: false, showsListStatus: true, progress: progress)
+                CatalogPoster(item: item, cornerRadius: 6, showsScoreBadge: false, showsListStatus: true)
                     .frame(width: 60, height: 90)
                     // The status pill overflows this narrow poster on hover —
                     // keep it above the title column instead of under it.
                     .zIndex(1)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(romaji)
-                        .dsMonoLabel(size: 9, tracking: 1.2)
-                        .foregroundStyle(theme.fg3)
-                    Text(displayTitle)
-                        .font(.dsBody(14, weight: .semibold))
-                        .foregroundStyle(theme.fg)
+                    if item.name.caseInsensitiveCompare(displayTitle) != .orderedSame {
+                        Text(item.name)
+                            .dsMonoLabel(size: 9, tracking: 1.2)
+                            .foregroundStyle(theme.fg3)
+                            .lineLimit(1)
+                    }
+
+                    CatalogCardTitle(title: displayTitle, size: 14, isPinned: isPinned)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -38,11 +41,14 @@ struct CatalogRow: View {
                 Text(seasonText)
                     .font(.dsBody(12))
                     .foregroundStyle(theme.fg2)
-                    .frame(width: 180, alignment: .leading)
+                    .lineLimit(1)
+                    .frame(maxWidth: 180, alignment: .leading)
 
-                Text(episodesText)
+                Text(progress?.text ?? episodesText)
                     .font(.dsMono(12))
-                    .foregroundStyle(theme.fg2)
+                    .foregroundStyle(progress?.hasNew == true ? theme.accent : theme.fg2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .frame(width: 80, alignment: .leading)
 
                 scoreView
@@ -66,8 +72,6 @@ struct CatalogRow: View {
         if let russian = item.russian, !russian.isEmpty { return russian }
         return item.name
     }
-
-    private var romaji: String { item.name }
 
     private var seasonText: String {
         let year = (item.releasedOn ?? item.airedOn).map { String($0.prefix(4)) }

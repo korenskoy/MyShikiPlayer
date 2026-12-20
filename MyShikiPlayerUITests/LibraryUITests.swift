@@ -135,7 +135,7 @@ extension MyShikiPlayerUITests {
     }
 
     @MainActor
-    private func waitUntil(timeout: TimeInterval, condition: @escaping () -> Bool) -> Bool {
+    func waitUntil(timeout: TimeInterval, condition: @escaping () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if condition() { return true }
@@ -161,6 +161,37 @@ extension MyShikiPlayerUITests {
         XCTAssertTrue(button.isEnabled)
         button.click()
         XCTAssertTrue(app.staticTexts["library.fixtureOpenedId.101"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testLibraryPinAndUnpinReorderOnLocalData() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-library-ui-test", "-library.variant", "rows"]
+        app.launch()
+
+        let card100 = app.buttons["library.card.100"]
+        let card102 = app.buttons["library.card.102"]
+        XCTAssertTrue(card100.waitForExistence(timeout: 10))
+        XCTAssertTrue(card102.exists)
+        XCTAssertLessThan(card100.frame.minY, card102.frame.minY)
+
+        card102.rightClick()
+        let pin = app.menuItems["Закрепить"]
+        XCTAssertTrue(pin.waitForExistence(timeout: 5))
+        pin.click()
+        XCTAssertTrue(waitUntil(timeout: 5) {
+            (card102.value as? String)?.contains("Закреплено") == true
+                && card102.frame.minY < card100.frame.minY
+        })
+
+        card102.rightClick()
+        let unpin = app.menuItems["Открепить"]
+        XCTAssertTrue(unpin.waitForExistence(timeout: 5))
+        unpin.click()
+        XCTAssertTrue(waitUntil(timeout: 5) {
+            (card102.value as? String)?.contains("Закреплено") == false
+                && card102.frame.minY > card100.frame.minY
+        })
     }
 
     @MainActor

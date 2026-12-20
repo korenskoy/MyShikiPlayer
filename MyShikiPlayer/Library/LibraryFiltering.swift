@@ -130,10 +130,12 @@ enum LibraryFiltering {
         from items: [AnimeListViewModel.Item],
         criteria: Criteria,
         sort: LibrarySort,
-        ascending: Bool
+        ascending: Bool,
+        pinnedIds: [Int] = []
     ) -> [AnimeListViewModel.Item] {
         let filtered = filter(items, criteria: criteria)
-        return Self.sort(filtered, by: sort, ascending: ascending)
+        let sorted = Self.sort(filtered, by: sort, ascending: ascending)
+        return LibraryPins.ordered(sorted, pinnedIds: pinnedIds)
     }
 
     /// Picks a random title from the already filtered and sorted Library result.

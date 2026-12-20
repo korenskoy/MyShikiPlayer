@@ -39,6 +39,8 @@ final class AnimeListViewModel: ObservableObject {
     }
 
     @Published private(set) var allItems: [Item] = []
+    @Published var libraryPins: [StatusTab: [Int]]
+    private(set) var pinDragScope = UUID()
     @Published var selectedTab: StatusTab = .all {
         didSet { defaults.set(selectedTab.rawValue, forKey: PersistedKey.selectedTab) }
     }
@@ -67,8 +69,8 @@ final class AnimeListViewModel: ObservableObject {
     private var didLoadFilterEnums = false
 
     private let saveRate: LibraryRateChange.Save
-    private let defaults: UserDefaults
-    private var activeUserId: Int?
+    let defaults: UserDefaults
+    private(set) var activeUserId: Int?
     private var accountGeneration = 0
     private var listLoadedAt: Date?
     @Published private var pendingMutation: LibraryRateChange?
@@ -95,6 +97,7 @@ final class AnimeListViewModel: ObservableObject {
         self.saveRate = saveRate
         self.defaults = defaults
         self.activeUserId = userId
+        libraryPins = LibraryPins.loadAll(userId: userId, defaults: defaults)
 
         let snapshot = LibraryFilterPersistence.loadSnapshot(defaults: defaults)
         selectedTab = snapshot.selectedTab
@@ -112,6 +115,7 @@ final class AnimeListViewModel: ObservableObject {
             // postUserRateRemoved also emits a change without a payload, which expires the owner's cache.
             if pendingMutation?.item.shikimoriId == animeId { pendingMutation = nil }
             allItems.removeAll { $0.shikimoriId == animeId }
+            removePins(for: animeId)
         })
 
         cacheObservers.add(CacheEvents.observeUserRateChanged { [weak self] animeId, userId, payload in
@@ -147,6 +151,7 @@ final class AnimeListViewModel: ObservableObject {
             episodesWatched: payload.episodes,
             updatedAt: payload.updatedAt ?? Date()
         )
+        removePinFromStatusTab(animeId: animeId, oldStatus: old.status, newStatus: payload.status)
         saveCachedItems(allItems, userId: userId)
     }
 
@@ -202,12 +207,14 @@ final class AnimeListViewModel: ObservableObject {
 
         activeUserId = userId
         accountGeneration += 1
+        pinDragScope = UUID()
         listLoadedAt = nil
         pendingMutation = nil
         isUpdating = false
         isLoading = false
         errorMessage = nil
         allItems = []
+        libraryPins = LibraryPins.loadAll(userId: userId, defaults: defaults)
     }
 
     func reload(configuration: ShikimoriConfiguration, currentUserId: Int, forceRemote: Bool = false) async {
@@ -219,6 +226,7 @@ final class AnimeListViewModel: ObservableObject {
 
         if !forceRemote, let cached = loadCachedItems(userId: currentUserId) {
             allItems = cached
+            reconcilePinsWithLoadedItems()
             NetworkLogStore.shared.logUIEvent("anime_list_cache_hit user_id=\(currentUserId) items=\(cached.count)")
             return
         }
@@ -239,6 +247,7 @@ final class AnimeListViewModel: ObservableObject {
             )
             guard accountGeneration == generation, activeUserId == currentUserId else { return }
             allItems = result.items
+            reconcilePinsWithLoadedItems()
             listLoadedAt = Date()
             saveCachedItems(allItems, userId: currentUserId)
             NetworkLogStore.shared.logUIEvent("anime_list_cache_store user_id=\(currentUserId) items=\(allItems.count)")
@@ -249,7 +258,9 @@ final class AnimeListViewModel: ObservableObject {
             NetworkLogStore.shared.logAppError("anime_list_reload_failed \(error.localizedDescription)")
         }
     }
+}
 
+extension AnimeListViewModel {
     func incrementEpisode(for item: Item, configuration: ShikimoriConfiguration, userId: Int) async {
         guard let next = item.nextWatchedEpisode else { return }
 

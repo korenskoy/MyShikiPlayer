@@ -196,7 +196,8 @@ struct LibraryView: View {
             from: model.allItems,
             criteria: criteria,
             sort: filter.selectedLibrarySort,
-            ascending: filter.selectedAscending
+            ascending: filter.selectedAscending,
+            pinnedIds: model.pinnedIds(in: model.selectedTab)
         )
     }
 
@@ -320,25 +321,31 @@ private extension LibraryView {
 
     func grid(items: [AnimeListViewModel.Item]) -> some View {
         let layout = variant.wrappedValue
+        let pinTab = model.selectedTab
+        let pinnedSet = Set(model.pinnedIds(in: pinTab))
+        let visiblePins = items.prefix { pinnedSet.contains($0.shikimoriId) }.map(\.shikimoriId)
+        let scope = model.pinDragScope
+
         let cards = ForEach(items) { item in
-            let open = { onOpenDetails(item.shikimoriId) }
-            Group {
-                switch layout {
-                case .grid:
-                    CatalogCard(item: item.asAnimeListItem, progress: item.progressBadge, onOpen: open)
-                case .dense:
-                    DensePosterCard(item: item.asAnimeListItem, progress: item.progressBadge, onOpen: open)
-                case .rows:
-                    CatalogRow(item: item.asAnimeListItem, progress: item.progressBadge, onOpen: open)
+            let payload = pinnedSet.contains(item.shikimoriId)
+                ? LibraryPinDragPayload(scope: scope, tab: pinTab.rawValue, animeId: item.shikimoriId)
+                : nil
+
+            LibraryPinnedCard(
+                item: item,
+                layout: layout,
+                dragPayload: payload,
+                onDrop: { payload in
+                    model.reorderPinnedItem(payload: payload, targetAnimeId: item.shikimoriId, visiblePinnedIds: visiblePins)
+                },
+                onTogglePin: { model.togglePin(for: item) },
+                onOpen: { onOpenDetails(item.shikimoriId) },
+                contextMenu: {
+                    if let account {
+                        libraryContextMenu(for: item, configuration: account.configuration, userId: account.userId)
+                    }
                 }
-            }
-            .accessibilityIdentifier("library.card.\(item.shikimoriId)")
-            .accessibilityValue(item.progressBadge?.text ?? "")
-            .contextMenu {
-                if let account {
-                    libraryContextMenu(for: item, configuration: account.configuration, userId: account.userId)
-                }
-            }
+            )
         }
 
         return ScrollView(showsIndicators: true) {

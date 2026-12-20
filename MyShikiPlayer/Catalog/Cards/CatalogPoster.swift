@@ -35,20 +35,19 @@ struct CatalogPoster: View {
             posterImage
 
             if badgeScoreText != nil || episodesText != nil || progress != nil {
-                HStack(alignment: .top, spacing: 6) {
-                    if let progress {
-                        badge(progress.text, color: progress.hasNew ? theme.accent : theme.fg)
-                    } else if episodesText != nil, let score = badgeScoreText {
-                        badge(score, color: scoreColor(for: score))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 0) {
+                        leadingBadge
+                        Spacer(minLength: 4)
+                        trailingBadge
                     }
-                    Spacer(minLength: 0)
-                    if let episodesText {
-                        badge(episodesText, color: theme.fg2)
-                    } else if let score = badgeScoreText {
-                        badge(score, color: scoreColor(for: score))
+                    VStack(alignment: .leading, spacing: 4) {
+                        leadingBadge
+                        trailingBadge
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(8)
+                .padding(progress == nil ? 8 : 6)
                 .allowsHitTesting(false)
             }
         }
@@ -110,9 +109,29 @@ struct CatalogPoster: View {
         }
     }
 
+    @ViewBuilder
+    private var leadingBadge: some View {
+        if let progress {
+            badge(progress.text, color: progress.hasNew ? theme.accent : theme.fg)
+        } else if episodesText != nil, let score = badgeScoreText {
+            badge(score, color: scoreColor(for: score))
+        }
+    }
+
+    @ViewBuilder
+    private var trailingBadge: some View {
+        if let episodesText {
+            badge(episodesText, color: theme.fg2)
+        } else if let score = badgeScoreText {
+            badge(score, color: scoreColor(for: score))
+        }
+    }
+
     private func badge(_ text: String, color: Color) -> some View {
         Text(text)
             .font(.dsMono(10, weight: .bold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
             .foregroundStyle(color)
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
