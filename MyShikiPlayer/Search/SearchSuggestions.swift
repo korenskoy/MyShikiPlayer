@@ -4,15 +4,17 @@ struct SearchSuggestions: View {
   @Environment(\.appTheme) private var theme
   let query: String
   @ObservedObject var catalog: FilterCatalog
-  let onSelectGenre: (Int) -> Void
+  let onSelectGenre: (GenreFilterSource) -> Void
   let onSelectStudio: (Int) -> Void
 
   var body: some View {
-    // Stop after the eight visible matches: the studio catalog is large and
-    // this runs on every keystroke.
+    // Stop after the eight visible matches: the catalogs are large and this
+    // runs on every keystroke. V2 options fall back to legacy REST options
+    // when the V2 vocabulary is unavailable.
+    let genreOptions = GenreFilterGrouping.options(catalog: catalog)
     let genres = query.isEmpty
-      ? Array(catalog.genres.prefix(8))
-      : Array(catalog.genres.lazy.filter { matches($0.name) || matches($0.displayName) }.prefix(8))
+      ? Array(genreOptions.prefix(8))
+      : Array(genreOptions.lazy.filter { $0.matches(query) }.prefix(8))
     let studios = query.isEmpty
       ? Array(catalog.studios.prefix(8))
       : Array(catalog.studios.lazy.filter { matches($0.name) || matches($0.displayName) }.prefix(8))
@@ -27,8 +29,8 @@ struct SearchSuggestions: View {
       if !genres.isEmpty {
         section("Жанры") {
           ForEach(genres) { genre in
-            DSChip(title: genre.displayName, size: .small) { onSelectGenre(genre.id) }
-              .help("Искать по жанру «\(genre.displayName)»")
+            DSChip(title: genre.name, size: .small) { onSelectGenre(genre.source) }
+              .help("Искать по жанру «\(genre.name)»")
           }
         }
       }

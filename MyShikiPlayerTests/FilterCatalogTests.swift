@@ -209,6 +209,72 @@ final class FilterCatalogTests: XCTestCase {
         XCTAssertEqual(counter.count("/api/studios"), 1)
     }
 
+    func testLoadsGenresV2FromGraphQLAndFallsBackToLegacyRESTWhenUnavailable() async {
+        let files = makeFiles()
+        let genresV2File = "test-filter-catalog-genres-v2-\(UUID().uuidString).json"
+        defer {
+            DiskBackup.remove(filename: files.genres)
+            DiskBackup.remove(filename: files.studios)
+            DiskBackup.remove(filename: genresV2File)
+        }
+        let config = ShikimoriConfiguration.testing(apiBaseURL: URL(string: "https://api.test")!)
+        let session = MockURLSession.make { req in
+            switch req.url?.path {
+            case "/api/genres":
+                return filterTestResponse(req, filterTestGenresPayload)
+            case "/api/studios":
+                return filterTestResponse(req, filterTestStudiosPayload)
+            case "/api/graphql":
+                return filterTestResponse(req, filterTestGenresV2Envelope)
+            default:
+                return filterTestResponse(req, Data())
+            }
+        }
+        let catalog = FilterCatalog(
+            session: session,
+            genresDiskFilename: files.genres,
+            studiosDiskFilename: files.studios,
+            genresV2DiskFilename: genresV2File
+        )
+
+        catalog.loadIfNeeded(configuration: config)
+        let loaded = await waitUntil {
+            !catalog.isLoading && !catalog.genres.isEmpty && !catalog.genresV2.isEmpty && !catalog.studios.isEmpty
+        }
+
+        XCTAssertTrue(loaded)
+        XCTAssertEqual(catalog.genres.map(\.id), [1, 3, 4])
+        XCTAssertEqual(catalog.genresV2.map(\.id), ["1", "14", "20"])
+        XCTAssertEqual(catalog.genresV2.map(\.category), [.genre, .theme, .demographic])
+        XCTAssertFalse(catalog.genresV2LoadFailed)
+        XCTAssertTrue(ShikimoriGraphQLQueries.genresV2.contains("genres(entryType: Anime)"))
+
+        let fallbackV2File = "test-filter-catalog-genres-v2-fallback-\(UUID().uuidString).json"
+        defer { DiskBackup.remove(filename: fallbackV2File) }
+        let fallbackSession = MockURLSession.make { req in
+            if req.url?.path == "/api/graphql" { throw URLError(.timedOut) }
+            return filterTestResponse(
+                req,
+                req.url?.path == "/api/genres" ? filterTestGenresPayload : filterTestStudiosPayload
+            )
+        }
+        let fallback = FilterCatalog(
+            session: fallbackSession,
+            genresDiskFilename: files.genres,
+            studiosDiskFilename: files.studios,
+            genresV2DiskFilename: fallbackV2File
+        )
+        fallback.loadIfNeeded(configuration: config)
+        let settled = await waitUntil {
+            !fallback.isLoading && !fallback.genres.isEmpty && fallback.genresV2LoadFailed && !fallback.studios.isEmpty
+        }
+
+        XCTAssertTrue(settled)
+        XCTAssertTrue(fallback.genresV2.isEmpty)
+        XCTAssertEqual(fallback.genres.map(\.id), [1, 3, 4])
+        XCTAssertFalse(fallback.genresLoadFailed)
+    }
+
     func testDomainSwitchClearsOtherDomainAndIgnoresStaleResponse() async {
         let files = makeFiles()
         defer {
@@ -270,6 +336,15 @@ private let filterTestGenresPayload = Data("""
   {"id":1,"name":"Action duplicate","entry_type":"anime"},
   {"id":4,"name":"No type"}
 ]
+""".utf8)
+
+private let filterTestGenresV2Envelope = Data("""
+{"data":{"genres":[
+  {"id":"1","name":"Action","russian":"Экшен","kind":"genre"},
+  {"id":"14","name":"Horror","russian":"Ужасы","kind":"theme"},
+  {"id":"20","name":"Seinen","russian":"Сэйнэн","kind":"demographic"},
+  {"id":"1","name":"Action duplicate","russian":"Дубль","kind":"genre"}
+]}}
 """.utf8)
 
 private let filterTestStudiosPayload = Data("""

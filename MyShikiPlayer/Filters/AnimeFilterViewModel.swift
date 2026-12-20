@@ -53,6 +53,20 @@ final class AnimeFilterViewModel: ObservableObject {
             if !overlap.isEmpty { selectedGenreIds.subtract(overlap) }
         }
     }
+    /// GraphQL V2 genre/theme/demographic ids. Kept separate from the legacy
+    /// REST ids because equal numbers mean different things in the two vocabularies.
+    @Published var selectedGenreV2Ids: Set<String> {
+        didSet {
+            let overlap = selectedGenreV2Ids.intersection(excludedGenreV2Ids)
+            if !overlap.isEmpty { excludedGenreV2Ids.subtract(overlap) }
+        }
+    }
+    @Published var excludedGenreV2Ids: Set<String> {
+        didSet {
+            let overlap = excludedGenreV2Ids.intersection(selectedGenreV2Ids)
+            if !overlap.isEmpty { selectedGenreV2Ids.subtract(overlap) }
+        }
+    }
     @Published var selectedStudioIds: Set<Int>
     @Published var selectedMyListStatuses: Set<MyListStatus> {
         didSet { savedListStatuses = nil }
@@ -91,6 +105,8 @@ final class AnimeFilterViewModel: ObservableObject {
         selectedOrigins = persisted.origins
         selectedGenreIds = persisted.genreIds
         excludedGenreIds = persisted.excludedGenreIds
+        selectedGenreV2Ids = persisted.genreV2Ids
+        excludedGenreV2Ids = persisted.excludedGenreV2Ids
         selectedStudioIds = persisted.studioIds
         selectedMyListStatuses = persisted.mylistStatuses
         excludeMyList = persisted.excludeMyList
@@ -150,12 +166,17 @@ final class AnimeFilterViewModel: ObservableObject {
         if !selectedOrigins.isEmpty {
             query.origin = selectedOrigins.map(\.rawValue).sorted().joined(separator: ",")
         }
-        // FilterCatalog is fed by the legacy REST `/api/genres`, so these are
-        // legacy Genre ids and must use `genre`, not GraphQL `genre_v2`.
+        // Legacy REST `/api/genres` ids use `genre`; GraphQL V2 ids use
+        // `genre_v2`. The two vocabularies are independent and can coexist.
         let genreTokens = selectedGenreIds.sorted().map(String.init)
             + excludedGenreIds.sorted().map { "!\($0)" }
         if !genreTokens.isEmpty {
             query.genre = genreTokens.joined(separator: ",")
+        }
+        let genreV2Tokens = selectedGenreV2Ids.sorted()
+            + excludedGenreV2Ids.sorted().map { "!\($0)" }
+        if !genreV2Tokens.isEmpty {
+            query.genreV2 = genreV2Tokens.joined(separator: ",")
         }
         if !selectedStudioIds.isEmpty {
             query.studio = selectedStudioIds.sorted().map(String.init).joined(separator: ",")
@@ -189,6 +210,8 @@ final class AnimeFilterViewModel: ObservableObject {
         selectedOrigins.isEmpty &&
         selectedGenreIds.isEmpty &&
         excludedGenreIds.isEmpty &&
+        selectedGenreV2Ids.isEmpty &&
+        excludedGenreV2Ids.isEmpty &&
         selectedStudioIds.isEmpty &&
         selectedMyListStatuses.isEmpty &&
         !excludeMyList &&
@@ -213,6 +236,8 @@ final class AnimeFilterViewModel: ObservableObject {
         count += selectedOrigins.count
         count += selectedGenreIds.count
         count += excludedGenreIds.count
+        count += selectedGenreV2Ids.count
+        count += excludedGenreV2Ids.count
         count += selectedStudioIds.count
         count += selectedMyListStatuses.count
         if excludeMyList { count += 1 }
@@ -241,6 +266,8 @@ final class AnimeFilterViewModel: ObservableObject {
         selectedOrigins = []
         selectedGenreIds = []
         excludedGenreIds = []
+        selectedGenreV2Ids = []
+        excludedGenreV2Ids = []
         selectedStudioIds = []
         selectedMyListStatuses = []
         excludeMyList = false
@@ -375,6 +402,8 @@ extension AnimeFilterViewModel {
             origins: selectedOrigins.map(\.rawValue),
             genreIds: selectedGenreIds.sorted(),
             excludedGenreIds: excludedGenreIds.sorted(),
+            genreV2Ids: selectedGenreV2Ids.sorted(),
+            excludedGenreV2Ids: excludedGenreV2Ids.sorted(),
             studioIds: Array(selectedStudioIds),
             mylistStatuses: (savedListStatuses ?? selectedMyListStatuses).map(\.rawValue),
             excludeMyList: excludeMyList,
@@ -396,6 +425,7 @@ extension AnimeFilterViewModel {
         }
         let kinds = Set(snap.kinds.compactMap(AnimeKind.init(rawValue:)))
         let genreIds = Set(snap.genreIds)
+        let genreV2Ids = Set(snap.genreV2Ids ?? [])
         return LoadedState(
             kinds: kinds,
             excludedKinds: Set((snap.excludedKinds ?? []).compactMap(AnimeKind.init(rawValue:)))
@@ -409,6 +439,8 @@ extension AnimeFilterViewModel {
             origins: Set(snap.origins.compactMap(AnimeOrigin.init(rawValue:))),
             genreIds: genreIds,
             excludedGenreIds: Set(snap.excludedGenreIds ?? []).subtracting(genreIds),
+            genreV2Ids: genreV2Ids,
+            excludedGenreV2Ids: Set(snap.excludedGenreV2Ids ?? []).subtracting(genreV2Ids),
             studioIds: Set(snap.studioIds),
             mylistStatuses: Set(snap.mylistStatuses.compactMap(MyListStatus.init(rawValue:))),
             excludeMyList: snap.excludeMyList ?? false,
@@ -435,6 +467,8 @@ extension AnimeFilterViewModel {
         var origins: Set<AnimeOrigin> = []
         var genreIds: Set<Int> = []
         var excludedGenreIds: Set<Int> = []
+        var genreV2Ids: Set<String> = []
+        var excludedGenreV2Ids: Set<String> = []
         var studioIds: Set<Int> = []
         var mylistStatuses: Set<MyListStatus> = []
         var excludeMyList: Bool = false
@@ -462,6 +496,10 @@ extension AnimeFilterViewModel {
         let genreIds: [Int]
         /// Optional for backwards compatibility with older snapshots.
         let excludedGenreIds: [Int]?
+        /// Optional for backwards compatibility with older snapshots.
+        let genreV2Ids: [String]?
+        /// Optional for backwards compatibility with older snapshots.
+        let excludedGenreV2Ids: [String]?
         let studioIds: [Int]
         let mylistStatuses: [String]
         /// Optional for backwards compatibility with older snapshots.

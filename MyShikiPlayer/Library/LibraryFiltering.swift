@@ -60,6 +60,8 @@ enum LibraryFiltering {
         filter.selectedOrigins = []
         filter.selectedGenreIds = []
         filter.excludedGenreIds = []
+        filter.selectedGenreV2Ids = []
+        filter.excludedGenreV2Ids = []
         filter.selectedStudioIds = []
         filter.excludeMyList = false
         filter.licensedOnly = false

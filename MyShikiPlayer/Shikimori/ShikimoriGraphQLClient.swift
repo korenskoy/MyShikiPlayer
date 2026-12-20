@@ -13,6 +13,7 @@ protocol GraphQLEnvelope: Decodable {
 
 extension GraphQLAnimesEnvelope: GraphQLEnvelope {}
 extension GraphQLAnimeStatsEnvelope: GraphQLEnvelope {}
+extension GraphQLGenresEnvelope: GraphQLEnvelope {}
 
 private struct GraphQLRequestBody<Variables: Encodable>: Encodable {
     let query: String
@@ -133,6 +134,12 @@ final class ShikimoriGraphQLClient: Sendable {
         let vars = AnimeStatsVariables(id: String(id))
         let envelope: GraphQLAnimeStatsEnvelope = try await perform(query: ShikimoriGraphQLQueries.animeStats, variables: vars)
         return envelope.data?.animes?.first
+    }
+
+    /// Current genre/theme/demographic vocabulary (GraphQL V2 ids).
+    func genresV2() async throws -> [GraphQLGenre] {
+        let envelope: GraphQLGenresEnvelope = try await perform(query: ShikimoriGraphQLQueries.genresV2)
+        return envelope.data?.genres ?? []
     }
 
     // MARK: - Introspection

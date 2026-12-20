@@ -67,6 +67,19 @@ enum ShikimoriGraphQLQueries {
     }
     """#
 
+    /// Current genre vocabulary: ids are strings and `kind` separates
+    /// genres, themes and demographics. Never mix these with legacy REST ids.
+    static let genresV2 = #"""
+    query GenresV2 {
+      genres(entryType: Anime) {
+        id
+        name
+        russian
+        kind
+      }
+    }
+    """#
+
     /// Fetch score + status distribution + the real poster URL by id.
     /// REST endpoint sometimes returns `/assets/globals/missing_preview.jpg`
     /// even when the title has a poster — we fetch it here.

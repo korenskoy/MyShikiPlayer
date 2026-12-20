@@ -14,6 +14,8 @@ final class CatalogQuickFilterTests: XCTestCase {
         filter.excludedKinds = [.movie]
         filter.selectedStatuses = [.ongoing]
         filter.excludedGenreIds = [10]
+        filter.selectedGenreV2Ids = ["14"]
+        filter.excludedGenreV2Ids = ["9"]
         filter.selectedStudioIds = [99]
         filter.searchText = "old"
 
@@ -23,6 +25,8 @@ final class CatalogQuickFilterTests: XCTestCase {
 
         XCTAssertEqual(filter.selectedGenreIds, [10])
         XCTAssertTrue(filter.excludedGenreIds.isEmpty)
+        XCTAssertTrue(filter.selectedGenreV2Ids.isEmpty)
+        XCTAssertTrue(filter.excludedGenreV2Ids.isEmpty)
         XCTAssertTrue(filter.excludedKinds.isEmpty)
         XCTAssertTrue(filter.selectedStudioIds.isEmpty)
         XCTAssertTrue(filter.selectedKinds.isEmpty)

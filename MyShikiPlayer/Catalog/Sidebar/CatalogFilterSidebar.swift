@@ -89,47 +89,77 @@ struct CatalogFilterSidebar: View {
     // MARK: - Sections
 
     private var genresSection: some View {
-        FilterSectionFrame(title: "Жанры") {
-            let items = catalog.genres.isEmpty
-                ? FilterQuickGenres.fallback
-                : catalog.genres.map { FilterQuickGenres.Item(id: $0.id, name: $0.displayName) }
-
-            FlowLayout(spacing: 6) {
-                ForEach(items, id: \.id) { g in
-                    let isIncluded = filter.selectedGenreIds.contains(g.id)
-                    let isExcluded = filter.excludedGenreIds.contains(g.id)
-                    DSChip(
-                        title: isExcluded ? "− \(g.name)" : g.name,
-                        isActive: isIncluded || isExcluded,
-                        size: .small,
-                        action: {
-                            toggle(genreId: g.id)
-                        }
-                    )
-                    .overlay {
-                        if isExcluded {
-                            Capsule(style: .continuous)
-                                .strokeBorder(
-                                    theme.onAccent.opacity(0.9),
-                                    style: StrokeStyle(lineWidth: 1, dash: [3, 2])
-                                )
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .contextMenu {
-                        if isExcluded {
-                            Button("Снять исключение") { removeGenreExclusion(g.id) }
-                        } else {
-                            Button("Исключить") { excludeGenre(g.id) }
+        FilterSectionFrame(title: "Жанры и темы") {
+            let groups = GenreFilterGrouping.groups(catalog: catalog, filter: filter)
+            if groups.isEmpty {
+                if catalog.isLoading {
+                    Text("Загрузка...")
+                        .font(.dsBody(11))
+                        .foregroundStyle(theme.fg3)
+                } else if catalog.genresLoadFailed && catalog.genresV2.isEmpty {
+                    Text("Не удалось загрузить жанры")
+                        .font(.dsBody(11))
+                        .foregroundStyle(theme.fg3)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(groups) { group in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(group.title)
+                                .font(.dsLabel(10))
+                                .foregroundStyle(theme.fg3)
+                                .accessibilityIdentifier("filter.genreGroup.\(group.kind.rawValue)")
+                            FlowLayout(spacing: 6) {
+                                ForEach(group.options) { option in
+                                    genreChip(option, group: group.kind)
+                                }
+                            }
                         }
                     }
                 }
             }
-            if catalog.genresLoadFailed {
+            if catalog.genresLoadFailed || catalog.genresV2LoadFailed {
                 DSButton("Повторить", variant: .ghost, size: .small) { catalog.retryFailed() }
                     .accessibilityIdentifier("filterCatalog.retryGenres")
             }
         }
+    }
+
+    private func genreChip(
+        _ option: GenreFilterOption,
+        group: GenreFilterGroup.Kind
+    ) -> some View {
+        let isIncluded = filter.isGenreFilterSelected(option.source)
+        let isExcluded = filter.isGenreFilterExcluded(option.source)
+        return DSChip(
+            title: isExcluded ? "− \(option.name)" : option.name,
+            isActive: isIncluded || isExcluded,
+            size: .small,
+            action: { toggleGenre(option.source) }
+        )
+        .overlay {
+            if isExcluded {
+                Capsule(style: .continuous)
+                    .strokeBorder(
+                        theme.onAccent.opacity(0.9),
+                        style: StrokeStyle(lineWidth: 1, dash: [3, 2])
+                    )
+                    .allowsHitTesting(false)
+            }
+        }
+        .contextMenu {
+            if isExcluded {
+                Button("Снять исключение") { removeGenreExclusion(option.source) }
+            } else {
+                Button("Исключить") { excludeGenre(option.source) }
+            }
+        }
+        .focusable()
+        .onKeyPress(.space) {
+            toggleGenre(option.source)
+            return .handled
+        }
+        .accessibilityIdentifier("filter.genre.\(group.rawValue).\(option.source.id)")
     }
 
     private var yearSection: some View {
@@ -256,24 +286,18 @@ struct CatalogFilterSidebar: View {
 
     // MARK: - Toggles
 
-    private func toggle(genreId: Int) {
-        if filter.selectedGenreIds.contains(genreId) {
-            filter.selectedGenreIds.remove(genreId)
-        } else if filter.excludedGenreIds.contains(genreId) {
-            filter.excludedGenreIds.remove(genreId)
-        } else {
-            filter.selectedGenreIds.insert(genreId)
-        }
+    private func toggleGenre(_ source: GenreFilterSource) {
+        filter.toggleGenreFilter(source)
         onChange()
     }
 
-    private func excludeGenre(_ genreId: Int) {
-        filter.excludedGenreIds.insert(genreId)
+    private func excludeGenre(_ source: GenreFilterSource) {
+        filter.excludeGenreFilter(source)
         onChange()
     }
 
-    private func removeGenreExclusion(_ genreId: Int) {
-        filter.excludedGenreIds.remove(genreId)
+    private func removeGenreExclusion(_ source: GenreFilterSource) {
+        filter.removeGenreFilterExclusion(source)
         onChange()
     }
 
@@ -341,11 +365,4 @@ struct CatalogFilterSidebar: View {
         if filter.excludeMyList { filter.selectedMyListStatuses.removeAll() }
         onChange()
     }
-}
-
-// MARK: - Fallback quick genres when catalog hasn't loaded yet
-
-private enum FilterQuickGenres {
-    struct Item: Hashable { let id: Int; let name: String }
-    static let fallback: [Item] = [] // empty until data arrives — server-driven
 }

@@ -174,6 +174,8 @@ final class LibraryFilteringTests: XCTestCase {
         filter.selectedOrigins = [.manga]
         filter.selectedGenreIds = [1]
         filter.excludedGenreIds = [14]
+        filter.selectedGenreV2Ids = ["1"]
+        filter.excludedGenreV2Ids = ["14"]
         filter.selectedStudioIds = [2]
         filter.selectedMyListStatuses = [.watching, .planned]
         filter.excludeMyList = true
@@ -198,6 +200,8 @@ final class LibraryFilteringTests: XCTestCase {
         XCTAssertTrue(filter.selectedOrigins.isEmpty)
         XCTAssertTrue(filter.selectedGenreIds.isEmpty)
         XCTAssertTrue(filter.excludedGenreIds.isEmpty)
+        XCTAssertTrue(filter.selectedGenreV2Ids.isEmpty)
+        XCTAssertTrue(filter.excludedGenreV2Ids.isEmpty)
         XCTAssertTrue(filter.selectedStudioIds.isEmpty)
         XCTAssertEqual(filter.selectedMyListStatuses, [.watching, .planned])
         XCTAssertFalse(filter.excludeMyList)

@@ -380,14 +380,17 @@ private struct GenresFilterSection: View {
     let onApply: () -> Void
 
     var body: some View {
+        let groups = GenreFilterGrouping.groups(catalog: catalog, filter: model, query: query)
+        let hasOptions = !catalog.genres.isEmpty || !catalog.genresV2.isEmpty
+
         FilterSection(
-            title: "Жанры",
-            activeCount: model.selectedGenreIds.count + model.excludedGenreIds.count,
+            title: "Жанры и темы",
+            activeCount: model.activeGenreFilterCount,
             isExpanded: $isExpanded
         ) {
             VStack(alignment: .leading, spacing: 4) {
-                if catalog.genres.isEmpty {
-                    let emptyMessage = catalog.genresLoadFailed
+                if !hasOptions {
+                    let emptyMessage = catalog.genresLoadFailed || catalog.genresV2LoadFailed
                         ? "Не удалось загрузить жанры"
                         : "Недостаточно данных"
                     Text(catalog.isLoading ? "Загрузка..." : emptyMessage)
@@ -397,42 +400,48 @@ private struct GenresFilterSection: View {
                     TextField("Поиск жанра", text: $query)
                         .textFieldStyle(.roundedBorder)
                         .controlSize(.small)
-                    let filtered = filteredGenres
-                    ForEach(filtered) { genre in
-                        let isExcluded = model.excludedGenreIds.contains(genre.id)
-                        FilterCheckboxRow(
-                            title: genre.displayName,
-                            isOn: model.selectedGenreIds.contains(genre.id),
-                            isExcluded: isExcluded
-                        ) {
-                            if isExcluded {
-                                model.excludedGenreIds.remove(genre.id)
-                            } else {
-                                model.toggle(genre.id, in: &model.selectedGenreIds)
-                            }
-                            onApply()
-                        }
-                        .contextMenu {
-                            if isExcluded {
-                                Button("Снять исключение") {
-                                    model.excludedGenreIds.remove(genre.id)
-                                    onApply()
-                                }
-                            } else {
-                                Button("Исключить") {
-                                    model.excludedGenreIds.insert(genre.id)
-                                    onApply()
-                                }
-                            }
-                        }
-                    }
-                    if filtered.isEmpty {
+                    if groups.isEmpty {
                         Text("Ничего не найдено")
                             .font(.system(size: 11))
                             .foregroundStyle(.tertiary)
+                    } else {
+                        ForEach(groups) { group in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(group.title)
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityIdentifier("filter.genreGroup.\(group.id)")
+                                ForEach(group.options) { option in
+                                    let isExcluded = model.isGenreFilterExcluded(option.source)
+                                    FilterCheckboxRow(
+                                        title: option.name,
+                                        isOn: model.isGenreFilterSelected(option.source),
+                                        isExcluded: isExcluded
+                                    ) {
+                                        model.toggleGenreFilter(option.source)
+                                        onApply()
+                                    }
+                                    .contextMenu {
+                                        if isExcluded {
+                                            Button("Снять исключение") {
+                                                model.removeGenreFilterExclusion(option.source)
+                                                onApply()
+                                            }
+                                        } else {
+                                            Button("Исключить") {
+                                                model.excludeGenreFilter(option.source)
+                                                onApply()
+                                            }
+                                        }
+                                    }
+                                    .focusable()
+                                    .accessibilityIdentifier("filter.genre.\(group.id).\(option.source.id)")
+                                }
+                            }
+                        }
                     }
                 }
-                if catalog.genresLoadFailed {
+                if catalog.genresLoadFailed || catalog.genresV2LoadFailed {
                     Button("Повторить") { catalog.retryFailed() }
                         .font(.system(size: 11))
                         .buttonStyle(.plain)
@@ -440,14 +449,6 @@ private struct GenresFilterSection: View {
                         .accessibilityIdentifier("filterCatalog.retryGenres")
                 }
             }
-        }
-    }
-
-    private var filteredGenres: [Genre] {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if q.isEmpty { return catalog.genres }
-        return catalog.genres.filter { g in
-            g.displayName.lowercased().contains(q) || g.name.lowercased().contains(q)
         }
     }
 }

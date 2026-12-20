@@ -222,9 +222,8 @@ struct SearchView: View {
     SearchSuggestions(
       query: textQuery,
       catalog: filterCatalog,
-      onSelectGenre: { id in
-        filter.excludedGenreIds.remove(id)
-        filter.selectedGenreIds.insert(id)
+      onSelectGenre: { source in
+        filter.selectGenreFilter(source)
         filter.searchText = ""
       },
       onSelectStudio: { id in

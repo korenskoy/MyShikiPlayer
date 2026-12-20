@@ -20,6 +20,7 @@ struct ActiveFilterFacet: Identifiable, Equatable {
         case seasonExpression(AnimeSeasonExpression)
         case myList(MyListStatus)
         case genre(id: Int, excluded: Bool)
+        case genreV2(id: String, excluded: Bool)
         case studio(id: Int)
         case excludeMyList
         case excludeCensored
@@ -34,7 +35,8 @@ struct ActiveFilterFacet: Identifiable, Equatable {
 
     var isExclusion: Bool {
         switch target {
-        case .kind(_, let excluded), .genre(_, let excluded): return excluded
+        case .kind(_, let excluded), .genre(_, let excluded), .genreV2(_, let excluded):
+            return excluded
         default: return false
         }
     }
@@ -106,6 +108,16 @@ extension AnimeFilterViewModel {
             let label = name.map { "Без жанра «\($0)»" } ?? "Без жанра №\(id)"
             return ActiveFilterFacet(target: .genre(id: id, excluded: true), label: label)
         })
+        items.append(contentsOf: selectedGenreV2Ids.sorted().compactMap { id in
+            guard let name = catalog.genresV2.first(where: { $0.id == id })?.displayName
+                ?? (showUnknownIDs ? "Фильтр №\(id)" : nil) else { return nil }
+            return ActiveFilterFacet(target: .genreV2(id: id, excluded: false), label: name)
+        })
+        items.append(contentsOf: excludedGenreV2Ids.sorted().map { id in
+            let item = catalog.genresV2.first(where: { $0.id == id })
+            let label = item.map(\.exclusionLabel) ?? "Исключено №\(id)"
+            return ActiveFilterFacet(target: .genreV2(id: id, excluded: true), label: label)
+        })
         items.append(contentsOf: selectedStudioIds.compactMap { id in
             guard let name = catalog.studios.first(where: { $0.id == id })?.displayName
                 ?? (showUnknownIDs ? "Студия #\(id)" : nil) else { return nil }
@@ -151,6 +163,8 @@ extension AnimeFilterViewModel {
             selectedMyListStatuses.remove(status)
         case .genre(let id, let excluded):
             if excluded { excludedGenreIds.remove(id) } else { selectedGenreIds.remove(id) }
+        case .genreV2(let id, let excluded):
+            if excluded { excludedGenreV2Ids.remove(id) } else { selectedGenreV2Ids.remove(id) }
         case .studio(let id):
             selectedStudioIds.remove(id)
         case .excludeMyList:

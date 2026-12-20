@@ -133,6 +133,15 @@ struct GraphQLAnimesEnvelope: Codable, Sendable {
     let errors: [GraphQLErrorMessage]?
 }
 
+struct GraphQLDataGenres: Codable, Sendable {
+    let genres: [GraphQLGenre]?
+}
+
+struct GraphQLGenresEnvelope: Codable, Sendable {
+    let data: GraphQLDataGenres?
+    let errors: [GraphQLErrorMessage]?
+}
+
 private extension KeyedDecodingContainer {
     func decodeLossyInt(forKey key: Key) throws -> Int {
         if let intValue = try? decode(Int.self, forKey: key) {

@@ -83,6 +83,8 @@ final class AnimeFilterViewModelTests: XCTestCase {
     XCTAssertEqual(legacy.selectedGenreIds, [1])
     XCTAssertTrue(legacy.excludedKinds.isEmpty)
     XCTAssertTrue(legacy.excludedGenreIds.isEmpty)
+    XCTAssertTrue(legacy.selectedGenreV2Ids.isEmpty)
+    XCTAssertTrue(legacy.excludedGenreV2Ids.isEmpty)
     XCTAssertTrue(legacy.selectedSeasonExpressions.isEmpty)
 
     let scope = "test.exclusions.persist.\(UUID())"
@@ -231,6 +233,95 @@ final class AnimeFilterViewModelTests: XCTestCase {
     XCTAssertTrue(restored.selectedYears.isEmpty)
     XCTAssertTrue(restored.selectedSeasons.isEmpty)
     XCTAssertTrue(restored.isEmpty)
+  }
+
+  func testGenreV2SelectionsCoexistWithLegacyAndUseOwnQueryParam() {
+    let filter = AnimeFilterViewModel(scope: "test.genre.v2.query", persists: false)
+    filter.selectedGenreIds = [1, 3]
+    filter.excludedGenreIds = [5]
+    filter.selectedGenreV2Ids = ["1"]
+    filter.excludedGenreV2Ids = ["10", "14"]
+
+    let query = filter.buildQuery()
+    XCTAssertEqual(query.genre, "1,3,!5")
+    XCTAssertEqual(query.genreV2, "1,!10,!14")
+    XCTAssertEqual(
+      query.queryItems().filter { $0.name == "genre" || $0.name == "genre_v2" },
+      [
+        URLQueryItem(name: "genre", value: "1,3,!5"),
+        URLQueryItem(name: "genre_v2", value: "1,!10,!14"),
+      ]
+    )
+    XCTAssertEqual(filter.activeFacetCount, 6)
+    XCTAssertFalse(filter.isEmpty)
+
+    filter.selectedGenreV2Ids.insert("10")
+    XCTAssertEqual(filter.excludedGenreV2Ids, ["14"])
+    XCTAssertEqual(filter.buildQuery().genreV2, "1,10,!14")
+    filter.excludedGenreV2Ids.insert("1")
+    XCTAssertEqual(filter.selectedGenreV2Ids, ["10"])
+    XCTAssertEqual(filter.buildQuery().genreV2, "10,!1,!14")
+    XCTAssertEqual(filter.selectedGenreIds, [1, 3])
+    XCTAssertEqual(filter.excludedGenreIds, [5])
+
+    filter.selectedGenreIds.insert(5)
+    XCTAssertEqual(filter.excludedGenreIds, [])
+    XCTAssertEqual(filter.selectedGenreV2Ids, ["10"])
+
+    filter.clearFacets()
+    XCTAssertTrue(filter.selectedGenreIds.isEmpty)
+    XCTAssertTrue(filter.excludedGenreIds.isEmpty)
+    XCTAssertTrue(filter.selectedGenreV2Ids.isEmpty)
+    XCTAssertTrue(filter.excludedGenreV2Ids.isEmpty)
+    XCTAssertTrue(filter.isEmpty)
+
+    let onlyExcluded = AnimeFilterViewModel(scope: "test.genre.v2.only-excluded", persists: false)
+    onlyExcluded.excludedGenreV2Ids = ["14"]
+    XCTAssertEqual(onlyExcluded.buildQuery().genreV2, "!14")
+    XCTAssertNil(onlyExcluded.buildQuery().genre)
+  }
+
+  func testGenreV2PersistsAndLabelsRemoveMatchingDictionaryEntry() {
+    let scope = "test.genre.v2.persist.\(UUID())"
+    defer { UserDefaults.standard.removeObject(forKey: "animeFilter.v1.\(scope)") }
+    let filter = AnimeFilterViewModel(scope: scope)
+    filter.selectedGenreIds = [3]
+    filter.excludedGenreIds = [5]
+    filter.selectedGenreV2Ids = ["3"]
+    filter.excludedGenreV2Ids = ["14"]
+    filter.flushPersistence()
+
+    let restored = AnimeFilterViewModel(scope: scope)
+    XCTAssertEqual(restored.selectedGenreIds, [3])
+    XCTAssertEqual(restored.excludedGenreIds, [5])
+    XCTAssertEqual(restored.selectedGenreV2Ids, ["3"])
+    XCTAssertEqual(restored.excludedGenreV2Ids, ["14"])
+    XCTAssertEqual(restored.buildQuery().genre, "3,!5")
+    XCTAssertEqual(restored.buildQuery().genreV2, "3,!14")
+
+    let catalog = FilterCatalog.fixture(
+      genresV2: [
+        GenreV2(id: "3", name: "DramaV2", russian: "Драма V2", kind: "genre"),
+        GenreV2(id: "14", name: "Horror", russian: "Ужасы", kind: "theme"),
+      ],
+      genres: [
+        Genre(id: 3, name: "OldDrama", russian: "Старая драма", kind: "genre", entryType: "anime"),
+        Genre(id: 5, name: "OldMystery", russian: "Старая мистерия", kind: "genre", entryType: "anime"),
+      ]
+    )
+    let facets = restored.activeFacetItems(catalog: catalog, showUnknownIDs: true)
+    let labels = facets.map(\.label)
+    XCTAssertTrue(labels.contains("Старая драма"))
+    XCTAssertTrue(labels.contains("Драма V2"))
+    XCTAssertTrue(labels.contains("Без жанра «Старая мистерия»"))
+    XCTAssertTrue(labels.contains("Без темы «Ужасы»"))
+
+    if let facet = facets.first(where: { $0.label == "Старая драма" }) { restored.remove(facet) }
+    XCTAssertTrue(restored.selectedGenreIds.isEmpty)
+    XCTAssertEqual(restored.selectedGenreV2Ids, ["3"])
+    if let facet = facets.first(where: { $0.label == "Без темы «Ужасы»" }) { restored.remove(facet) }
+    XCTAssertTrue(restored.excludedGenreV2Ids.isEmpty)
+    XCTAssertEqual(restored.excludedGenreIds, [5])
   }
 
   private func makeAnime(title: String, kind: String, genreIds: [Int]) -> FilterableAnime {
