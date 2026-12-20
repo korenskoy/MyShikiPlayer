@@ -38,6 +38,7 @@ final class AnimeDetailsViewModel: ObservableObject {
     @Published private(set) var isUpdatingList: Bool = false
     @Published private(set) var isUpdatingFavorite: Bool = false
     @Published private(set) var isUpdatingRelatedStatus = false
+    @Published private(set) var episodeDiscussionLoadingEpisode: Int?
     @Published var relatedStatusError: String?
     @Published var episodeMarkFailed = false
     var isPreparingPlayback: Bool { playback.switching || session.isPreparing }
@@ -53,6 +54,7 @@ final class AnimeDetailsViewModel: ObservableObject {
     private let kodikClient: KodikClient
     private let repository: AnimeDetailsRepository
     private let mutations: UserRateMutating
+    private let episodeTopicsSession: URLSession
     let settingsDefaults: UserDefaults
 
     /// Timestamp of the last successful local user_rate mutation. Used by
@@ -61,6 +63,7 @@ final class AnimeDetailsViewModel: ObservableObject {
     /// server-side, blindly overwriting would visibly revert status / score /
     /// episodes. Within the guard window we trust local state.
     private var lastLocalUserRateMutationAt: Date?
+    private var episodeDiscussionGeneration = 0
     private static let localUserRateGuardWindow: TimeInterval = 5
 
     init(
@@ -73,7 +76,8 @@ final class AnimeDetailsViewModel: ObservableObject {
         kodikClient: KodikClient = .init(),
         repository: AnimeDetailsRepository = AnimeDetailRepo.shared,
         mutations: UserRateMutating = UserRateMutationService.shared,
-        settingsDefaults: UserDefaults = .standard
+        settingsDefaults: UserDefaults = .standard,
+        episodeTopicsSession: URLSession = .shared
     ) {
         self.shikimoriId = shikimoriId
         self.configuration = configuration
@@ -95,6 +99,7 @@ final class AnimeDetailsViewModel: ObservableObject {
         self.repository = repository
         self.mutations = mutations
         self.settingsDefaults = settingsDefaults
+        self.episodeTopicsSession = episodeTopicsSession
     }
 
     // MARK: - Derived
@@ -321,9 +326,11 @@ final class AnimeDetailsViewModel: ObservableObject {
             kodikFailed: snapshot.kodikFailed
         )
     }
+}
 
-    // MARK: - User rate mutations
+// MARK: - User rate mutations
 
+extension AnimeDetailsViewModel {
     func setStatus(_ status: String?) async {
         guard !isUpdatingList else { return }
 
@@ -427,6 +434,56 @@ final class AnimeDetailsViewModel: ObservableObject {
                 "details_related_status_failed anime_id=\(animeId) \(error.localizedDescription)"
             )
         }
+    }
+
+    var isDiscussingEpisode: Bool {
+        episodeDiscussionLoadingEpisode != nil
+    }
+
+    func discussEpisode(_ episode: Int) async -> EpisodeDiscussionOutcome? {
+        guard !Task.isCancelled, episode > 0, episodeDiscussionLoadingEpisode == nil else { return nil }
+        let requestedAnimeId = shikimoriId
+        episodeDiscussionGeneration += 1
+        let generation = episodeDiscussionGeneration
+        episodeDiscussionLoadingEpisode = episode
+        defer {
+            if generation == episodeDiscussionGeneration {
+                episodeDiscussionLoadingEpisode = nil
+            }
+        }
+        do {
+            let topics = try await fetchEpisodeTopics(animeId: requestedAnimeId, episode: episode)
+            guard !Task.isCancelled, generation == episodeDiscussionGeneration else { return nil }
+            if let topicId = EpisodeDiscussionMatcher.episodeTopicId(
+                in: topics, animeId: requestedAnimeId, episode: episode
+            ) {
+                return .found(topicId: topicId)
+            }
+            return .notFound(generalTopicId: detail?.topicId.flatMap { $0 > 0 ? $0 : nil })
+        } catch is CancellationError {
+            return nil
+        } catch {
+            guard !Task.isCancelled, generation == episodeDiscussionGeneration else { return nil }
+            NetworkLogStore.shared.logAppError(
+                "details_episode_discussion_failed anime_id=\(requestedAnimeId) episode=\(episode)"
+            )
+            return .failed
+        }
+    }
+
+    func cancelEpisodeDiscussion() {
+        episodeDiscussionGeneration += 1
+        episodeDiscussionLoadingEpisode = nil
+    }
+
+    private func fetchEpisodeTopics(animeId: Int, episode: Int) async throws -> [EpisodeTopic] {
+        #if DEBUG
+        if let fixture = try await ShikicinemaFixture.loadEpisodeTopics(animeId: animeId, episode: episode) {
+            return fixture
+        }
+        #endif
+        let client = ShikimoriRESTClient(configuration: configuration, session: episodeTopicsSession)
+        return try await client.animeTopics(id: animeId, episode: episode)
     }
 
     func makeRateEditor() -> UserRateEditorViewModel? {

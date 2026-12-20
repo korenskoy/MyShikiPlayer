@@ -243,6 +243,25 @@ final class ShikimoriRESTClient: Sendable {
         }
     }
 
+    /// Discussion identifiers only. The topic body loads after navigation.
+    func animeTopics(id: Int, episode: Int) async throws -> [EpisodeTopic] {
+        guard var c = URLComponents(
+            url: apiBase.appendingPathComponent("api/animes/\(id)/topics"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            throw ShikimoriAPIError.invalidURL
+        }
+        c.queryItems = [URLQueryItem(name: "episode", value: String(episode))]
+        guard let url = c.url else { throw ShikimoriAPIError.invalidURL }
+        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
+        try Self.throwIfNeeded(httpResp, data: data)
+        do {
+            return try Self.restDecoder.decode([EpisodeTopic].self, from: data)
+        } catch {
+            throw ShikimoriAPIError.decoding(underlying: error, body: data)
+        }
+    }
+
     /// Full topic (includes html_body, forum, linked).
     func topic(id: Int) async throws -> Topic {
         let url = apiBase.appendingPathComponent("api/topics/\(id)")

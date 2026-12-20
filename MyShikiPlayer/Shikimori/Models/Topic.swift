@@ -24,6 +24,14 @@ struct Topic: Codable, Sendable, Equatable {
     let linked: TopicLinked?
 }
 
+struct EpisodeTopic: Decodable, Sendable {
+    let id: Int
+    let linkedId: Int?
+    let linkedType: String?
+    let episode: Int?
+    let event: String?
+}
+
 struct TopicForum: Codable, Sendable, Equatable {
     let id: Int?
     let name: String?

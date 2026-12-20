@@ -28,6 +28,7 @@ struct EpisodeGrid: View {
     let onTap: (Int) -> Void
     let canMarkWatched: (Int) -> Bool
     let onMarkWatched: (Int) -> Void
+    var onDiscussEpisode: ((Int) -> Void)? = nil
     var gridAvailability: EpisodeGridAvailability = .empty
     var onServiceFailureTap: ((Int) -> Void)? = nil
 
@@ -235,7 +236,8 @@ struct EpisodeGrid: View {
         .episodeActions(
             episode, availability, reason: reason,
             retryService: onServiceFailureTap == nil ? nil : gridAvailability.failedService(for: episode),
-            onMark: canMarkWatched(episode) ? onMarkWatched : nil
+            onMark: canMarkWatched(episode) ? onMarkWatched : nil,
+            onDiscuss: onDiscussEpisode
         )
     }
 
@@ -351,7 +353,8 @@ private extension EpisodeGrid {
         .episodeActions(
             episode, availability, reason: reason,
             retryService: onServiceFailureTap == nil ? nil : gridAvailability.failedService(for: episode),
-            onMark: canMarkWatched(episode) ? onMarkWatched : nil
+            onMark: canMarkWatched(episode) ? onMarkWatched : nil,
+            onDiscuss: onDiscussEpisode
         )
     }
 
@@ -431,7 +434,8 @@ private extension View {
         _ availability: EpisodeAvailability,
         reason: EpisodeAccessReason?,
         retryService: String?,
-        onMark: ((Int) -> Void)?
+        onMark: ((Int) -> Void)?,
+        onDiscuss: ((Int) -> Void)?
     ) -> some View {
         let alternative = availability.hasAlternative(episode)
         let unchecked = availability.isUnchecked(episode)
@@ -453,10 +457,13 @@ private extension View {
                     .accessibilityHidden(true)
             }
         }
-        .disabled(!availability.canPlay(episode) && onMark == nil && !allowsRetryTap)
+        .disabled(!availability.canPlay(episode) && onMark == nil && onDiscuss == nil && !allowsRetryTap)
         .contextMenu {
             if let onMark {
                 Button("Просмотрено по \(episode)-ю включительно") { onMark(episode) }
+            }
+            if let onDiscuss {
+                Button("Обсудить серию \(episode)") { onDiscuss(episode) }
             }
         }
         .help(hint)

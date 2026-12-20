@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import Foundation
+import SwiftUI
 
 /// Local UI test with no signed-in user, Kodik episodes or external browser.
 final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
@@ -89,6 +90,19 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     ]
   }
 
+  @MainActor static func loadEpisodeTopics(animeId: Int, episode: Int) async throws -> [EpisodeTopic]? {
+    let arguments = ProcessInfo.processInfo.arguments
+    if arguments.contains("-episode-discussion-error-ui-test") {
+      throw URLError(.notConnectedToInternet)
+    }
+    if arguments.contains("-episode-discussion-missing-ui-test") { return [] }
+    guard arguments.contains("-episode-discussion-ui-test") else { return nil }
+    return [
+      EpisodeTopic(id: 111, linkedId: animeId + 1, linkedType: "Anime", episode: episode, event: "episode"),
+      EpisodeTopic(id: 777, linkedId: animeId, linkedType: "Anime", episode: episode, event: "episode"),
+    ]
+  }
+
   @MainActor static func validate(_ option: TranslationOption) async throws {
     guard option.provider == .anime365 else { return }
     guard let token = anime365Access.load(), try await anime365Access.hasSubscription(token) else {
@@ -119,9 +133,11 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     let airedCount = upcoming ? 2 : count
     let ongoing = upcoming ? #","ongoing":true"# : ""
     let nextEpisode = upcoming ? #","nextEpisodeAt":"2099-12-25T15:00:00Z""# : ""
+    let episodeTopicId = arguments.contains("-episode-discussion-missing-ui-test")
+      ? #","topicId":555"# : ""
     let json = """
     {"id":\(id),"name":"Offline","russian":"Тестовый сериал","status":"\(status)",
-    "episodes":\(totalCount),"episodesAired":\(airedCount)\(ongoing)\(rate)\(tags)\(nextEpisode)}
+    "episodes":\(totalCount),"episodesAired":\(airedCount)\(ongoing)\(rate)\(tags)\(nextEpisode)\(episodeTopicId)}
     """
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .iso8601
@@ -204,6 +220,30 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     }
 
     return Anime365Catalog.Episode(count: 3, entries: episode <= 3 ? entries : [])
+  }
+}
+
+struct ShikicinemaFixtureHost: View {
+  let auth: ShikimoriAuthController
+  @State private var openedTopicId: Int?
+  @State private var openedTopicTitle: String?
+
+  var body: some View {
+    AnimeDetailsView(
+      auth: auth, configuration: .testing(), shikimoriId: 1,
+      repository: ShikicinemaFixture(), onClose: {}, onOpenAnime: { _ in },
+      onOpenTopic: { id, title in
+        openedTopicId = id
+        openedTopicTitle = title
+      }
+    )
+    .overlay(alignment: .bottomLeading) {
+      if let openedTopicId {
+        Text("\(openedTopicId)|\(openedTopicTitle ?? "")")
+          .accessibilityIdentifier("episodeDiscussion.fixtureOpenedTopic")
+          .accessibilityLabel("\(openedTopicId)|\(openedTopicTitle ?? "")")
+      }
+    }
   }
 }
 #endif

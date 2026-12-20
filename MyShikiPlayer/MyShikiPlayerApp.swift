@@ -32,10 +32,7 @@ struct MyShikiPlayerApp: App {
                 .frame(minWidth: 1180, minHeight: 720)
                 .appTheme(.midnight)
             } else if ShikicinemaFixture.enabled {
-                AnimeDetailsView(
-                    auth: shikimoriAuth, configuration: .testing(), shikimoriId: 1,
-                    repository: ShikicinemaFixture(), onClose: {}, onOpenAnime: { _ in }
-                )
+                ShikicinemaFixtureHost(auth: shikimoriAuth)
                 .frame(minWidth: 1180, minHeight: 720)
                 .appTheme(.midnight)
             } else {

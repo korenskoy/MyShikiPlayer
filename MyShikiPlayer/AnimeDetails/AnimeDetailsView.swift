@@ -10,6 +10,20 @@
 import AppKit
 import SwiftUI
 
+private enum EpisodeDiscussionPrompt: Identifiable {
+    case notFound(episode: Int, generalTopicId: Int?)
+    case failed(episode: Int)
+
+    var id: String {
+        switch self {
+        case .notFound(let episode, let generalTopicId):
+            return "notFound-\(episode)-\(generalTopicId.map(String.init) ?? "nil")"
+        case .failed(let episode):
+            return "failed-\(episode)"
+        }
+    }
+}
+
 struct AnimeDetailsView: View {
     @Environment(\.appTheme) private var theme
     @ObservedObject var auth: ShikimoriAuthController
@@ -24,6 +38,8 @@ struct AnimeDetailsView: View {
     @State private var pendingMarkEpisode: (from: Int, to: Int)?
     @State private var consumedWatchRequestId: UUID?
     @State private var quickFilter: CatalogQuickFilter?
+    @State private var episodeDiscussionTask: Task<Void, Never>?
+    @State private var episodeDiscussionPrompt: EpisodeDiscussionPrompt?
 
     let onClose: () -> Void
     let onOpenAnime: (AnimeListItem) -> Void
@@ -92,6 +108,12 @@ struct AnimeDetailsView: View {
             }
         }
         .onChange(of: vm.gridEpisodeCount) { episodeJump = nil }
+        .onDisappear {
+            episodeDiscussionTask?.cancel()
+            episodeDiscussionTask = nil
+            episodeDiscussionPrompt = nil
+            vm.cancelEpisodeDiscussion()
+        }
     }
 
     private var content: some View {
@@ -172,6 +194,35 @@ struct AnimeDetailsView: View {
             Button("Закрыть", role: .cancel) {}
         } message: {
             Text(vm.relatedStatusError ?? "")
+        }
+        .alert(item: $episodeDiscussionPrompt) { prompt in
+            switch prompt {
+            case .notFound(let episode, let generalTopicId):
+                if let generalTopicId {
+                    return Alert(
+                        title: Text("Обсуждение серии \(episode) не найдено"),
+                        message: Text("Можно открыть общую тему тайтла."),
+                        primaryButton: .default(Text("Открыть общую тему")) {
+                            onOpenTopic?(generalTopicId, vm.title)
+                        },
+                        secondaryButton: .cancel(Text("Закрыть"))
+                    )
+                }
+                return Alert(
+                    title: Text("Обсуждение серии \(episode) не найдено"),
+                    message: Text("Отдельной темы для этой серии нет."),
+                    dismissButton: .cancel(Text("Закрыть"))
+                )
+            case .failed(let episode):
+                return Alert(
+                    title: Text("Не удалось загрузить обсуждение"),
+                    message: Text("Проверьте подключение и попробуйте ещё раз."),
+                    primaryButton: .default(Text("Повторить")) {
+                        discussEpisode(episode)
+                    },
+                    secondaryButton: .cancel(Text("Закрыть"))
+                )
+            }
         }
         .userRateEditor($editor, currentUserId: editorUserId) { _, result in
             vm.apply(mutationResult: result)
@@ -292,6 +343,7 @@ extension AnimeDetailsView {
                         onTap: openEpisode(_:),
                         canMarkWatched: { editorUserId == vm.currentUserId && vm.canMarkWatched(upTo: $0) },
                         onMarkWatched: { pendingMarkEpisode = (vm.userEpisodesWatched, $0) },
+                        onDiscussEpisode: discussionAction,
                         gridAvailability: vm.episodeGridAvailability,
                         onServiceFailureTap: { episode in
                             vm.playback.prompt = .alternatives(episode)
@@ -546,6 +598,28 @@ extension AnimeDetailsView {
     private func openOnShikimori() {
         guard let url = shikimoriWebURL else { return }
         NSWorkspace.shared.open(url)
+    }
+
+    private var discussionAction: ((Int) -> Void)? {
+        guard onOpenTopic != nil else { return nil }
+        return discussEpisode
+    }
+
+    private func discussEpisode(_ episode: Int) {
+        guard let onOpenTopic, !vm.isDiscussingEpisode else { return }
+        episodeDiscussionTask?.cancel()
+        episodeDiscussionTask = Task { @MainActor in
+            let outcome = await vm.discussEpisode(episode)
+            guard !Task.isCancelled, let outcome else { return }
+            switch outcome {
+            case .found(let topicId):
+                onOpenTopic(topicId, EpisodeDiscussionTitle.make(animeTitle: vm.title, episode: episode))
+            case .notFound(let generalTopicId):
+                episodeDiscussionPrompt = .notFound(episode: episode, generalTopicId: generalTopicId)
+            case .failed:
+                episodeDiscussionPrompt = .failed(episode: episode)
+            }
+        }
     }
 
     /// Tap on the chat-bubbles icon → hand the topic over to AppShell, which
