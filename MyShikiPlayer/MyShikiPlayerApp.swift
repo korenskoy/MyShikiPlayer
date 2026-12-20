@@ -15,7 +15,11 @@ struct MyShikiPlayerApp: App {
     var body: some Scene {
         Window("MyShikiPlayer", id: "main") {
             #if DEBUG
-            if ShikicinemaFixture.enabled {
+            if LibraryFixture.enabled {
+                LibraryView(auth: shikimoriAuth, onOpenDetails: { _ in })
+                .frame(minWidth: 1180, minHeight: 720)
+                .appTheme(.midnight)
+            } else if ShikicinemaFixture.enabled {
                 AnimeDetailsView(
                     auth: shikimoriAuth, configuration: .testing(), shikimoriId: 1,
                     repository: ShikicinemaFixture(), onClose: {}, onOpenAnime: { _ in }

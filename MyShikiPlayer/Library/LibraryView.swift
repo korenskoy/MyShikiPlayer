@@ -6,11 +6,6 @@
 //  with kicker + heading + the same sort chips Catalog has + variant toggle
 //  + status tab bar + card grid (A/B/C).
 //
-//  Uses the existing AnimeListViewModel — its logic (paginated user_rates
-//  loading, caching, GraphQL enrichment) is left intact. Sort state lives on
-//  the shared AnimeFilterViewModel (`selectedOrder` + `selectedAscending`)
-//  so it persists per scope alongside the rest of the filter set.
-//
 
 import SwiftUI
 
@@ -18,13 +13,38 @@ struct LibraryView: View {
     @Environment(\.appTheme) private var theme
     @ObservedObject var auth: ShikimoriAuthController
 
-    @StateObject private var model = AnimeListViewModel()
-    @StateObject private var filter = AnimeFilterViewModel(scope: "library")
+    @StateObject private var model: AnimeListViewModel
+    @StateObject private var filter: AnimeFilterViewModel
     @StateObject private var filterCatalog = FilterCatalog()
 
     @AppStorage("library.variant") private var variantRaw: String = CatalogVariant.grid.rawValue
 
     let onOpenDetails: (Int) -> Void
+
+    init(auth: ShikimoriAuthController, onOpenDetails: @escaping (Int) -> Void) {
+        self.auth = auth
+        self.onOpenDetails = onOpenDetails
+
+        #if DEBUG
+        if LibraryFixture.enabled {
+            _model = StateObject(wrappedValue: LibraryFixture.makeModel())
+            _filter = StateObject(wrappedValue: AnimeFilterViewModel(scope: "library-ui-test"))
+            return
+        }
+        #endif
+
+        _model = StateObject(wrappedValue: AnimeListViewModel())
+        _filter = StateObject(wrappedValue: AnimeFilterViewModel(scope: "library"))
+    }
+
+    private var account: (configuration: ShikimoriConfiguration, userId: Int)? {
+        #if DEBUG
+        if LibraryFixture.enabled { return (.testing(), LibraryFixture.userId) }
+        #endif
+
+        guard let config = auth.configuration, let userId = auth.profile?.id else { return nil }
+        return (config, userId)
+    }
 
     /// Sort options Library supports. `.popularity` is intentionally absent —
     /// Shikimori GraphQL does not expose a per-item popularity field, so the
@@ -88,6 +108,9 @@ struct LibraryView: View {
                     selected: selectedTab,
                     counts: { counts[$0] ?? 0 }
                 )
+                if let message = model.mutationError {
+                    mutationErrorBanner(message)
+                }
                 content(items: items)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
@@ -97,9 +120,16 @@ struct LibraryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.bg)
         .task(id: auth.profile?.id) {
+            #if DEBUG
+            if LibraryFixture.enabled { return }
+            #endif
             reconcileInitialFilter()
-            guard let config = auth.configuration, let userId = auth.profile?.id else { return }
-            await model.reload(configuration: config, currentUserId: userId)
+            guard let account else {
+                model.switchAccount(to: nil)
+                return
+            }
+
+            await model.reload(configuration: account.configuration, currentUserId: account.userId)
         }
     }
 
@@ -175,32 +205,6 @@ struct LibraryView: View {
 
     private var tabCounts: [AnimeListViewModel.StatusTab: Int] {
         LibraryFiltering.counts(for: model.allItems, criteria: criteria)
-    }
-
-    @ViewBuilder
-    private func grid(items: [AnimeListViewModel.Item]) -> some View {
-        ScrollView(showsIndicators: true) {
-            switch variant.wrappedValue {
-            case .grid:
-                LazyVGrid(columns: cols(5), alignment: .leading, spacing: 14) {
-                    ForEach(items) { item in
-                        CatalogCard(item: item.asAnimeListItem, progress: item.progressBadge) { onOpenDetails(item.shikimoriId) }
-                    }
-                }
-            case .dense:
-                LazyVGrid(columns: cols(8), alignment: .leading, spacing: 10) {
-                    ForEach(items) { item in
-                        DensePosterCard(item: item.asAnimeListItem, progress: item.progressBadge) { onOpenDetails(item.shikimoriId) }
-                    }
-                }
-            case .rows:
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(items) { item in
-                        CatalogRow(item: item.asAnimeListItem, progress: item.progressBadge) { onOpenDetails(item.shikimoriId) }
-                    }
-                }
-            }
-        }
     }
 
     // MARK: - Helpers
@@ -287,5 +291,106 @@ struct LibraryView: View {
             previousStatuses: previous,
             newStatuses: statuses
         )
+    }
+}
+
+private extension LibraryView {
+    func mutationErrorBanner(_ message: String) -> some View {
+        HStack(spacing: 12) {
+            Text(message)
+                .font(.dsBody(12))
+                .foregroundStyle(theme.fg)
+            Spacer()
+            if model.isUpdating {
+                ProgressView().controlSize(.mini)
+            }
+            DSButton("Повторить", variant: .secondary, size: .small) {
+                guard let account else { return }
+
+                Task { await model.retryLastMutation(configuration: account.configuration, userId: account.userId) }
+            }
+            .disabled(model.isUpdating)
+            .accessibilityIdentifier("library.mutationRetry")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(theme.card, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(theme.line, lineWidth: 1)
+        )
+    }
+
+    func grid(items: [AnimeListViewModel.Item]) -> some View {
+        let layout = variant.wrappedValue
+        let cards = ForEach(items) { item in
+            let open = { onOpenDetails(item.shikimoriId) }
+            Group {
+                switch layout {
+                case .grid:
+                    CatalogCard(item: item.asAnimeListItem, progress: item.progressBadge, onOpen: open)
+                case .dense:
+                    DensePosterCard(item: item.asAnimeListItem, progress: item.progressBadge, onOpen: open)
+                case .rows:
+                    CatalogRow(item: item.asAnimeListItem, progress: item.progressBadge, onOpen: open)
+                }
+            }
+            .accessibilityIdentifier("library.card.\(item.shikimoriId)")
+            .accessibilityValue(item.progressBadge?.text ?? "")
+            .contextMenu {
+                if let account {
+                    libraryContextMenu(for: item, configuration: account.configuration, userId: account.userId)
+                }
+            }
+        }
+
+        return ScrollView(showsIndicators: true) {
+            switch layout {
+            case .grid: LazyVGrid(columns: cols(5), alignment: .leading, spacing: 14) { cards }
+            case .dense: LazyVGrid(columns: cols(8), alignment: .leading, spacing: 10) { cards }
+            case .rows: LazyVStack(alignment: .leading, spacing: 10) { cards }
+            }
+        }
+    }
+
+    @ViewBuilder
+    func libraryContextMenu(
+        for item: AnimeListViewModel.Item,
+        configuration: ShikimoriConfiguration,
+        userId: Int
+    ) -> some View {
+        let busy = model.isLoading || model.isUpdating
+
+        Button("+1 серия") {
+            Task { await model.incrementEpisode(for: item, configuration: configuration, userId: userId) }
+        }
+        .disabled(busy || item.nextWatchedEpisode == nil)
+
+        Menu("Изменить статус") {
+            ForEach(AnimeListViewModel.StatusTab.allCases, id: \.self) { status in
+                if status != .all {
+                    Button(status.title) {
+                        Task { await model.setStatus(for: item, status: status, configuration: configuration, userId: userId) }
+                    }
+                    .disabled(item.status == status.rawValue)
+                }
+            }
+        }
+        .disabled(busy)
+
+        Menu("Оценить") {
+            ForEach(1...10, id: \.self) { value in
+                Button("\(value)") {
+                    Task { await model.setScore(for: item, score: value, configuration: configuration, userId: userId) }
+                }
+                .disabled(item.score == value)
+            }
+            Divider()
+            Button("Снять оценку") {
+                Task { await model.setScore(for: item, score: 0, configuration: configuration, userId: userId) }
+            }
+            .disabled(item.score <= 0)
+        }
+        .disabled(busy)
     }
 }

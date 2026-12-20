@@ -12,45 +12,6 @@ final class AnimeListViewModel: ObservableObject {
     /// Local typealias keeps the `didSet` lines short.
     private typealias PersistedKey = LibraryFilterPersistence.Key
 
-    struct Item: Identifiable {
-        let id: Int
-        let shikimoriId: Int
-        let title: String
-        let kind: String
-        let year: String
-        let status: String
-        let score: Int
-        let episodesWatched: Int
-        let posterURL: URL?
-        let updatedAt: Date
-        /// Anime production status (anons / ongoing / released / latest).
-        let animeStatus: String?
-        /// Raw Shikimori season string (e.g. "summer_2026", "2023_2024").
-        let animeSeason: String?
-        /// Global Shikimori score (0…10), nil when the title has no rating yet.
-        let animeScore: Double?
-        /// Planned episode count; 0 or nil while unannounced.
-        let animeEpisodes: Int?
-        /// Episodes out so far. Shikimori leaves it at 0 for many finished
-        /// titles — see `progressBadge` for how that is handled.
-        let animeEpisodesAired: Int?
-    }
-
-    private struct ListCacheEnvelope: Codable {
-        let savedAt: Date
-        let items: [Item]
-    }
-
-    private enum CacheConfig {
-        // v4 invalidates v3 caches whose `animeScore` was never populated:
-        // the dynamic GraphQL query used by LibraryLoader did not select the
-        // `score` field, so every cached Item had animeScore == nil.
-        // v5 adds animeEpisodes / animeEpisodesAired for the progress chip;
-        // v4 items would decode them as nil until the TTL ran out.
-        static let keyPrefix = "animeList.cache.v5."
-        static let ttl: TimeInterval = 15 * 60
-    }
-
     enum StatusTab: String, CaseIterable {
         case all
         case planned
@@ -79,23 +40,23 @@ final class AnimeListViewModel: ObservableObject {
 
     @Published private(set) var allItems: [Item] = []
     @Published var selectedTab: StatusTab = .all {
-        didSet { UserDefaults.standard.set(selectedTab.rawValue, forKey: PersistedKey.selectedTab) }
+        didSet { defaults.set(selectedTab.rawValue, forKey: PersistedKey.selectedTab) }
     }
     @Published var searchText: String = "" {
-        didSet { UserDefaults.standard.set(searchText, forKey: PersistedKey.searchText) }
+        didSet { defaults.set(searchText, forKey: PersistedKey.searchText) }
     }
     @Published var selectedKind: String = "ALL" {
-        didSet { UserDefaults.standard.set(selectedKind, forKey: PersistedKey.selectedKind) }
+        didSet { defaults.set(selectedKind, forKey: PersistedKey.selectedKind) }
     }
     @Published var selectedRating: String = "ALL" {
-        didSet { UserDefaults.standard.set(selectedRating, forKey: PersistedKey.selectedRating) }
+        didSet { defaults.set(selectedRating, forKey: PersistedKey.selectedRating) }
     }
     @Published var selectedSeason: String = "" {
-        didSet { UserDefaults.standard.set(selectedSeason, forKey: PersistedKey.selectedSeason) }
+        didSet { defaults.set(selectedSeason, forKey: PersistedKey.selectedSeason) }
     }
     @Published var selectedStatuses: Set<String> = [] {
         didSet {
-            UserDefaults.standard.set(Array(selectedStatuses).sorted(), forKey: PersistedKey.selectedStatuses)
+            defaults.set(Array(selectedStatuses).sorted(), forKey: PersistedKey.selectedStatuses)
         }
     }
     @Published private(set) var isLoading = false
@@ -105,55 +66,88 @@ final class AnimeListViewModel: ObservableObject {
     @Published private(set) var ratingOptions: [String] = ["ALL"]
     private var didLoadFilterEnums = false
 
+    private let saveRate: LibraryRateChange.Save
+    private let defaults: UserDefaults
+    private var activeUserId: Int?
+    private var accountGeneration = 0
+    private var listLoadedAt: Date?
+    @Published private var pendingMutation: LibraryRateChange?
+
+    var mutationError: String? {
+        guard let pendingMutation else { return nil }
+        return "Не удалось сохранить изменения для «\(pendingMutation.item.title)»."
+    }
+
     /// `LibraryView` owns this model through `@StateObject`, and `AppShellView`
     /// rebuilds its tab branches through a `switch`, so SwiftUI tears the model
     /// down and recreates it on every tab switch. Without the bag, each visit
     /// would leave two more permanent block observers behind.
     private let cacheObservers = CacheObserverBag()
 
-    init() {
-        let snapshot = LibraryFilterPersistence.loadSnapshot()
+    init(
+        saveRate: @escaping LibraryRateChange.Save = { change, config, userId in
+            try await change.save(using: UserRateMutationService.shared, configuration: config, userId: userId)
+        },
+        items: [Item] = [],
+        userId: Int? = nil,
+        defaults: UserDefaults = .standard
+    ) {
+        self.saveRate = saveRate
+        self.defaults = defaults
+        self.activeUserId = userId
+
+        let snapshot = LibraryFilterPersistence.loadSnapshot(defaults: defaults)
         selectedTab = snapshot.selectedTab
         searchText = snapshot.searchText
         selectedKind = snapshot.selectedKind
         selectedRating = snapshot.selectedRating
         selectedSeason = snapshot.selectedSeason
         selectedStatuses = snapshot.selectedStatuses
+        allItems = items
+        if !items.isEmpty { listLoadedAt = Date() }
 
-        // When a title is removed from the user's list elsewhere (e.g. from
-        // the title's details page), drop it from the in-memory list and
-        // invalidate the on-disk cache so the next reload doesn't resurrect
-        // it from the 15-minute TTL snapshot.
-        cacheObservers.add(CacheEvents.observeUserRateRemoved { [weak self] animeId, _ in
-            guard let self else { return }
-            self.allItems.removeAll { $0.shikimoriId == animeId }
-            self.invalidateListCache()
+        cacheObservers.add(CacheEvents.observeUserRateRemoved { [weak self] animeId, userId in
+            guard let self, activeUserId == userId else { return }
+
+            // postUserRateRemoved also emits a change without a payload, which expires the owner's cache.
+            if pendingMutation?.item.shikimoriId == animeId { pendingMutation = nil }
+            allItems.removeAll { $0.shikimoriId == animeId }
         })
 
-        // When the rate is updated elsewhere (status / score / episodes via
-        // the details screen), patch the matching row in-place so the title
-        // moves to the correct status tab without waiting for a reload.
-        // No payload → fall back to invalidating the on-disk cache only.
-        // Row not in `allItems` → user just added a new title from details;
-        // we lack title/poster fields to insert, so just invalidate cache and
-        // let the next reload pick it up.
-        cacheObservers.add(CacheEvents.observeUserRateChanged { [weak self] animeId, _, payload in
+        cacheObservers.add(CacheEvents.observeUserRateChanged { [weak self] animeId, userId, payload in
             guard let self else { return }
-            guard let payload else {
-                self.invalidateListCache()
+
+            guard activeUserId == userId, let payload else {
+                invalidateListCache(userId: userId)
                 return
             }
-            if let index = self.allItems.firstIndex(where: { $0.shikimoriId == animeId }) {
-                self.allItems[index] = self.allItems[index].updating(
-                    rateId: payload.rateId,
-                    status: payload.status,
-                    score: payload.score,
-                    episodesWatched: payload.episodes,
-                    updatedAt: payload.updatedAt ?? Date()
-                )
-            }
-            self.invalidateListCache()
+
+            apply(payload, animeId: animeId, userId: userId)
         })
+    }
+
+    private func apply(_ payload: CacheEvents.UserRatePayload, animeId: Int, userId: Int) {
+        guard let index = allItems.firstIndex(where: { $0.shikimoriId == animeId }) else {
+            // New titles need metadata that the notification does not carry.
+            invalidateListCache(userId: userId)
+            return
+        }
+
+        let old = allItems[index]
+        // The service also broadcasts our own successful PATCH.
+        guard old.id != payload.rateId || old.status != payload.status || old.score != payload.score
+            || old.episodesWatched != payload.episodes else { return }
+
+        if pendingMutation?.item.shikimoriId == animeId { pendingMutation = nil }
+
+        allItems[index] = old.updating(
+            rateId: payload.rateId,
+            status: payload.status,
+            score: payload.score,
+            episodesWatched: payload.episodes,
+            updatedAt: payload.updatedAt ?? Date()
+        )
+        saveCachedItems(allItems, userId: userId)
     }
 
     var visibleItems: [Item] {
@@ -203,10 +197,25 @@ final class AnimeListViewModel: ObservableObject {
         }
     }
 
+    func switchAccount(to userId: Int?) {
+        guard activeUserId != userId else { return }
+
+        activeUserId = userId
+        accountGeneration += 1
+        listLoadedAt = nil
+        pendingMutation = nil
+        isUpdating = false
+        isLoading = false
+        errorMessage = nil
+        allItems = []
+    }
+
     func reload(configuration: ShikimoriConfiguration, currentUserId: Int, forceRemote: Bool = false) async {
+        switchAccount(to: currentUserId)
+        let generation = accountGeneration
         isLoading = true
         errorMessage = nil
-        defer { isLoading = false }
+        defer { if generation == accountGeneration { isLoading = false } }
 
         if !forceRemote, let cached = loadCachedItems(userId: currentUserId) {
             allItems = cached
@@ -228,80 +237,101 @@ final class AnimeListViewModel: ObservableObject {
                     searchText: self.searchText
                 )
             )
+            guard accountGeneration == generation, activeUserId == currentUserId else { return }
             allItems = result.items
+            listLoadedAt = Date()
             saveCachedItems(allItems, userId: currentUserId)
             NetworkLogStore.shared.logUIEvent("anime_list_cache_store user_id=\(currentUserId) items=\(allItems.count)")
 
         } catch {
+            guard accountGeneration == generation, activeUserId == currentUserId else { return }
             errorMessage = error.localizedDescription
             NetworkLogStore.shared.logAppError("anime_list_reload_failed \(error.localizedDescription)")
         }
     }
 
-    func incrementEpisode(for item: Item, configuration: ShikimoriConfiguration) async {
-        await update(item: item, configuration: configuration, episodes: item.episodesWatched + 1, status: nil, score: nil)
+    func incrementEpisode(for item: Item, configuration: ShikimoriConfiguration, userId: Int) async {
+        guard let next = item.nextWatchedEpisode else { return }
+
+        await setEpisodesWatched(for: item, episodes: next, configuration: configuration, userId: userId)
     }
 
-    func setStatus(for item: Item, status: StatusTab, configuration: ShikimoriConfiguration) async {
-        guard status != .all else { return }
-        await update(item: item, configuration: configuration, episodes: nil, status: status.rawValue, score: nil)
+    func setStatus(for item: Item, status: StatusTab, configuration: ShikimoriConfiguration, userId: Int) async {
+        guard let status = status.apiStatus, status != item.status else { return }
+
+        await perform(LibraryRateChange(item: item, status: status), configuration: configuration, userId: userId)
     }
 
-    func setScore(for item: Item, score: Int, configuration: ShikimoriConfiguration) async {
-        let clamped = min(10, max(0, score))
-        await update(item: item, configuration: configuration, episodes: nil, status: nil, score: clamped)
+    func setScore(for item: Item, score: Int, configuration: ShikimoriConfiguration, userId: Int) async {
+        let score = min(10, max(0, score))
+        guard score != item.score else { return }
+
+        await perform(LibraryRateChange(item: item, score: score), configuration: configuration, userId: userId)
     }
 
-    func setEpisodesWatched(for item: Item, episodes: Int, configuration: ShikimoriConfiguration) async {
-        let safeEpisodes = max(0, episodes)
-        await update(item: item, configuration: configuration, episodes: safeEpisodes, status: nil, score: nil)
+    func setEpisodesWatched(for item: Item, episodes: Int, configuration: ShikimoriConfiguration, userId: Int) async {
+        let episodes = max(0, episodes)
+        guard episodes != item.episodesWatched, episodes <= (item.episodeLimit ?? Int.max) else { return }
+
+        let completes = item.reachesKnownFinal(after: episodes) && item.status != "completed"
+        let change = LibraryRateChange(item: item, episodesWatched: episodes, status: completes ? "completed" : nil)
+        await perform(change, configuration: configuration, userId: userId)
     }
 
-    private func update(
-        item: Item,
-        configuration: ShikimoriConfiguration,
-        episodes: Int?,
-        status: String?,
-        score: Int?
-    ) async {
+    func retryLastMutation(configuration: ShikimoriConfiguration, userId: Int) async {
+        guard let pendingMutation else { return }
+
+        await perform(pendingMutation, configuration: configuration, userId: userId)
+    }
+
+    private func perform(_ change: LibraryRateChange, configuration: ShikimoriConfiguration, userId: Int) async {
+        guard activeUserId == userId, !isUpdating, !isLoading else { return }
+
+        let item = change.item
+        if pendingMutation?.item.id == item.id { pendingMutation = nil }
+        guard allItems.contains(where: change.isCurrent) else { return }
+
+        let generation = accountGeneration
         isUpdating = true
-        defer { isUpdating = false }
-
-        let body = UserRateV2UpdateBody(
-            userRate: .init(
-                chapters: nil,
-                episodes: episodes.map(String.init),
-                volumes: nil,
-                rewatches: nil,
-                score: score.map(String.init),
-                status: status,
-                text: nil
-            )
-        )
+        defer { if accountGeneration == generation { isUpdating = false } }
 
         do {
-            let loader = LibraryLoader(configuration: configuration)
-            let updated = try await loader.updateRate(id: item.id, body: body)
-            if let index = allItems.firstIndex(where: { $0.id == item.id }) {
-                allItems[index] = allItems[index].updating(
-                    rateId: updated.id,
-                    status: updated.status,
-                    score: updated.score,
-                    episodesWatched: updated.episodes,
-                    updatedAt: updated.updatedAt
-                )
+            let result = try await saveRate(change, configuration, userId)
+            guard accountGeneration == generation else {
+                invalidateListCache(userId: userId)
+                return
             }
-            invalidateListCache()
+
+            let payload = CacheEvents.UserRatePayload(
+                rateId: result.rateId, status: result.status, score: result.score ?? item.score,
+                episodes: result.episodesWatched, updatedAt: nil
+            )
+            apply(payload, animeId: item.shikimoriId, userId: userId)
         } catch {
-            errorMessage = error.localizedDescription
+            guard accountGeneration == generation else { return }
+
+            pendingMutation = change
             NetworkLogStore.shared.logAppError("user_rate_update_failed \(error.localizedDescription)")
         }
     }
 }
 
-extension AnimeListViewModel.Item: Codable {}
-
 private extension AnimeListViewModel {
+    struct ListCacheEnvelope: Codable {
+        let savedAt: Date
+        let items: [Item]
+    }
+
+    enum CacheConfig {
+        // v4 invalidates v3 caches whose `animeScore` was never populated:
+        // the dynamic GraphQL query used by LibraryLoader did not select the
+        // `score` field, so every cached Item had animeScore == nil.
+        // v5 adds animeEpisodes / animeEpisodesAired for the progress chip;
+        // v4 items would decode them as nil until the TTL ran out.
+        static let keyPrefix = "animeList.cache.v5."
+        static let ttl: TimeInterval = 15 * 60
+    }
+
     func cacheKey(userId: Int) -> String {
         let normalizedKind = selectedKind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let normalizedRating = selectedRating.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -319,31 +349,36 @@ private extension AnimeListViewModel {
 
     func loadCachedItems(userId: Int) -> [Item]? {
         let key = cacheKey(userId: userId)
-        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        guard let data = defaults.data(forKey: key) else { return nil }
         guard let envelope = try? JSONDecoder().decode(ListCacheEnvelope.self, from: data) else {
-            UserDefaults.standard.removeObject(forKey: key)
+            defaults.removeObject(forKey: key)
             return nil
         }
         let age = Date().timeIntervalSince(envelope.savedAt)
         guard age <= CacheConfig.ttl else {
-            UserDefaults.standard.removeObject(forKey: key)
+            defaults.removeObject(forKey: key)
             return nil
         }
+        listLoadedAt = envelope.savedAt
         return envelope.items
     }
 
     func saveCachedItems(_ items: [Item], userId: Int) {
+        // A single rate update does not refresh the rest of the library.
+        guard let listLoadedAt else { return }
+
         let key = cacheKey(userId: userId)
-        let envelope = ListCacheEnvelope(savedAt: Date(), items: items)
+        let envelope = ListCacheEnvelope(savedAt: listLoadedAt, items: items)
         guard let data = try? JSONEncoder().encode(envelope) else { return }
-        UserDefaults.standard.set(data, forKey: key)
+        defaults.set(data, forKey: key)
     }
 
-    func invalidateListCache() {
-        let keys = UserDefaults.standard.dictionaryRepresentation().keys
-        for key in keys where key.hasPrefix(CacheConfig.keyPrefix) {
-            UserDefaults.standard.removeObject(forKey: key)
+    func invalidateListCache(userId: Int) {
+        if activeUserId == userId { listLoadedAt = nil }
+
+        let prefix = CacheConfig.keyPrefix + "u=\(userId)|"
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
+            defaults.removeObject(forKey: key)
         }
-        NetworkLogStore.shared.logUIEvent("anime_list_cache_invalidate scope=all")
     }
 }

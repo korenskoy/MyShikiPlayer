@@ -10,6 +10,32 @@
 
 import Foundation
 
+extension AnimeListViewModel {
+    struct Item: Identifiable, Codable {
+        let id: Int
+        let shikimoriId: Int
+        let title: String
+        let kind: String
+        let year: String
+        let status: String
+        let score: Int
+        let episodesWatched: Int
+        let posterURL: URL?
+        let updatedAt: Date
+        /// Anime production status (anons / ongoing / released / latest).
+        let animeStatus: String?
+        /// Raw Shikimori season string (e.g. "summer_2026", "2023_2024").
+        let animeSeason: String?
+        /// Global Shikimori score (0…10), nil when the title has no rating yet.
+        let animeScore: Double?
+        /// Planned episode count; 0 or nil while unannounced.
+        let animeEpisodes: Int?
+        /// Episodes out so far. Shikimori leaves it at 0 for many finished
+        /// titles — see `progressBadge` for how that is handled.
+        let animeEpisodesAired: Int?
+    }
+}
+
 extension AnimeListViewModel.Item {
     var asAnimeListItem: AnimeListItem {
         AnimeListItem(
@@ -62,6 +88,28 @@ extension AnimeListViewModel.Item {
             animeEpisodes: animeEpisodes,
             animeEpisodesAired: animeEpisodesAired
         )
+    }
+
+    var episodeLimit: Int? {
+        let total = animeEpisodes.flatMap { $0 > 0 ? $0 : nil }
+        switch animeStatus?.lowercased() {
+        case "anons": return 0
+        case "released": return total ?? animeEpisodesAired
+        default:
+            guard let aired = animeEpisodesAired else { return total }
+            return min(aired, total ?? aired)
+        }
+    }
+
+    var nextWatchedEpisode: Int? {
+        let watched = max(0, episodesWatched)
+        guard watched < (episodeLimit ?? Int.max) else { return nil }
+
+        return watched + 1
+    }
+
+    func reachesKnownFinal(after episodes: Int) -> Bool {
+        animeStatus?.lowercased() == "released" && episodes > 0 && episodes == animeEpisodes
     }
 
     /// "watched / out so far" for the poster chip, flagged when episodes the

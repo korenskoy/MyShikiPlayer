@@ -74,14 +74,6 @@ struct LibraryLoader {
         return LoadResult(items: items)
     }
 
-    /// Update a single rate via REST and return the freshly-decoded record.
-    /// Keeps the per-call retry inside the loader (was inline in the VM).
-    func updateRate(id: Int, body: UserRateV2UpdateBody) async throws -> UserRateV2 {
-        try await Self.withRetry {
-            try await self.rest.updateUserRate(id: id, body: body)
-        }
-    }
-
     // MARK: - Internal pagination
 
     private func fetchAllRates(userId: Int) async throws -> [UserRateV2] {
