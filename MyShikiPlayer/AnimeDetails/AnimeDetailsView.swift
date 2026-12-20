@@ -313,12 +313,23 @@ extension AnimeDetailsView {
                 TrailersSection(videos: vm.trailerVideos)
             }
 
-            if !vm.franchiseItems.isEmpty {
+            if !vm.franchiseItems.isEmpty || !vm.relatedManga.isEmpty {
                 DetailsSectionHeader(
                     title: "Франшиза",
-                    action: vm.franchiseItems.count > 1 ? "\(vm.franchiseItems.count) шт." : nil
+                    action: franchiseItemCount > 1 ? "\(franchiseItemCount) шт." : nil
                 )
-                SimilarSection(items: vm.franchiseItems, limit: 100, onOpen: onOpenAnime)
+                if !vm.franchiseItems.isEmpty {
+                    SimilarSection(
+                        items: vm.franchiseItems,
+                        limit: vm.franchiseItems.count,
+                        onOpen: onOpenAnime,
+                        relationLabels: vm.franchiseRelations
+                    )
+                }
+                if !vm.relatedManga.isEmpty {
+                    RelatedMangaLinks(items: vm.relatedManga, configuration: configuration)
+                        .padding(.top, vm.franchiseItems.isEmpty ? 0 : 12)
+                }
             }
 
             if !vm.related.isEmpty {
@@ -334,6 +345,10 @@ extension AnimeDetailsView {
                 )
             }
         }
+    }
+
+    private var franchiseItemCount: Int {
+        vm.franchiseItems.count + vm.relatedManga.count
     }
 
     private var rightColumn: some View {

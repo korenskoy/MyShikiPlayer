@@ -198,7 +198,7 @@ struct RepositoryCacheBusTests {
     @MainActor
     @Suite("AnimeDetailRepo over the network")
     struct AnimeDetailRepoNetworkTests {
-        /// GraphQL stats and the Kodik search are optional for a snapshot, so
+        /// GraphQL stats and related titles are optional for a snapshot, so
         /// answering everything unrecognised with 404 exercises the
         /// "piece missing" path instead of leaking a real request.
         private static func route(_ request: URLRequest) -> (HTTPURLResponse, Data) {
@@ -215,7 +215,7 @@ struct RepositoryCacheBusTests {
         @Test func successfulSnapshotPopulatesTheCache() async throws {
             let session = MockURLSession.make()
             let filename = "test-anime-detail-\(UUID().uuidString).json"
-            let repo = AnimeDetailRepo(session: session, diskFilename: filename)
+            let repo = AnimeDetailRepo(session: session, diskFilename: filename, kodikToken: { nil })
             defer { DiskBackup.remove(filename: filename) }
 
             let counter = RequestCounter()
@@ -241,7 +241,7 @@ struct RepositoryCacheBusTests {
         @Test func repeatSnapshotIsServedFromCacheWithoutNetwork() async throws {
             let session = MockURLSession.make()
             let filename = "test-anime-detail-\(UUID().uuidString).json"
-            let repo = AnimeDetailRepo(session: session, diskFilename: filename)
+            let repo = AnimeDetailRepo(session: session, diskFilename: filename, kodikToken: { nil })
             defer { DiskBackup.remove(filename: filename) }
 
             let counter = RequestCounter()
@@ -261,7 +261,7 @@ struct RepositoryCacheBusTests {
         @Test func failedRefreshKeepsTheCachedSnapshot() async throws {
             let session = MockURLSession.make()
             let filename = "test-anime-detail-\(UUID().uuidString).json"
-            let repo = AnimeDetailRepo(session: session, diskFilename: filename)
+            let repo = AnimeDetailRepo(session: session, diskFilename: filename, kodikToken: { nil })
             defer { DiskBackup.remove(filename: filename) }
 
             session.mshpMockHandler = { request in Self.route(request) }

@@ -46,6 +46,90 @@ extension AnimeListItem {
     }
 }
 
+struct AnimeRelatedREST: Codable, Sendable, Equatable {
+    let relation: String?
+    let relationRussian: String?
+    let anime: AnimeListItem?
+    let manga: AnimeRelatedMangaREST?
+}
+
+struct AnimeRelatedMangaREST: Codable, Sendable, Equatable {
+    let id: Int
+    let name: String?
+    let russian: String?
+    let kind: String?
+}
+
+struct RelatedMangaItem: Codable, Sendable, Equatable, Identifiable {
+    let id: Int
+    let displayTitle: String
+    let relationLabel: String
+
+    func publicURL(configuration: ShikimoriConfiguration) -> URL? {
+        guard id > 0,
+              let components = URLComponents(url: configuration.oauthBaseURL, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == "https",
+              let host = components.host?.lowercased(),
+              ShikimoriHostsStore.knownMirrors.contains(host),
+              components.user == nil,
+              components.password == nil,
+              components.port == nil || components.port == 443,
+              components.query == nil,
+              components.fragment == nil,
+              components.path.isEmpty || components.path == "/" else { return nil }
+        return URL(string: "https://\(host)/mangas/\(id)")
+    }
+}
+
+extension AnimeRelatedREST {
+    func label(source: String?, mangaKind: String?) -> String {
+        switch normalized(relation) {
+        case "prequel":
+            return "Предыстория"
+        case "sequel":
+            return "Продолжение"
+        case "side story", "spin off":
+            return "Ответвление"
+        case "source":
+            return "Первоисточник"
+        case "adaptation":
+            if let mangaKind, !normalized(source).isEmpty, normalized(source) == normalized(mangaKind) {
+                return "Первоисточник"
+            }
+            return "Адаптация"
+        case "parent story":
+            return "Основная история"
+        case "alternative version":
+            return "Альтернативная версия"
+        case "alternative setting":
+            return "Альтернативный мир"
+        case "character":
+            return "Общие персонажи"
+        case "summary":
+            return "Краткое содержание"
+        case "full story":
+            return "Полная история"
+        case "music":
+            return "Музыка"
+        default:
+            if let russian = relationRussian?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !russian.isEmpty {
+                return russian
+            }
+            return "Связано"
+        }
+    }
+
+    private func normalized(_ value: String?) -> String {
+        guard let value else { return "" }
+        return value
+            .lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+}
+
 struct AnimeDetail: Codable, Sendable, Equatable {
     let id: Int
     let name: String
@@ -85,6 +169,7 @@ struct AnimeDetail: Codable, Sendable, Equatable {
     let videos: [AnimeVideoREST]?
     let screenshots: [AnimeScreenshotREST]?
     let userRate: UserRateREST?
+    var source: String? = nil
 }
 
 extension AnimeDetail {

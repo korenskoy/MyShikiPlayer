@@ -77,6 +77,10 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
         /// Distinct from `related` (recommendations or genre fallback) and
         /// rendered as its own section in the details view.
         let franchiseItems: [AnimeListItem]
+        /// Localized relation labels for direct anime links from `/related`.
+        let franchiseRelations: [Int: String]
+        /// Related manga entries shown as public Shikimori links.
+        let relatedManga: [RelatedMangaItem]
         let relatedSource: RelatedSource
         /// True when the last Kodik catalog load failed (network, token, etc.)
         /// as opposed to a successful response with zero entries.
@@ -91,7 +95,9 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
             related: [AnimeListItem],
             franchiseItems: [AnimeListItem],
             relatedSource: RelatedSource = .genre,
-            kodikFailed: Bool = false
+            kodikFailed: Bool = false,
+            franchiseRelations: [Int: String] = [:],
+            relatedManga: [RelatedMangaItem] = []
         ) {
             self.detail = detail
             self.stats = stats
@@ -100,6 +106,8 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
             self.videos = videos
             self.related = related
             self.franchiseItems = franchiseItems
+            self.franchiseRelations = franchiseRelations
+            self.relatedManga = relatedManga
             self.relatedSource = relatedSource
             self.kodikFailed = kodikFailed
         }
@@ -114,6 +122,8 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
             screenshots = try c.decode([AnimeScreenshotREST].self, forKey: .screenshots)
             videos = try c.decode([AnimeVideoREST].self, forKey: .videos)
             franchiseItems = try c.decodeIfPresent([AnimeListItem].self, forKey: .franchiseItems) ?? []
+            franchiseRelations = try c.decodeIfPresent([Int: String].self, forKey: .franchiseRelations) ?? [:]
+            relatedManga = try c.decodeIfPresent([RelatedMangaItem].self, forKey: .relatedManga) ?? []
             let cached = try c.decode([AnimeListItem].self, forKey: .related)
             related = AnimeDetailRepo.deduplicated(cached, excluding: Set(franchiseItems.map(\.id)).union([detail.id]))
             relatedSource = try c.decodeIfPresent(RelatedSource.self, forKey: .relatedSource) ?? .genre
@@ -206,9 +216,10 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
                 + " shots=\(shots.count) videos=\(videos.count) stats=\(statsLabel)"
             )
 
-            let franchiseRaw = await Self.loadFranchise(detail: detail, rest: rest)
+            let previous = self?.cache.getStale(id)
+            let franchise = await Self.franchiseLinks(detail: detail, rest: rest, previous: previous)
             let relatedResult = await Self.loadRelated(
-                detail: detail, rest: rest, excluding: Set(franchiseRaw.map(\.id))
+                detail: detail, rest: rest, excluding: Set(franchise.items.map(\.id))
             )
             let related = await PosterEnricher.shared.enriched(
                 configuration: configuration,
@@ -216,12 +227,11 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
             )
             let franchiseItems = await PosterEnricher.shared.enriched(
                 configuration: configuration,
-                items: franchiseRaw
+                items: franchise.items
             )
 
             // A failed Kodik refresh must not wipe working data from an older
             // snapshot when KodikCatalogRepo has no stale copy either.
-            let previous = self?.cache.getStale(id)
             let kodikEntries = kodik.failed && kodik.entries.isEmpty
                 ? previous?.kodikCatalog ?? []
                 : kodik.entries
@@ -235,7 +245,9 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
                 related: related,
                 franchiseItems: franchiseItems,
                 relatedSource: relatedResult.source,
-                kodikFailed: kodik.failed
+                kodikFailed: kodik.failed,
+                franchiseRelations: franchise.labels,
+                relatedManga: franchise.manga
             )
             self?.cache.set(snapshot, for: id)
             if let strongSelf = self {
@@ -294,9 +306,9 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
             self?.invalidateAll()
         })
     }
+}
 
-    // MARK: - Loaders (same ones that used to live in AnimeDetailsViewModel)
-
+extension AnimeDetailRepo {
     private static func loadKodikCatalog(
         id: Int,
         client: KodikClient,
@@ -346,6 +358,54 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
             "anime_detail_repo_kodik_fallback_stale id=\(id) entries=\(stale.count) reason=\(reason)"
         )
         return stale
+    }
+
+    private struct FranchiseLinks {
+        var items: [AnimeListItem]
+        var labels: [Int: String] = [:]
+        var manga: [RelatedMangaItem] = []
+    }
+
+    private static func franchiseLinks(
+        detail: AnimeDetail, rest: ShikimoriRESTClient, previous: Snapshot?
+    ) async -> FranchiseLinks {
+        async let direct = rest.animeRelated(id: detail.id)
+        let items = await loadFranchise(detail: detail, rest: rest)
+        let entries: [AnimeRelatedREST]
+        do {
+            entries = try await direct
+        } catch {
+            NetworkLogStore.shared.logAppError("anime_detail_repo_related_failed id=\(detail.id) \(error.localizedDescription)")
+            guard let previous, !previous.franchiseItems.isEmpty || !previous.relatedManga.isEmpty else {
+                return FranchiseLinks(items: items)
+            }
+
+            return FranchiseLinks(items: previous.franchiseItems, labels: previous.franchiseRelations, manga: previous.relatedManga)
+        }
+
+        var links = FranchiseLinks(items: items)
+        var animeIDs = Set(items.map(\.id))
+        var mangaIDs = Set<Int>()
+
+        for entry in entries {
+            if let anime = entry.anime, anime.id > 0, anime.id != detail.id, links.labels[anime.id] == nil {
+                if animeIDs.insert(anime.id).inserted { links.items.append(anime) }
+                links.labels[anime.id] = entry.label(source: detail.source, mangaKind: nil)
+            }
+
+            if let manga = entry.manga, manga.id > 0, mangaIDs.insert(manga.id).inserted {
+                let title = [manga.russian, manga.name]
+                    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .first { !$0.isEmpty }
+                links.manga.append(RelatedMangaItem(
+                    id: manga.id,
+                    displayTitle: title ?? "Манга #\(manga.id)",
+                    relationLabel: entry.label(source: detail.source, mangaKind: manga.kind)
+                ))
+            }
+        }
+
+        return links
     }
 
     private struct RelatedResult {

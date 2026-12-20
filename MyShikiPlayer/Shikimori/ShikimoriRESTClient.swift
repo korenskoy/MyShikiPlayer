@@ -121,6 +121,18 @@ final class ShikimoriRESTClient: Sendable {
         }
     }
 
+    /// Direct franchise links from the title card's "related" endpoint.
+    func animeRelated(id: Int) async throws -> [AnimeRelatedREST] {
+        let url = apiBase.appendingPathComponent("api/animes/\(id)/related")
+        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
+        try Self.throwIfNeeded(httpResp, data: data)
+        do {
+            return try Self.restDecoder.decode([AnimeRelatedREST].self, from: data)
+        } catch {
+            throw ShikimoriAPIError.decoding(underlying: error, body: data)
+        }
+    }
+
     /// Full user profile (stats, common_info, etc.).
     func userProfile(id: Int) async throws -> UserProfile {
         let url = apiBase.appendingPathComponent("api/users/\(id)")

@@ -91,10 +91,16 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     let fallbackRelated = arguments.contains("-similar-fallback-ui-test")
     let related = arguments.contains("-similar-ui-test") || fallbackRelated ? [Self.relatedItem] : []
     let relatedSource: AnimeDetailRepo.RelatedSource = fallbackRelated ? .genre : .similar
+    let relatedFixture = arguments.contains("-related-ui-test")
 
     return AnimeDetailRepo.Snapshot(
       detail: detail, stats: nil, kodikCatalog: catalog, screenshots: [], videos: previews,
-      related: related, franchiseItems: [], relatedSource: relatedSource, kodikFailed: failed
+      related: related,
+      franchiseItems: relatedFixture ? [Self.relatedItem] : [],
+      relatedSource: relatedSource,
+      kodikFailed: failed,
+      franchiseRelations: relatedFixture ? [201: "Продолжение"] : [:],
+      relatedManga: relatedFixture ? [Self.relatedMangaItem] : []
     )
   }
 
@@ -113,6 +119,11 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     id: 201, name: "Similar Offline", russian: "Похожий тайтл", image: nil, url: nil,
     kind: "tv", score: "7.9", status: "released", episodes: 12, episodesAired: 12,
     airedOn: nil, releasedOn: nil
+  )
+
+  private static let relatedMangaItem = RelatedMangaItem(
+    id: 70, displayTitle: "Манга офлайн",
+    relationLabel: "Первоисточник"
   )
 
   func length(animeId: Int) async throws -> Int { 3 }

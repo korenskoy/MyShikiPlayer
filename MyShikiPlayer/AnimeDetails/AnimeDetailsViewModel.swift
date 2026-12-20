@@ -25,6 +25,8 @@ final class AnimeDetailsViewModel: ObservableObject {
     @Published private(set) var related: [AnimeListItem] = []
     @Published private(set) var relatedSource: AnimeDetailRepo.RelatedSource = .genre
     @Published private(set) var franchiseItems: [AnimeListItem] = []
+    @Published private(set) var franchiseRelations: [Int: String] = [:]
+    @Published private(set) var relatedManga: [RelatedMangaItem] = []
     @Published private(set) var allScreenshots: [AnimeScreenshotREST] = []
     @Published private(set) var allVideos: [AnimeVideoREST] = []
     var selectedTranslationId: Int? { translations.selected(for: nextEpisodeToWatch)?.studioId }
@@ -275,6 +277,8 @@ final class AnimeDetailsViewModel: ObservableObject {
         related = snapshot.related
         relatedSource = snapshot.relatedSource
         franchiseItems = snapshot.franchiseItems
+        franchiseRelations = snapshot.franchiseRelations
+        relatedManga = snapshot.relatedManga
 
         let recentLocalMutation = lastLocalUserRateMutationAt.map {
             Date().timeIntervalSince($0) < Self.localUserRateGuardWindow
