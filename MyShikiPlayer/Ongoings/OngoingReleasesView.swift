@@ -82,7 +82,11 @@ struct OngoingReleasesView: View {
                     order: order,
                     ascending: ascending,
                     orderOptions: Self.orderOptions,
-                    activeFacetLabels: filter.activeFacetLabels(catalog: filterCatalog),
+                    activeFacets: filter.activeFacetItems(catalog: filterCatalog),
+                    onRemoveFacet: { facet in
+                        filter.remove(facet)
+                        scheduleReload()
+                    },
                     onResetFilters: resetAllFilters
                 )
 

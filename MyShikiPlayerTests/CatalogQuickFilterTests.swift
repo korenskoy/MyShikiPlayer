@@ -11,7 +11,9 @@ final class CatalogQuickFilterTests: XCTestCase {
     func testGenreQuickFilterReplacesFiltersWithSingleGenreQuery() {
         let filter = AnimeFilterViewModel(scope: uniqueScope(), persists: false)
         filter.selectedKinds = [.tv]
+        filter.excludedKinds = [.movie]
         filter.selectedStatuses = [.ongoing]
+        filter.excludedGenreIds = [10]
         filter.selectedStudioIds = [99]
         filter.searchText = "old"
 
@@ -20,6 +22,8 @@ final class CatalogQuickFilterTests: XCTestCase {
         selection.apply(to: filter)
 
         XCTAssertEqual(filter.selectedGenreIds, [10])
+        XCTAssertTrue(filter.excludedGenreIds.isEmpty)
+        XCTAssertTrue(filter.excludedKinds.isEmpty)
         XCTAssertTrue(filter.selectedStudioIds.isEmpty)
         XCTAssertTrue(filter.selectedKinds.isEmpty)
         XCTAssertTrue(filter.selectedStatuses.isEmpty)

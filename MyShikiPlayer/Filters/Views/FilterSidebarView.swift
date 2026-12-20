@@ -146,17 +146,36 @@ struct FilterSidebarView: View {
     private var kindSection: some View {
         FilterSection(
             title: "Тип",
-            activeCount: model.selectedKinds.count,
+            activeCount: model.selectedKinds.count + model.excludedKinds.count,
             isExpanded: binding("kind")
         ) {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(AnimeKind.allCases, id: \.self) { kind in
+                    let isExcluded = model.excludedKinds.contains(kind)
                     FilterCheckboxRow(
                         title: kind.displayName,
-                        isOn: model.selectedKinds.contains(kind)
+                        isOn: model.selectedKinds.contains(kind),
+                        isExcluded: isExcluded
                     ) {
-                        model.toggle(kind, in: &model.selectedKinds)
+                        if isExcluded {
+                            model.excludedKinds.remove(kind)
+                        } else {
+                            model.toggle(kind, in: &model.selectedKinds)
+                        }
                         onApply()
+                    }
+                    .contextMenu {
+                        if isExcluded {
+                            Button("Снять исключение") {
+                                model.excludedKinds.remove(kind)
+                                onApply()
+                            }
+                        } else {
+                            Button("Исключить") {
+                                model.excludedKinds.insert(kind)
+                                onApply()
+                            }
+                        }
                     }
                 }
             }
@@ -363,7 +382,7 @@ private struct GenresFilterSection: View {
     var body: some View {
         FilterSection(
             title: "Жанры",
-            activeCount: model.selectedGenreIds.count,
+            activeCount: model.selectedGenreIds.count + model.excludedGenreIds.count,
             isExpanded: $isExpanded
         ) {
             VStack(alignment: .leading, spacing: 4) {
@@ -380,12 +399,31 @@ private struct GenresFilterSection: View {
                         .controlSize(.small)
                     let filtered = filteredGenres
                     ForEach(filtered) { genre in
+                        let isExcluded = model.excludedGenreIds.contains(genre.id)
                         FilterCheckboxRow(
                             title: genre.displayName,
-                            isOn: model.selectedGenreIds.contains(genre.id)
+                            isOn: model.selectedGenreIds.contains(genre.id),
+                            isExcluded: isExcluded
                         ) {
-                            model.toggle(genre.id, in: &model.selectedGenreIds)
+                            if isExcluded {
+                                model.excludedGenreIds.remove(genre.id)
+                            } else {
+                                model.toggle(genre.id, in: &model.selectedGenreIds)
+                            }
                             onApply()
+                        }
+                        .contextMenu {
+                            if isExcluded {
+                                Button("Снять исключение") {
+                                    model.excludedGenreIds.remove(genre.id)
+                                    onApply()
+                                }
+                            } else {
+                                Button("Исключить") {
+                                    model.excludedGenreIds.insert(genre.id)
+                                    onApply()
+                                }
+                            }
                         }
                     }
                     if filtered.isEmpty {

@@ -38,6 +38,7 @@ enum LibraryFiltering {
         var years: Set<Int> = []
         var statuses: Set<AnimeStatus> = []
         var kinds: Set<AnimeKind> = []
+        var excludedKinds: Set<AnimeKind> = []
         var myListStatuses: Set<MyListStatus> = []
         var selectedTab: AnimeListViewModel.StatusTab = .all
     }
@@ -49,6 +50,7 @@ enum LibraryFiltering {
     @MainActor
     static func sanitize(_ filter: AnimeFilterViewModel, referenceDate: Date = Date()) {
         filter.selectedKinds.formIntersection(CatalogFilterSidebar.shortKinds)
+        filter.excludedKinds.formIntersection(CatalogFilterSidebar.shortKinds)
         filter.selectedStatuses.formIntersection(animeStatuses)
         filter.selectedYears.formIntersection(CatalogFilterSidebar.yearOptions(referenceDate: referenceDate))
         filter.selectedRatings = []
@@ -56,6 +58,7 @@ enum LibraryFiltering {
         filter.selectedSeasons = []
         filter.selectedOrigins = []
         filter.selectedGenreIds = []
+        filter.excludedGenreIds = []
         filter.selectedStudioIds = []
         filter.excludeMyList = false
         filter.licensedOnly = false
@@ -69,10 +72,12 @@ enum LibraryFiltering {
         criteria: Criteria
     ) -> [AnimeListViewModel.Item] {
         let allowedKinds = Set(criteria.kinds.map(\.rawValue))
+        let excludedKinds = Set(criteria.excludedKinds.map(\.rawValue))
         let allowedAnimeStatuses = Set(criteria.statuses.map(\.rawValue))
         let allowedMyListStatuses = Set(criteria.myListStatuses.map(\.rawValue))
         return items.filter { item in
             if !allowedKinds.isEmpty, !allowedKinds.contains(item.kind.lowercased()) { return false }
+            if excludedKinds.contains(item.kind.lowercased()) { return false }
             if !allowedAnimeStatuses.isEmpty {
                 guard let raw = item.animeStatus?.lowercased(), allowedAnimeStatuses.contains(raw) else { return false }
             }

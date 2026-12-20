@@ -172,7 +172,7 @@ struct SearchView: View {
   }
 
   private var header: some View {
-    let labels = filter.activeFacetLabels(catalog: filterCatalog, showUnknownIDs: true)
+    let facets = filter.activeFacetItems(catalog: filterCatalog, showUnknownIDs: true)
 
     return CatalogHeader(
       title: "Поиск",
@@ -181,7 +181,8 @@ struct SearchView: View {
       ascending: .constant(false),
       variant: variant,
       orderOptions: nil,
-      activeFacetLabels: labels,
+      activeFacets: facets,
+      onRemoveFacet: { facet in filter.remove(facet) },
       onResetFilters: filter.clearFacets
     )
   }
@@ -220,6 +221,7 @@ struct SearchView: View {
       query: textQuery,
       catalog: filterCatalog,
       onSelectGenre: { id in
+        filter.excludedGenreIds.remove(id)
         filter.selectedGenreIds.insert(id)
         filter.searchText = ""
       },

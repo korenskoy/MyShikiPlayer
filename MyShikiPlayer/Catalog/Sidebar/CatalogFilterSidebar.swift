@@ -85,18 +85,37 @@ struct CatalogFilterSidebar: View {
         FilterSectionFrame(title: "Жанры") {
             let items = catalog.genres.isEmpty
                 ? FilterQuickGenres.fallback
-                : catalog.genres.map { FilterQuickGenres.Item(id: $0.id ?? 0, name: $0.russian ?? $0.name ?? "—") }
+                : catalog.genres.map { FilterQuickGenres.Item(id: $0.id, name: $0.displayName) }
 
             FlowLayout(spacing: 6) {
                 ForEach(items, id: \.id) { g in
+                    let isIncluded = filter.selectedGenreIds.contains(g.id)
+                    let isExcluded = filter.excludedGenreIds.contains(g.id)
                     DSChip(
-                        title: g.name,
-                        isActive: filter.selectedGenreIds.contains(g.id),
+                        title: isExcluded ? "− \(g.name)" : g.name,
+                        isActive: isIncluded || isExcluded,
                         size: .small,
                         action: {
                             toggle(genreId: g.id)
                         }
                     )
+                    .overlay {
+                        if isExcluded {
+                            Capsule(style: .continuous)
+                                .strokeBorder(
+                                    theme.onAccent.opacity(0.9),
+                                    style: StrokeStyle(lineWidth: 1, dash: [3, 2])
+                                )
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .contextMenu {
+                        if isExcluded {
+                            Button("Снять исключение") { removeGenreExclusion(g.id) }
+                        } else {
+                            Button("Исключить") { excludeGenre(g.id) }
+                        }
+                    }
                 }
             }
             if catalog.genresLoadFailed {
@@ -184,12 +203,22 @@ struct CatalogFilterSidebar: View {
         FilterSectionFrame(title: "Тип") {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(kinds, id: \.self) { k in
+                    let isIncluded = filter.selectedKinds.contains(k)
+                    let isExcluded = filter.excludedKinds.contains(k)
                     CatalogFilterCheckboxRow(
-                        label: k.displayName,
+                        label: isExcluded ? k.exclusionLabel : k.displayName,
                         count: nil,
-                        isChecked: filter.selectedKinds.contains(k),
+                        isChecked: isIncluded,
+                        isExcluded: isExcluded,
                         onToggle: { toggle(kind: k) }
                     )
+                    .contextMenu {
+                        if isExcluded {
+                            Button("Снять исключение") { removeKindExclusion(k) }
+                        } else {
+                            Button("Исключить") { excludeKind(k) }
+                        }
+                    }
                 }
             }
         }
@@ -223,9 +252,21 @@ struct CatalogFilterSidebar: View {
     private func toggle(genreId: Int) {
         if filter.selectedGenreIds.contains(genreId) {
             filter.selectedGenreIds.remove(genreId)
+        } else if filter.excludedGenreIds.contains(genreId) {
+            filter.excludedGenreIds.remove(genreId)
         } else {
             filter.selectedGenreIds.insert(genreId)
         }
+        onChange()
+    }
+
+    private func excludeGenre(_ genreId: Int) {
+        filter.excludedGenreIds.insert(genreId)
+        onChange()
+    }
+
+    private func removeGenreExclusion(_ genreId: Int) {
+        filter.excludedGenreIds.remove(genreId)
         onChange()
     }
 
@@ -259,9 +300,21 @@ struct CatalogFilterSidebar: View {
     private func toggle(kind: AnimeKind) {
         if filter.selectedKinds.contains(kind) {
             filter.selectedKinds.remove(kind)
+        } else if filter.excludedKinds.contains(kind) {
+            filter.excludedKinds.remove(kind)
         } else {
             filter.selectedKinds.insert(kind)
         }
+        onChange()
+    }
+
+    private func excludeKind(_ kind: AnimeKind) {
+        filter.excludedKinds.insert(kind)
+        onChange()
+    }
+
+    private func removeKindExclusion(_ kind: AnimeKind) {
+        filter.excludedKinds.remove(kind)
         onChange()
     }
 

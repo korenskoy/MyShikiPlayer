@@ -67,12 +67,20 @@ struct FilterSection<Content: View>: View {
 struct FilterCheckboxRow: View {
     let title: String
     let isOn: Bool
+    let isExcluded: Bool
     let hint: String?
     let onToggle: () -> Void
 
-    init(title: String, isOn: Bool, hint: String? = nil, onToggle: @escaping () -> Void) {
+    init(
+        title: String,
+        isOn: Bool,
+        isExcluded: Bool = false,
+        hint: String? = nil,
+        onToggle: @escaping () -> Void
+    ) {
         self.title = title
         self.isOn = isOn
+        self.isExcluded = isExcluded
         self.hint = hint
         self.onToggle = onToggle
     }
@@ -80,10 +88,10 @@ struct FilterCheckboxRow: View {
     var body: some View {
         Button(action: onToggle) {
             HStack(spacing: 6) {
-                Image(systemName: isOn ? "checkmark.square.fill" : "square")
-                    .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
+                Image(systemName: isExcluded ? "minus.square.fill" : (isOn ? "checkmark.square.fill" : "square"))
+                    .foregroundStyle(isOn || isExcluded ? Color.accentColor : Color.secondary)
                     .font(.system(size: 13))
-                Text(title)
+                Text(isExcluded ? "Исключено «\(title)»" : title)
                     .font(.system(size: 12))
                     .foregroundStyle(.primary)
                     .frame(maxWidth: .infinity, alignment: .leading)

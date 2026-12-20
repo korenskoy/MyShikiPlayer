@@ -46,6 +46,18 @@ final class LibraryFilteringTests: XCTestCase {
         XCTAssertEqual(result.map(\.id), [2])
     }
 
+    func testExcludedKindFiltersLocallyAndAffectsCounts() {
+        let tv = makeItem(id: 1, kind: "TV")
+        let movie = makeItem(id: 2, kind: "MOVIE")
+        let criteria = LibraryFiltering.Criteria(kinds: [.tv, .movie], excludedKinds: [.movie])
+
+        let result = LibraryFiltering.filter([tv, movie], criteria: criteria)
+        let counts = LibraryFiltering.counts(for: [tv, movie], criteria: criteria)
+
+        XCTAssertEqual(result.map(\.id), [1])
+        XCTAssertEqual(counts[.all], 1)
+    }
+
     func testMyListStatusFilterSupportsSingleAndMultipleSelections() {
         let watching = makeItem(id: 1, status: "watching")
         let completed = makeItem(id: 2, status: "completed")
@@ -151,6 +163,7 @@ final class LibraryFilteringTests: XCTestCase {
         let referenceDate = Calendar.current.date(from: DateComponents(year: 2026, month: 6, day: 1))!
 
         filter.selectedKinds = [.tv, .tvSpecial]
+        filter.excludedKinds = [.movie, .music]
         filter.selectedStatuses = [.ongoing, .latest]
         filter.selectedYears = [2026, 2019]
         filter.selectedRatings = [.pg13]
@@ -158,6 +171,7 @@ final class LibraryFilteringTests: XCTestCase {
         filter.selectedSeasons = [.range23to24]
         filter.selectedOrigins = [.manga]
         filter.selectedGenreIds = [1]
+        filter.excludedGenreIds = [14]
         filter.selectedStudioIds = [2]
         filter.selectedMyListStatuses = [.watching, .planned]
         filter.excludeMyList = true
@@ -172,6 +186,7 @@ final class LibraryFilteringTests: XCTestCase {
         filter.flushPersistence()
 
         XCTAssertEqual(filter.selectedKinds, [.tv])
+        XCTAssertEqual(filter.excludedKinds, [.movie])
         XCTAssertEqual(filter.selectedStatuses, [.ongoing])
         XCTAssertEqual(filter.selectedYears, [2026])
         XCTAssertTrue(filter.selectedRatings.isEmpty)
@@ -179,6 +194,7 @@ final class LibraryFilteringTests: XCTestCase {
         XCTAssertTrue(filter.selectedSeasons.isEmpty)
         XCTAssertTrue(filter.selectedOrigins.isEmpty)
         XCTAssertTrue(filter.selectedGenreIds.isEmpty)
+        XCTAssertTrue(filter.excludedGenreIds.isEmpty)
         XCTAssertTrue(filter.selectedStudioIds.isEmpty)
         XCTAssertEqual(filter.selectedMyListStatuses, [.watching, .planned])
         XCTAssertFalse(filter.excludeMyList)
@@ -191,6 +207,7 @@ final class LibraryFilteringTests: XCTestCase {
 
         let restored = AnimeFilterViewModel(scope: scope)
         XCTAssertEqual(restored.selectedKinds, [.tv])
+        XCTAssertEqual(restored.excludedKinds, [.movie])
         XCTAssertEqual(restored.selectedStatuses, [.ongoing])
         XCTAssertEqual(restored.selectedYears, [2026])
         XCTAssertTrue(restored.selectedSeasons.isEmpty)

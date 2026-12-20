@@ -232,6 +232,7 @@ struct LibraryView: View {
             years: filter.selectedYears,
             statuses: filter.selectedStatuses,
             kinds: filter.selectedKinds,
+            excludedKinds: filter.excludedKinds,
             myListStatuses: filter.selectedMyListStatuses,
             selectedTab: activeTab
         )

@@ -97,7 +97,11 @@ struct CatalogView: View {
                     order: order,
                     ascending: ascending,
                     variant: variant,
-                    activeFacetLabels: activeFacetLabels,
+                    activeFacets: filter.activeFacetItems(catalog: filterCatalog),
+                    onRemoveFacet: { facet in
+                        filter.remove(facet)
+                        scheduleReload()
+                    },
                     onResetFilters: resetAllFilters
                 )
 
@@ -237,9 +241,4 @@ struct CatalogView: View {
         }
     }
 
-    // MARK: - Active filters summary
-
-    private var activeFacetLabels: [String] {
-        filter.activeFacetLabels(catalog: filterCatalog)
-    }
 }

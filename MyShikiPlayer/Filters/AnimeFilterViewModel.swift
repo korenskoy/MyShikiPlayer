@@ -17,7 +17,18 @@ final class AnimeFilterViewModel: ObservableObject {
 
     let scope: String
 
-    @Published var selectedKinds: Set<AnimeKind>
+    @Published var selectedKinds: Set<AnimeKind> {
+        didSet {
+            let overlap = selectedKinds.intersection(excludedKinds)
+            if !overlap.isEmpty { excludedKinds.subtract(overlap) }
+        }
+    }
+    @Published var excludedKinds: Set<AnimeKind> {
+        didSet {
+            let overlap = excludedKinds.intersection(selectedKinds)
+            if !overlap.isEmpty { selectedKinds.subtract(overlap) }
+        }
+    }
     @Published var selectedStatuses: Set<AnimeStatus>
     @Published var selectedRatings: Set<AnimeRating>
     @Published var selectedDurations: Set<AnimeDuration>
@@ -27,7 +38,18 @@ final class AnimeFilterViewModel: ObservableObject {
     /// them separate to avoid inflating the enum with one case per year.
     @Published var selectedYears: Set<Int>
     @Published var selectedOrigins: Set<AnimeOrigin>
-    @Published var selectedGenreIds: Set<Int>
+    @Published var selectedGenreIds: Set<Int> {
+        didSet {
+            let overlap = selectedGenreIds.intersection(excludedGenreIds)
+            if !overlap.isEmpty { excludedGenreIds.subtract(overlap) }
+        }
+    }
+    @Published var excludedGenreIds: Set<Int> {
+        didSet {
+            let overlap = excludedGenreIds.intersection(selectedGenreIds)
+            if !overlap.isEmpty { selectedGenreIds.subtract(overlap) }
+        }
+    }
     @Published var selectedStudioIds: Set<Int>
     @Published var selectedMyListStatuses: Set<MyListStatus> {
         didSet { savedListStatuses = nil }
@@ -56,6 +78,7 @@ final class AnimeFilterViewModel: ObservableObject {
         let persisted = persists ? Self.loadPersisted(scope: scope) : LoadedState()
 
         selectedKinds = persisted.kinds
+        excludedKinds = persisted.excludedKinds
         selectedStatuses = persisted.statuses
         selectedRatings = persisted.ratings
         selectedDurations = persisted.durations
@@ -63,6 +86,7 @@ final class AnimeFilterViewModel: ObservableObject {
         selectedYears = persisted.years
         selectedOrigins = persisted.origins
         selectedGenreIds = persisted.genreIds
+        excludedGenreIds = persisted.excludedGenreIds
         selectedStudioIds = persisted.studioIds
         selectedMyListStatuses = persisted.mylistStatuses
         excludeMyList = persisted.excludeMyList
@@ -96,8 +120,10 @@ final class AnimeFilterViewModel: ObservableObject {
         query.page = page
         query.limit = limit
 
-        if !selectedKinds.isEmpty {
-            query.kind = selectedKinds.map(\.rawValue).sorted().joined(separator: ",")
+        let kindTokens = selectedKinds.map(\.rawValue).sorted()
+            + excludedKinds.map(\.rawValue).sorted().map { "!\($0)" }
+        if !kindTokens.isEmpty {
+            query.kind = kindTokens.joined(separator: ",")
         }
         if !selectedStatuses.isEmpty {
             query.status = selectedStatuses.map(\.rawValue).sorted().joined(separator: ",")
@@ -121,8 +147,10 @@ final class AnimeFilterViewModel: ObservableObject {
         }
         // FilterCatalog is fed by the legacy REST `/api/genres`, so these are
         // legacy Genre ids and must use `genre`, not GraphQL `genre_v2`.
-        if !selectedGenreIds.isEmpty {
-            query.genre = selectedGenreIds.sorted().map(String.init).joined(separator: ",")
+        let genreTokens = selectedGenreIds.sorted().map(String.init)
+            + excludedGenreIds.sorted().map { "!\($0)" }
+        if !genreTokens.isEmpty {
+            query.genre = genreTokens.joined(separator: ",")
         }
         if !selectedStudioIds.isEmpty {
             query.studio = selectedStudioIds.sorted().map(String.init).joined(separator: ",")
@@ -146,6 +174,7 @@ final class AnimeFilterViewModel: ObservableObject {
     /// Returns true when the facet set is empty (i.e. no filters applied).
     var isEmpty: Bool {
         selectedKinds.isEmpty &&
+        excludedKinds.isEmpty &&
         selectedStatuses.isEmpty &&
         selectedRatings.isEmpty &&
         selectedDurations.isEmpty &&
@@ -153,6 +182,7 @@ final class AnimeFilterViewModel: ObservableObject {
         selectedYears.isEmpty &&
         selectedOrigins.isEmpty &&
         selectedGenreIds.isEmpty &&
+        excludedGenreIds.isEmpty &&
         selectedStudioIds.isEmpty &&
         selectedMyListStatuses.isEmpty &&
         !excludeMyList &&
@@ -167,6 +197,7 @@ final class AnimeFilterViewModel: ObservableObject {
     var activeFacetCount: Int {
         var count = 0
         count += selectedKinds.count
+        count += excludedKinds.count
         count += selectedStatuses.count
         count += selectedRatings.count
         count += selectedDurations.count
@@ -174,6 +205,7 @@ final class AnimeFilterViewModel: ObservableObject {
         count += selectedYears.count
         count += selectedOrigins.count
         count += selectedGenreIds.count
+        count += excludedGenreIds.count
         count += selectedStudioIds.count
         count += selectedMyListStatuses.count
         if excludeMyList { count += 1 }
@@ -192,6 +224,7 @@ final class AnimeFilterViewModel: ObservableObject {
 
     func clearFacets() {
         selectedKinds = []
+        excludedKinds = []
         selectedStatuses = []
         selectedRatings = []
         selectedDurations = []
@@ -199,6 +232,7 @@ final class AnimeFilterViewModel: ObservableObject {
         selectedYears = []
         selectedOrigins = []
         selectedGenreIds = []
+        excludedGenreIds = []
         selectedStudioIds = []
         selectedMyListStatuses = []
         excludeMyList = false
@@ -244,6 +278,12 @@ final class AnimeFilterViewModel: ObservableObject {
         if !selectedKinds.isEmpty {
             guard let raw = anime.kind, let k = AnimeKind(rawValue: raw), selectedKinds.contains(k) else { return false }
         }
+        if !excludedKinds.isEmpty,
+           let raw = anime.kind,
+           let k = AnimeKind(rawValue: raw),
+           excludedKinds.contains(k) {
+            return false
+        }
         if !selectedStatuses.isEmpty {
             guard let raw = anime.status, let s = AnimeStatus(rawValue: raw), selectedStatuses.contains(s) else { return false }
         }
@@ -261,6 +301,9 @@ final class AnimeFilterViewModel: ObservableObject {
         if !selectedGenreIds.isEmpty {
             let ids = Set(anime.genreIds)
             if ids.isDisjoint(with: selectedGenreIds) { return false }
+        }
+        if !excludedGenreIds.isEmpty, !Set(anime.genreIds).isDisjoint(with: excludedGenreIds) {
+            return false
         }
         if !selectedStudioIds.isEmpty {
             let ids = Set(anime.studioIds)
@@ -305,14 +348,16 @@ extension AnimeFilterViewModel {
         guard persists else { return }
 
         let snapshot = Snapshot(
-            kinds: selectedKinds.map(\.rawValue),
+            kinds: selectedKinds.map(\.rawValue).sorted(),
+            excludedKinds: excludedKinds.map(\.rawValue).sorted(),
             statuses: selectedStatuses.map(\.rawValue),
             ratings: selectedRatings.map(\.rawValue),
             durations: selectedDurations.map(\.rawValue),
             seasons: selectedSeasons.map(\.rawValue),
             years: Array(selectedYears),
             origins: selectedOrigins.map(\.rawValue),
-            genreIds: Array(selectedGenreIds),
+            genreIds: selectedGenreIds.sorted(),
+            excludedGenreIds: excludedGenreIds.sorted(),
             studioIds: Array(selectedStudioIds),
             mylistStatuses: (savedListStatuses ?? selectedMyListStatuses).map(\.rawValue),
             excludeMyList: excludeMyList,
@@ -332,15 +377,20 @@ extension AnimeFilterViewModel {
               let snap = try? JSONDecoder().decode(Snapshot.self, from: data) else {
             return LoadedState()
         }
+        let kinds = Set(snap.kinds.compactMap(AnimeKind.init(rawValue:)))
+        let genreIds = Set(snap.genreIds)
         return LoadedState(
-            kinds: Set(snap.kinds.compactMap(AnimeKind.init(rawValue:))),
+            kinds: kinds,
+            excludedKinds: Set((snap.excludedKinds ?? []).compactMap(AnimeKind.init(rawValue:)))
+                .subtracting(kinds),
             statuses: Set(snap.statuses.compactMap(AnimeStatus.init(rawValue:))),
             ratings: Set(snap.ratings.compactMap(AnimeRating.init(rawValue:))),
             durations: Set(snap.durations.compactMap(AnimeDuration.init(rawValue:))),
             seasons: Set(snap.seasons.compactMap(AnimeSeasonPreset.init(rawValue:))),
             years: Set(snap.years ?? []),
             origins: Set(snap.origins.compactMap(AnimeOrigin.init(rawValue:))),
-            genreIds: Set(snap.genreIds),
+            genreIds: genreIds,
+            excludedGenreIds: Set(snap.excludedGenreIds ?? []).subtracting(genreIds),
             studioIds: Set(snap.studioIds),
             mylistStatuses: Set(snap.mylistStatuses.compactMap(MyListStatus.init(rawValue:))),
             excludeMyList: snap.excludeMyList ?? false,
@@ -357,6 +407,7 @@ extension AnimeFilterViewModel {
 
     private struct LoadedState {
         var kinds: Set<AnimeKind> = []
+        var excludedKinds: Set<AnimeKind> = []
         var statuses: Set<AnimeStatus> = []
         var ratings: Set<AnimeRating> = []
         var durations: Set<AnimeDuration> = []
@@ -364,6 +415,7 @@ extension AnimeFilterViewModel {
         var years: Set<Int> = []
         var origins: Set<AnimeOrigin> = []
         var genreIds: Set<Int> = []
+        var excludedGenreIds: Set<Int> = []
         var studioIds: Set<Int> = []
         var mylistStatuses: Set<MyListStatus> = []
         var excludeMyList: Bool = false
@@ -377,6 +429,8 @@ extension AnimeFilterViewModel {
 
     private struct Snapshot: Codable {
         let kinds: [String]
+        /// Optional for backwards compatibility with older snapshots.
+        let excludedKinds: [String]?
         let statuses: [String]
         let ratings: [String]
         let durations: [String]
@@ -385,6 +439,8 @@ extension AnimeFilterViewModel {
         let years: [Int]?
         let origins: [String]
         let genreIds: [Int]
+        /// Optional for backwards compatibility with older snapshots.
+        let excludedGenreIds: [Int]?
         let studioIds: [Int]
         let mylistStatuses: [String]
         /// Optional for backwards compatibility with older snapshots.

@@ -19,7 +19,8 @@ struct CatalogHeader: View {
     /// Grid/dense/rows switch. Screens with a single card layout pass nil.
     var variant: Binding<CatalogVariant>?
     var orderOptions: [AnimeOrder]? = [.ranked, .airedOn, .popularity]
-    let activeFacetLabels: [String]
+    let activeFacets: [ActiveFilterFacet]
+    let onRemoveFacet: (ActiveFilterFacet) -> Void
     let onResetFilters: () -> Void
 
     var body: some View {
@@ -74,14 +75,14 @@ struct CatalogHeader: View {
                 .tracking(1.4)
                 .foregroundStyle(theme.fg3)
 
-            if activeFacetLabels.isEmpty {
+            if activeFacets.isEmpty {
                 Text("фильтров не применено")
                     .font(.dsBody(11))
                     .foregroundStyle(theme.fg3)
             } else {
                 FlowLayout(spacing: 6) {
-                    ForEach(activeFacetLabels, id: \.self) { label in
-                        activeChip(label)
+                    ForEach(activeFacets) { facet in
+                        activeChip(facet)
                     }
                     clearAllButton
                 }
@@ -90,20 +91,32 @@ struct CatalogHeader: View {
         }
     }
 
-    private func activeChip(_ label: String) -> some View {
-        HStack(spacing: 6) {
-            Text(label)
-                .font(.dsBody(11, weight: .semibold))
-            DSIcon(name: .xmark, size: 10, weight: .bold)
+    private func activeChip(_ facet: ActiveFilterFacet) -> some View {
+        Button {
+            onRemoveFacet(facet)
+        } label: {
+            HStack(spacing: 6) {
+                Text(facet.label)
+                    .font(.dsBody(11, weight: .semibold))
+                DSIcon(name: .xmark, size: 10, weight: .bold)
+            }
+            .foregroundStyle(theme.mode == .dark ? Color(hex: 0x0B0A0D) : Color.white)
+            .padding(.leading, 10)
+            .padding(.trailing, 5)
+            .padding(.vertical, 4)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(theme.accent)
+            )
+            .overlay {
+                if facet.isExclusion {
+                    Capsule(style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.85), lineWidth: 1)
+                }
+            }
         }
-        .foregroundStyle(theme.mode == .dark ? Color(hex: 0x0B0A0D) : Color.white)
-        .padding(.leading, 10)
-        .padding(.trailing, 5)
-        .padding(.vertical, 4)
-        .background(
-            Capsule(style: .continuous)
-                .fill(theme.accent)
-        )
+        .buttonStyle(.plain)
+        .accessibilityLabel("Снять фильтр \(facet.label)")
     }
 
     private var clearAllButton: some View {

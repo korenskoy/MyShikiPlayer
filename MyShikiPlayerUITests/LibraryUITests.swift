@@ -358,6 +358,36 @@ extension MyShikiPlayerUITests {
     }
 
     @MainActor
+    func testLibraryExcludesKindAndClearsExclusionOnLocalData() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-library-ui-test", "-library.variant", "grid", "-AppleLanguages", "(ru)"]
+        app.launch()
+
+        let tv = app.buttons["TV Сериал"]
+        if !tv.waitForExistence(timeout: 5) {
+            let kindSection = app.buttons["Тип"]
+            if kindSection.exists { kindSection.click() }
+        }
+        XCTAssertTrue(tv.waitForExistence(timeout: 5))
+
+        tv.rightClick()
+        let exclude = app.menuItems["Исключить"]
+        XCTAssertTrue(exclude.waitForExistence(timeout: 5))
+        exclude.click()
+
+        let notice = app.staticTexts["library.filterNotice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        XCTAssertTrue(notice.label.contains("Без сериалов"))
+        XCTAssertTrue(app.buttons["library.card.100"].waitForNonExistence(timeout: 5))
+
+        let excludedRow = app.buttons["Без сериалов"]
+        XCTAssertTrue(excludedRow.waitForExistence(timeout: 5))
+        excludedRow.click()
+        XCTAssertTrue(app.buttons["library.card.100"].waitForExistence(timeout: 5))
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
     func testLibraryShowsOnlyWorkingFilterSections() throws {
         let app = XCUIApplication()
         app.launch()
