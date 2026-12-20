@@ -29,6 +29,8 @@ struct PlayerView: View {
     @State private var didInitialAutostart = false
     @State private var subtitlesAssembly = SubtitlesAssembly()
     @State private var subtitlesCancellable: AnyCancellable?
+    @State private var seekFeedback: PlayerSeekFeedback?
+    @State private var seekFeedbackTask: Task<Void, Never>?
     @AppStorage("player.alwaysOnTop") private var alwaysOnTop: Bool = false
 
     init(
@@ -86,9 +88,11 @@ struct PlayerView: View {
         .onChange(of: translations.catalog.availableEpisodes, initial: true) { _, episodes in
             session.updateAvailableEpisodes(episodes)
         }
-        .playerShortcuts(session: session) {
-            requestClose()
-        }
+        .playerShortcuts(
+            session: session,
+            onSeekFeedback: showSeekFeedback(target:delta:),
+            dismiss: requestClose
+        )
         .background(
             PlayerHostWindowObserver(
                 onWindow: { window in
@@ -155,6 +159,8 @@ struct PlayerView: View {
         }
         .onDisappear {
             cancelAutoHide()
+            seekFeedbackTask?.cancel()
+            seekFeedbackTask = nil
             subtitlesCancellable = nil
             session.onEpisodeFailure = nil
             // Save the position BEFORE stopAndUnload: it zeroes
@@ -180,6 +186,30 @@ struct PlayerView: View {
                 .padding(.horizontal, 20)
                 .appTheme(.midnight)
             }
+        }
+        .overlay(alignment: .topTrailing) {
+            if let seekFeedback {
+                PlayerSeekHUD(feedback: seekFeedback)
+                    .padding(.top, 88)
+                    .padding(.trailing, 28)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .appTheme(.midnight)
+            }
+        }
+    }
+
+    private func showSeekFeedback(target: Double, delta: Double) {
+        seekFeedbackTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.12)) {
+            seekFeedback = PlayerSeekFeedback(target: target, delta: delta)
+        }
+        seekFeedbackTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.2)) {
+                seekFeedback = nil
+            }
+            seekFeedbackTask = nil
         }
     }
 
