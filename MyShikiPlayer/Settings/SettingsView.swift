@@ -220,16 +220,16 @@ struct SettingsView: View {
     // MARK: - Player
 
     private var playerSection: some View {
-        SettingsSection(
-            title: "Плеер",
-            description: "Автоматически пропускать опенинг и эндинг, если в источнике размечены тайм-коды."
-        ) {
+        SettingsSection(title: "Плеер") {
             Toggle(isOn: $autoSkipChapters) {
                 Text("Автопропуск опенинга и эндинга")
                     .font(.dsBody(13))
                     .foregroundStyle(theme.fg)
             }
             .toggleStyle(.switch)
+
+            Divider()
+            AutoWatchSyncPicker()
         }
     }
 

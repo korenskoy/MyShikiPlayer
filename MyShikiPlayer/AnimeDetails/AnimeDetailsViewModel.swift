@@ -47,6 +47,7 @@ final class AnimeDetailsViewModel: ObservableObject {
     private let kodikClient: KodikClient
     private let repository: AnimeDetailsRepository
     private let mutations: UserRateMutating
+    private let settingsDefaults: UserDefaults
 
     /// Timestamp of the last successful local user_rate mutation. Used by
     /// `apply(snapshot:)` to detect a stale-GET-after-PATCH race: when the
@@ -65,7 +66,8 @@ final class AnimeDetailsViewModel: ObservableObject {
         subscription: Anime365Subscription? = nil,
         kodikClient: KodikClient = .init(),
         repository: AnimeDetailsRepository = AnimeDetailRepo.shared,
-        mutations: UserRateMutating = UserRateMutationService.shared
+        mutations: UserRateMutating = UserRateMutationService.shared,
+        settingsDefaults: UserDefaults = .standard
     ) {
         self.shikimoriId = shikimoriId
         self.configuration = configuration
@@ -86,6 +88,7 @@ final class AnimeDetailsViewModel: ObservableObject {
         self.kodikClient = kodikClient
         self.repository = repository
         self.mutations = mutations
+        self.settingsDefaults = settingsDefaults
     }
 
     // MARK: - Derived
@@ -219,7 +222,7 @@ final class AnimeDetailsViewModel: ObservableObject {
     func markEpisodesWatched(upTo episode: Int, from previous: Int, expectedUserId: Int?) async {
         guard expectedUserId == currentUserId, previous == userEpisodesWatched, canMarkWatched(upTo: episode) else { return }
 
-        let saved = await markEpisodeWatched(episode)
+        let saved = await saveWatchedEpisode(episode)
         episodeMarkFailed = !saved
     }
 
@@ -399,24 +402,32 @@ final class AnimeDetailsViewModel: ObservableObject {
         translations.updateAvailability(for: catalogEpisode ?? 1)
         lastLocalUserRateMutationAt = Date()
     }
+}
 
-    /// Marks an episode as watched in user_rate. Never decreases the counter
-    /// (rewatches do not roll back progress), idempotent (if already marked —
-    /// no network call). If user_rate does not exist yet — creates one with
-    /// status `watching`. Non-throwing: errors are logged, caller proceeds.
-    /// When the total episode count is known and the watched episode matches
-    /// it, the status flips to `completed` in the same request.
+extension AnimeDetailsViewModel {
+    /// A manual edit can finish while the player waits. Check the current account
+    /// and settings again before sending a second write.
     @discardableResult
-    func markEpisodeWatched(_ episode: Int) async -> Bool {
-        guard let userId = currentUserId, episode > userEpisodesWatched else { return false }
+    func markEpisodeWatched(_ episode: Int, activeUserId: () -> Int?) async -> Bool {
+        guard let userId = currentUserId, activeUserId() == userId, episode > userEpisodesWatched,
+              AutoWatchSyncMode.load(from: settingsDefaults) != .manual else { return false }
 
-        // The player reports each episode only once. Wait for a pending edit, then recheck progress.
         let rateIdBeforeEdit = userRateId
         while isUpdatingList {
             guard await $isUpdatingList.values.first(where: { !$0 }) != nil,
                   rateIdBeforeEdit == nil || rateIdBeforeEdit == userRateId,
                   episode > userEpisodesWatched else { return false }
         }
+
+        let mode = AutoWatchSyncMode.load(from: settingsDefaults)
+        guard !Task.isCancelled, activeUserId() == userId,
+              mode.allowsAutoMark(hasExistingRate: userRateId != nil) else { return false }
+
+        return await saveWatchedEpisode(episode)
+    }
+
+    private func saveWatchedEpisode(_ episode: Int) async -> Bool {
+        guard let userId = currentUserId, !isUpdatingList, episode > userEpisodesWatched else { return false }
 
         isUpdatingList = true
         defer { isUpdatingList = false }

@@ -18,6 +18,10 @@ enum SettingsKeys {
     /// no production data) so the rename is a no-op for existing installs.
     static let autoSkipChapters = "settings.autoSkipChapters"
 
+    /// How playback reports watched progress to Shikimori after crossing the
+    /// watched threshold. Missing/invalid values behave as `.addWhileWatching`.
+    static let autoWatchSyncMode = "settings.autoWatchSyncMode"
+
     // MARK: - Subtitles
 
     static let subtitlesPreferredLanguage = "subtitlesPreferredLanguage"

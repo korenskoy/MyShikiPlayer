@@ -134,7 +134,7 @@ final class AnimeDetailsViewModelTests: XCTestCase {
 
         // Drive the mutation: marks the final episode → server auto-flips
         // status to "completed", score is unchanged.
-        await viewModel.markEpisodeWatched(12)
+        await viewModel.markEpisodeWatched(12) { 42 }
         XCTAssertEqual(viewModel.userStatus, "completed")
         XCTAssertEqual(viewModel.userScore, 7)
         XCTAssertEqual(viewModel.userEpisodesWatched, 12)
@@ -307,19 +307,23 @@ final class AnimeDetailsViewModelTests: XCTestCase {
         repository: AnimeDetailsRepository,
         shikimoriId: Int = 1,
         currentUserId: Int? = nil,
-        mutations: UserRateMutating? = nil
+        mutations: UserRateMutating? = nil,
+        settingsDefaults: UserDefaults? = nil
     ) -> AnimeDetailsViewModel {
         // Default param expressions are evaluated in nonisolated context, so
         // a @MainActor `NoopUserRateMutating()` can't be the literal default —
         // resolve here where we have main-actor isolation.
-        AnimeDetailsViewModel(
+        let resolvedDefaults = settingsDefaults
+            ?? UserDefaults(suiteName: "AnimeDetailsViewModelTests.\(UUID().uuidString)")!
+        return AnimeDetailsViewModel(
             shikimoriId: shikimoriId,
             configuration: .testing(),
             currentUserId: currentUserId,
             session: PlaybackSession(),
             kodikClient: KodikClient(),
             repository: repository,
-            mutations: mutations ?? NoopUserRateMutating()
+            mutations: mutations ?? NoopUserRateMutating(),
+            settingsDefaults: resolvedDefaults
         )
     }
 
@@ -379,7 +383,7 @@ final class AnimeDetailsViewModelTests: XCTestCase {
         )
     }
 
-    private func makeDetail(
+    func makeDetail(
         id: Int = 1,
         name: String = "Anime",
         russian: String? = "Аниме",
@@ -488,7 +492,7 @@ extension AnimeDetailsViewModelTests {
             let viewModel = makeViewModel(repository: repo, currentUserId: 42, mutations: mutations)
             await viewModel.load()
 
-            await viewModel.markEpisodeWatched(8)
+            await viewModel.markEpisodeWatched(8) { 42 }
 
             XCTAssertEqual(mutations.updatedEpisodesWatched, 8)
             XCTAssertEqual(mutations.updatedStatus, status, "Total episodes: \(String(describing: total))")
@@ -526,13 +530,21 @@ extension AnimeDetailsViewModelTests {
 }
 
 extension AnimeDetailsViewModelTests {
-    private func loadedForMarking(
-        _ mutations: StubUserRateMutating, userId: Int? = 42, detail: AnimeDetail? = nil
+    func loadedForMarking(
+        _ mutations: StubUserRateMutating,
+        userId: Int? = 42,
+        detail: AnimeDetail? = nil,
+        settingsDefaults: UserDefaults? = nil
     ) async -> AnimeDetailsViewModel {
         let repo = StubAnimeDetailsRepository()
         let rate = UserRateREST(id: 1, score: 7, status: "watching", episodes: 1, rewatches: 2)
         repo.snapshotResult = .success(makeSnapshot(detail: detail ?? makeDetail(episodes: 3, episodesAired: 3, userRate: rate)))
-        let viewModel = makeViewModel(repository: repo, currentUserId: userId, mutations: mutations)
+        let viewModel = makeViewModel(
+            repository: repo,
+            currentUserId: userId,
+            mutations: mutations,
+            settingsDefaults: settingsDefaults
+        )
         await viewModel.load()
         return viewModel
     }
@@ -651,7 +663,7 @@ extension AnimeDetailsViewModelTests {
         let reported = expectation(description: "player reported episode 3")
         let playback = Task {
             reported.fulfill()
-            await viewModel.markEpisodeWatched(3)
+            await viewModel.markEpisodeWatched(3) { 42 }
         }
         await fulfillment(of: [reported], timeout: 2)
         XCTAssertEqual(mutations.updateCallCount, 1)
@@ -764,7 +776,7 @@ private final class NoopUserRateMutating: UserRateMutating {
 /// Records calls and returns canned `UserRateMutationResult`s — used by
 /// tests that need to drive a user_rate mutation without going to the network.
 @MainActor
-private final class StubUserRateMutating: UserRateMutating {
+final class StubUserRateMutating: UserRateMutating {
     var nextUpdateResult: UserRateMutationResult?
     var nextCreateResult: UserRateMutationResult?
     var onUpdate: ((UserRatePatch) async throws -> UserRateMutationResult)?

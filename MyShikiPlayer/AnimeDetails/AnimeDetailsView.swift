@@ -457,9 +457,10 @@ extension AnimeDetailsView {
         let session = vm.session
         guard session.selectedSource != nil else { return }
 
-        session.onEpisodeWatched = { [weak vm] watchedEpisode in
+        session.onEpisodeWatched = { [weak vm, suppliedUserId, auth] episode in
             guard let vm else { return }
-            Task { await vm.markEpisodeWatched(watchedEpisode) }
+
+            Task { await vm.markEpisodeWatched(episode) { suppliedUserId ?? auth.profile?.id } }
         }
 
         playerWindowCoordinator.open(session: session, catalog: vm.translations, auth: auth) {

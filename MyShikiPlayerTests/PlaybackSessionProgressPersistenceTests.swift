@@ -6,10 +6,6 @@
 //  resume position used to be written only when the player window closed, so a
 //  crash mid-episode lost the whole session.
 //
-//  Every test uses its own shikimoriId — WatchProgressStore is backed by a
-//  single shared UserDefaults blob, so records survive between instances and
-//  between tests in the same process.
-//
 
 import Combine
 import Foundation
@@ -39,7 +35,7 @@ struct PlaybackSessionProgressPersistenceTests {
     @Test func periodicSaveHonoursThrottleInterval() async {
         let shikimoriId = 990_001
         var clock = Date(timeIntervalSince1970: 1_000_000)
-        let store = WatchProgressStore()
+        let store = WatchProgressStore(defaults: nil)
         let session = await Self.makeSession(shikimoriId: shikimoriId, store: store, now: { clock })
         session.progressSaveInterval = 15
 
@@ -69,7 +65,7 @@ struct PlaybackSessionProgressPersistenceTests {
     @Test func standingStillDoesNotRewriteTheSameRecord() async {
         let shikimoriId = 990_002
         var clock = Date(timeIntervalSince1970: 1_000_000)
-        let store = WatchProgressStore()
+        let store = WatchProgressStore(defaults: nil)
         let session = await Self.makeSession(shikimoriId: shikimoriId, store: store, now: { clock })
         session.progressSaveInterval = 15
 
@@ -89,7 +85,7 @@ struct PlaybackSessionProgressPersistenceTests {
     @Test func zeroPositionDoesNotOverwriteSavedPosition() async {
         let shikimoriId = 990_003
         var clock = Date(timeIntervalSince1970: 1_000_000)
-        let store = WatchProgressStore()
+        let store = WatchProgressStore(defaults: nil)
         let session = await Self.makeSession(shikimoriId: shikimoriId, store: store, now: { clock })
         session.progressSaveInterval = 15
 
@@ -115,7 +111,7 @@ struct PlaybackSessionProgressPersistenceTests {
     @Test func watchedIsReportedOnceAcrossManyTicks() async {
         let shikimoriId = 990_004
         var clock = Date(timeIntervalSince1970: 1_000_000)
-        let store = WatchProgressStore()
+        let store = WatchProgressStore(defaults: nil)
         let session = await Self.makeSession(shikimoriId: shikimoriId, store: store, now: { clock })
         session.progressSaveInterval = 15
         session.watchedThreshold = 0.85
@@ -136,7 +132,7 @@ struct PlaybackSessionProgressPersistenceTests {
     @Test func tickDuringPreparationIsIgnored() async {
         let shikimoriId = 990_005
         let clock = Date(timeIntervalSince1970: 1_000_000)
-        let store = WatchProgressStore()
+        let store = WatchProgressStore(defaults: nil)
         let session = await Self.makeSession(shikimoriId: shikimoriId, store: store, now: { clock })
         session.progressSaveInterval = 15
         session.watchedThreshold = 0.85
