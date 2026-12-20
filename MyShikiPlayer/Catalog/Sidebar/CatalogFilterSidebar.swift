@@ -40,6 +40,11 @@ struct CatalogFilterSidebar: View {
     @ObservedObject var filter: AnimeFilterViewModel
     @ObservedObject var catalog: FilterCatalog
     var sections: [Section] = Section.catalogDefault
+    /// Production-status options shown in `.status`. Library hides `.latest`
+    /// because items only carry anons/ongoing/released.
+    var statusOptions: [AnimeStatus] = AnimeStatus.allCases
+    /// The library only contains titles already on the user's list.
+    var showsExcludeMyList: Bool = true
     let onChange: () -> Void
 
     @State var studioSearch: String = ""
@@ -100,7 +105,7 @@ struct CatalogFilterSidebar: View {
     private var yearSection: some View {
         FilterSectionFrame(title: "Год") {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(Self.yearOptions, id: \.self) { year in
+                ForEach(Self.yearOptions(), id: \.self) { year in
                     CatalogFilterCheckboxRow(
                         label: "\(year)",
                         count: nil,
@@ -129,9 +134,9 @@ struct CatalogFilterSidebar: View {
 
     /// Current year + 6 previous. Hard-coded fallback in case the system
     /// clock is shifted — we do not trust `Date()` blindly.
-    private static var yearOptions: [Int] {
+    static func yearOptions(referenceDate: Date = Date()) -> [Int] {
         let calendar = Calendar.current
-        let current = calendar.component(.year, from: Date())
+        let current = calendar.component(.year, from: referenceDate)
         let clamped = max(2000, min(current, 2100))
         return (0..<7).map { clamped - $0 }
     }
@@ -152,7 +157,7 @@ struct CatalogFilterSidebar: View {
     private var statusSection: some View {
         FilterSectionFrame(title: "Статус") {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(AnimeStatus.allCases, id: \.self) { s in
+                ForEach(statusOptions, id: \.self) { s in
                     CatalogFilterCheckboxRow(
                         label: s.displayName,
                         count: nil,
@@ -164,7 +169,7 @@ struct CatalogFilterSidebar: View {
         }
     }
 
-    private static let shortKinds: [AnimeKind] = [.tv, .movie, .ova, .ona, .special]
+    static let shortKinds: [AnimeKind] = [.tv, .movie, .ova, .ona, .special]
     /// `tv_13`/`tv_24`/`tv_48` are Shikimori's own length buckets — the only
     /// server-side way to tell a one-cour show from a decade-long one.
     private static let kindsWithLength: [AnimeKind] = [
@@ -189,12 +194,14 @@ struct CatalogFilterSidebar: View {
     private var myListSection: some View {
         FilterSectionFrame(title: "В моём списке") {
             VStack(alignment: .leading, spacing: 4) {
-                CatalogFilterCheckboxRow(
-                    label: "Нет в моём списке",
-                    count: nil,
-                    isChecked: filter.excludeMyList,
-                    onToggle: toggleExcludeMyList
-                )
+                if showsExcludeMyList {
+                    CatalogFilterCheckboxRow(
+                        label: "Нет в моём списке",
+                        count: nil,
+                        isChecked: filter.excludeMyList,
+                        onToggle: toggleExcludeMyList
+                    )
+                }
                 ForEach(MyListStatus.allCases, id: \.self) { s in
                     CatalogFilterCheckboxRow(
                         label: s.displayName,

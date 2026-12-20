@@ -31,21 +31,29 @@ enum LibraryFilterPersistence {
         var selectedStatuses: Set<String>
     }
 
-    static func loadSnapshot() -> Snapshot {
+    static func loadSnapshot(defaults: UserDefaults = .standard) -> Snapshot {
+        // These legacy filters had no controls in the library. Drop them so
+        // stale values cannot constrain the loader or cache key invisibly.
+        defaults.removeObject(forKey: Key.searchText)
+        defaults.removeObject(forKey: Key.selectedKind)
+        defaults.removeObject(forKey: Key.selectedRating)
+        defaults.removeObject(forKey: Key.selectedSeason)
+
         var snapshot = Snapshot(
             selectedTab: .all,
-            searchText: UserDefaults.standard.string(forKey: Key.searchText) ?? "",
-            selectedKind: UserDefaults.standard.string(forKey: Key.selectedKind) ?? "ALL",
-            selectedRating: UserDefaults.standard.string(forKey: Key.selectedRating) ?? "ALL",
-            selectedSeason: UserDefaults.standard.string(forKey: Key.selectedSeason) ?? "",
+            searchText: "",
+            selectedKind: "ALL",
+            selectedRating: "ALL",
+            selectedSeason: "",
             selectedStatuses: []
         )
-        if let rawTab = UserDefaults.standard.string(forKey: Key.selectedTab),
+        if let rawTab = defaults.string(forKey: Key.selectedTab),
            let tab = AnimeListViewModel.StatusTab(rawValue: rawTab) {
             snapshot.selectedTab = tab
         }
-        if let statuses = UserDefaults.standard.stringArray(forKey: Key.selectedStatuses) {
-            snapshot.selectedStatuses = Set(statuses)
+        let validStatuses = Set(MyListStatus.allCases.map(\.rawValue))
+        if let statuses = defaults.stringArray(forKey: Key.selectedStatuses) {
+            snapshot.selectedStatuses = Set(statuses).intersection(validStatuses)
         }
         return snapshot
     }

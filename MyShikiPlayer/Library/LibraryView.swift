@@ -68,21 +68,27 @@ struct LibraryView: View {
     }
 
     var body: some View {
+        let items = displayedItems
+        let counts = tabCounts
+
         HStack(alignment: .top, spacing: 28) {
             CatalogFilterSidebar(
                 filter: filter,
                 catalog: filterCatalog,
+                sections: LibraryFiltering.sections,
+                statusOptions: LibraryFiltering.animeStatuses,
+                showsExcludeMyList: LibraryFiltering.sidebarShowsExcludeMyList,
                 onChange: syncFilterToModel
             )
             .frame(width: 240)
 
             VStack(alignment: .leading, spacing: 20) {
-                header
+                header(count: items.count)
                 LibraryStatusTabs(
                     selected: selectedTab,
-                    counts: { model.count(for: $0) }
+                    counts: { counts[$0] ?? 0 }
                 )
-                content
+                content(items: items)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
@@ -91,23 +97,22 @@ struct LibraryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.bg)
         .task(id: auth.profile?.id) {
+            reconcileInitialFilter()
             guard let config = auth.configuration, let userId = auth.profile?.id else { return }
-            filterCatalog.loadIfNeeded(configuration: config)
-            await model.loadFilterEnumsIfNeeded(configuration: config)
             await model.reload(configuration: config, currentUserId: userId)
         }
     }
 
     // MARK: - Header
 
-    private var header: some View {
+    private func header(count: Int) -> some View {
         HStack(alignment: .bottom, spacing: 16) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("Моя библиотека")
                     .font(.dsDisplay(28, weight: .bold))
                     .tracking(-0.5)
                     .foregroundStyle(theme.fg)
-                Text("· \(filteredItems.count)")
+                Text("· \(count)")
                     .font(.dsTitle(24))
                     .foregroundStyle(theme.fg3)
             }
@@ -135,103 +140,45 @@ struct LibraryView: View {
     // MARK: - Content
 
     @ViewBuilder
-    private var content: some View {
-        if model.isLoading && model.visibleItems.isEmpty {
+    private func content(items: [AnimeListViewModel.Item]) -> some View {
+        if model.isLoading && model.allItems.isEmpty {
             centered(label: "Загружаем список…")
-        } else if let error = model.errorMessage, model.visibleItems.isEmpty {
+        } else if let error = model.errorMessage, model.allItems.isEmpty {
             errorState(message: error)
-        } else if model.visibleItems.isEmpty {
+        } else if model.allItems.isEmpty {
             emptyState
+        } else if items.isEmpty {
+            noMatchesState
         } else {
-            grid
+            grid(items: items)
         }
     }
 
-    /// Applies the sidebar filters that can be evaluated against fields we
-    /// already have on `Item` (kind / production status / year / search). We
-    /// intentionally do not filter by genre/studio/rating/origin here — the
-    /// list endpoint did not return those fields, so the sidebar can't filter
-    /// them client-side without extra requests. They stay in the UI for
-    /// future wiring once enriched.
-    private var filteredItems: [AnimeListViewModel.Item] {
-        var items = model.visibleItems
-
-        if !filter.selectedKinds.isEmpty {
-            let allowed = Set(filter.selectedKinds.map(\.rawValue))
-            items = items.filter { allowed.contains($0.kind.lowercased()) }
-        }
-
-        if !filter.selectedStatuses.isEmpty {
-            let allowed = Set(filter.selectedStatuses.map(\.rawValue))
-            items = items.filter { item in
-                guard let raw = item.animeStatus?.lowercased() else { return false }
-                return allowed.contains(raw)
-            }
-        }
-
-        if !filter.selectedYears.isEmpty {
-            items = items.filter { item in
-                guard let year = Int(item.year) else { return false }
-                return filter.selectedYears.contains(year)
-            }
-        }
-
-        let query = filter.searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if !query.isEmpty {
-            items = items.filter { $0.title.lowercased().contains(query) }
-        }
-
-        return items
+    private var criteria: LibraryFiltering.Criteria {
+        LibraryFiltering.Criteria(
+            years: filter.selectedYears,
+            statuses: filter.selectedStatuses,
+            kinds: filter.selectedKinds,
+            myListStatuses: filter.selectedMyListStatuses,
+            selectedTab: model.selectedTab
+        )
     }
 
-    /// Applies the active sort order and direction on top of `filteredItems`.
-    /// Items missing the chosen field (no global rating, non-numeric year)
-    /// are pushed to the end regardless of direction — they're absent values,
-    /// not "low" ones.
-    private var sortedItems: [AnimeListViewModel.Item] {
-        let items = filteredItems
-        let asc = filter.selectedAscending
+    private var displayedItems: [AnimeListViewModel.Item] {
+        LibraryFiltering.displayedItems(
+            from: model.allItems,
+            criteria: criteria,
+            order: filter.selectedOrder,
+            ascending: filter.selectedAscending
+        )
+    }
 
-        func compare<T: Comparable>(_ l: T, _ r: T) -> Bool {
-            asc ? l < r : l > r
-        }
-
-        switch filter.selectedOrder {
-        case .ranked:
-            return items.sorted { lhs, rhs in
-                switch (lhs.animeScore, rhs.animeScore) {
-                case let (l?, r?):
-                    if l != r { return compare(l, r) }
-                    return lhs.updatedAt > rhs.updatedAt
-                case (.some, .none): return true
-                case (.none, .some): return false
-                case (.none, .none): return lhs.updatedAt > rhs.updatedAt
-                }
-            }
-        case .airedOn:
-            return items.sorted { lhs, rhs in
-                let l = Int(lhs.year)
-                let r = Int(rhs.year)
-                switch (l, r) {
-                case let (l?, r?):
-                    if l != r { return compare(l, r) }
-                    return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
-                case (.some, .none): return true
-                case (.none, .some): return false
-                case (.none, .none):
-                    return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
-                }
-            }
-        default:
-            // No explicit order picked — fall back to the natural "recently
-            // updated" order that LibraryLoader produces.
-            return items.sorted { compare($0.updatedAt, $1.updatedAt) }
-        }
+    private var tabCounts: [AnimeListViewModel.StatusTab: Int] {
+        LibraryFiltering.counts(for: model.allItems, criteria: criteria)
     }
 
     @ViewBuilder
-    private var grid: some View {
-        let items = sortedItems
+    private func grid(items: [AnimeListViewModel.Item]) -> some View {
         ScrollView(showsIndicators: true) {
             switch variant.wrappedValue {
             case .grid:
@@ -302,18 +249,43 @@ struct LibraryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var noMatchesState: some View {
+        VStack(spacing: 10) {
+            Text("Ничего не найдено")
+                .font(.dsTitle(16))
+                .foregroundStyle(theme.fg)
+            Text("Выбери другую вкладку или измени фильтры слева.")
+                .font(.dsBody(13))
+                .foregroundStyle(theme.fg2)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     // MARK: - Filter sidebar sync
 
+    private func reconcileInitialFilter() {
+        LibraryFiltering.sanitize(filter)
+        filter.flushPersistence()
+
+        let statuses = filter.selectedMyListStatuses
+        model.selectedStatuses = Set(statuses.map(\.rawValue))
+        model.selectedTab = LibraryFiltering.resolvedTab(
+            current: model.selectedTab,
+            previousStatuses: statuses,
+            newStatuses: statuses
+        )
+    }
+
     private func syncFilterToModel() {
-        model.selectedStatuses = Set(filter.selectedMyListStatuses.map(\.rawValue))
-        if filter.selectedMyListStatuses.count == 1,
-           let only = filter.selectedMyListStatuses.first,
-           let tab = AnimeListViewModel.StatusTab(rawValue: only.rawValue) {
-            model.selectedTab = tab
-        } else if filter.selectedMyListStatuses.isEmpty {
-            // Leave selectedTab alone — the user may have picked a tab manually.
-        } else {
-            model.selectedTab = .all
-        }
+        let previous = Set(model.selectedStatuses.compactMap(MyListStatus.init(rawValue:)))
+        let statuses = filter.selectedMyListStatuses
+        model.selectedStatuses = Set(statuses.map(\.rawValue))
+        model.selectedTab = LibraryFiltering.resolvedTab(
+            current: model.selectedTab,
+            previousStatuses: previous,
+            newStatuses: statuses
+        )
     }
 }
