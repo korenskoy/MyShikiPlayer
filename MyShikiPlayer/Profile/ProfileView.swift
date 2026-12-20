@@ -16,6 +16,7 @@ struct ProfileView: View {
 
     let onOpenAnime: (Int) -> Void
     let onSignOut: () -> Void
+    var onOpenStatus: (AnimeListViewModel.StatusTab) -> Void = { _ in }
 
     var body: some View {
         ScrollView {
@@ -28,7 +29,7 @@ struct ProfileView: View {
 
                     if !vm.statusBuckets.isEmpty {
                         sectionBlock(title: "Списки") {
-                            ProfileStatusBar(buckets: vm.statusBuckets)
+                            ProfileStatusBar(buckets: vm.statusBuckets, onSelectStatus: onOpenStatus)
                         }
                     }
 

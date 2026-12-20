@@ -8,12 +8,22 @@ import SwiftUI
 enum LibraryFixture {
     static let enabled = ProcessInfo.processInfo.arguments.contains("-library-ui-test")
     static let detailsEnabled = ProcessInfo.processInfo.arguments.contains("-library-details-rate-ui-test")
+    static let profileNavigationEnabled = ProcessInfo.processInfo.arguments.contains("-library-profile-navigation-ui-test")
+    static let filteredEnabled = ProcessInfo.processInfo.arguments.contains("-library-filtered-ui-test")
     static let userId = 42
+
+    static let statusBuckets: [UserStatBucket] = [
+        UserStatBucket(id: 1, groupedId: "watching", name: "watching", size: 2, value: nil, type: nil),
+        UserStatBucket(id: 2, groupedId: "planned", name: "planned", size: 1, value: nil, type: nil),
+    ]
 
     @MainActor
     static func makeFilter() -> AnimeFilterViewModel {
         let filter = AnimeFilterViewModel(scope: "library-ui-test")
         filter.reset()
+        if filteredEnabled {
+            filter.selectedStatuses = [.released]
+        }
         return filter
     }
 
@@ -242,6 +252,60 @@ final class LibraryFixtureRateService: UserRateMutating {
         currentlyFavorite: Bool
     ) async throws -> Bool {
         !currentlyFavorite
+    }
+}
+
+struct LibraryProfileFixtureHost: View {
+    let auth: ShikimoriAuthController
+    @StateObject private var history: NavigationHistoryStore
+    @State private var requestedTab: AnimeListViewModel.StatusTab?
+
+    init(auth: ShikimoriAuthController) {
+        self.auth = auth
+        let defaults = UserDefaults(suiteName: "LibraryProfileFixture.\(UUID().uuidString)")!
+        _history = StateObject(wrappedValue: NavigationHistoryStore(defaults: defaults))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if history.currentEntry == .branch(.myLists) {
+                HStack {
+                    Button("Назад к профилю") {
+                        _ = history.goBack()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("libraryProfile.back")
+                    Spacer()
+                }
+                .padding(.horizontal, 28)
+                .padding(.top, 12)
+                LibraryView(
+                    auth: auth,
+                    requestedTab: requestedTab,
+                    onRequestedTabConsumed: { requestedTab = nil },
+                    onOpenDetails: { _ in }
+                )
+            } else {
+                VStack(alignment: .leading, spacing: 24) {
+                    ProfileStatusBar(buckets: LibraryFixture.statusBuckets) { status in
+                        requestedTab = status
+                        history.push(.branch(.myLists))
+                    }
+                    Button("Мои списки") {
+                        history.push(.branch(.myLists))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("libraryProfile.openLibrary")
+                    Spacer()
+                }
+                .padding(40)
+            }
+        }
+        .onAppear {
+            if history.currentEntry == nil {
+                history.push(.branch(.profile))
+            }
+        }
     }
 }
 

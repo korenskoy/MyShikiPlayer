@@ -239,8 +239,11 @@ final class LibrarySortingTests: XCTestCase {
             [2, 1]
         )
 
+        await model.flushPendingEpisodeChangesAndWait()
+        XCTAssertFalse(model.hasPendingEpisodes)
         let updatedFirst = model.allItems.first { $0.id == 1 }!
         await model.setScore(for: updatedFirst, score: 8, configuration: .testing(), userId: 42)
+        XCTAssertEqual(model.allItems.first { $0.id == 1 }?.score, 8)
 
         XCTAssertEqual(LibraryFiltering.sort(model.allItems, by: .myScore, ascending: false).map(\.id), [1, 2])
     }

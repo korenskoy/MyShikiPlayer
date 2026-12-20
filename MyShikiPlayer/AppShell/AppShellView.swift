@@ -23,6 +23,7 @@ struct AppShellView: View {
     @State private var pendingSearchFocus = false
     @State private var searchOpenedDetailId: Int?
     @State private var watchRequest: HomeWatchRequest?
+    @State private var requestedLibraryTab: AnimeListViewModel.StatusTab?
     @State private var navigationEventsMonitor: Any?
     @AppStorage("app.theme") private var themeId: String = AppTheme.autoOtakuId
     @Environment(\.colorScheme) private var systemScheme
@@ -109,6 +110,9 @@ struct AppShellView: View {
         }
         .onDisappear { removeNavigationEventsMonitor() }
         .onChange(of: navigation.selectedBranch) { _, newBranch in
+            if newBranch != .myLists {
+                requestedLibraryTab = nil
+            }
             guard !history.isNavigating else { return }
             watchRequest = nil
             searchOpenedDetailId = nil
@@ -147,6 +151,17 @@ private extension AppShellView {
             navigation.selectedBranch = .search
         }
         history.push(.branch(.search))
+    }
+
+    func openLibrary(status: AnimeListViewModel.StatusTab) {
+        requestedLibraryTab = status
+        history.performNavigation {
+            watchRequest = nil
+            searchOpenedDetailId = nil
+            socialNav.closeTopic()
+            navigation.selectedBranch = .myLists
+        }
+        history.push(.branch(.myLists))
     }
 
     func closeDetails() {
@@ -339,6 +354,8 @@ private extension AppShellView {
         case .myLists:
             LibraryView(
                 auth: auth,
+                requestedTab: requestedLibraryTab,
+                onRequestedTabConsumed: { requestedLibraryTab = nil },
                 onOpenDetails: { openDetails($0) }
             )
         case .history:
@@ -357,7 +374,8 @@ private extension AppShellView {
             ProfileView(
                 auth: auth,
                 onOpenAnime: { openDetails($0) },
-                onSignOut: { auth.signOut() }
+                onSignOut: { auth.signOut() },
+                onOpenStatus: { openLibrary(status: $0) }
             )
         }
     }

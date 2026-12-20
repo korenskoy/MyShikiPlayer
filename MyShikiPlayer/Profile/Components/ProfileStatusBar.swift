@@ -11,14 +11,15 @@ import SwiftUI
 struct ProfileStatusBar: View {
     @Environment(\.appTheme) private var theme
     let buckets: [UserStatBucket]
+    var onSelectStatus: (AnimeListViewModel.StatusTab) -> Void = { _ in }
 
-    private static let order: [String: (label: String, accent: AccentKey)] = [
-        "watching":   ("Смотрю",      .accent),
-        "completed":  ("Просмотрено", .good),
-        "planned":    ("Запланировано", .violet),
-        "on_hold":    ("Отложено",    .warn),
-        "dropped":    ("Брошено",     .muted),
-        "rewatching": ("Пересматриваю", .accent2)
+    private static let accents: [AnimeListViewModel.StatusTab: AccentKey] = [
+        .watching: .accent,
+        .completed: .good,
+        .planned: .violet,
+        .onHold: .warn,
+        .dropped: .muted,
+        .rewatching: .accent2,
     ]
 
     enum AccentKey { case accent, accent2, good, warn, violet, muted }
@@ -35,19 +36,29 @@ struct ProfileStatusBar: View {
     }
 
     struct NormalizedBucket: Identifiable {
-        let key: String
-        let label: String
+        let status: AnimeListViewModel.StatusTab
         let count: Int
         let color: Color
+        var key: String { status.rawValue }
+        var label: String { status.title }
         var id: String { key }
     }
 
     private var normalizedBuckets: [NormalizedBucket] {
+        Self.normalizedBuckets(from: buckets) { color(for: $0) }
+    }
+
+    static func normalizedBuckets(
+        from buckets: [UserStatBucket],
+        colorFor: (AccentKey) -> Color
+    ) -> [NormalizedBucket] {
         let total = buckets.reduce(0) { $0 + $1.count }
         guard total > 0 else { return [] }
         return buckets.compactMap { bucket in
-            guard let rawKey = Self.extractStatusKey(bucket), let meta = Self.order[rawKey] else { return nil }
-            return NormalizedBucket(key: rawKey, label: meta.label, count: bucket.count, color: color(for: meta.accent))
+            guard let rawKey = extractStatusKey(bucket),
+                  let status = AnimeListViewModel.StatusTab(rawValue: rawKey),
+                  let accent = accents[status] else { return nil }
+            return NormalizedBucket(status: status, count: bucket.count, color: colorFor(accent))
         }
     }
 
@@ -76,15 +87,26 @@ struct ProfileStatusBar: View {
 
             FlowLayout(spacing: 12, runSpacing: 8) {
                 ForEach(data) { row in
-                    HStack(spacing: 6) {
-                        Circle().fill(row.color).frame(width: 7, height: 7)
-                        Text(row.label)
-                            .font(.dsBody(12, weight: .medium))
-                            .foregroundStyle(theme.fg2)
-                        Text("\(row.count)")
-                            .font(.dsMono(11, weight: .semibold))
-                            .foregroundStyle(theme.fg)
+                    Button {
+                        onSelectStatus(row.status)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle().fill(row.color).frame(width: 7, height: 7)
+                            Text(row.label)
+                                .font(.dsBody(12, weight: .medium))
+                                .foregroundStyle(theme.fg2)
+                            Text("\(row.count)")
+                                .font(.dsMono(11, weight: .semibold))
+                                .foregroundStyle(theme.fg)
+                        }
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 3)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .help("Открыть список «\(row.label)»")
+                    .accessibilityLabel("\(row.label), \(row.count)")
+                    .accessibilityIdentifier("profile.status.\(row.status.rawValue)")
                 }
             }
         }

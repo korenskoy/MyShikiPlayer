@@ -19,6 +19,10 @@ struct MyShikiPlayerApp: App {
                 HomeFixtureHost(auth: shikimoriAuth)
                 .frame(minWidth: 1180, minHeight: 720)
                 .appTheme(.midnight)
+            } else if LibraryFixture.profileNavigationEnabled {
+                LibraryProfileFixtureHost(auth: shikimoriAuth)
+                .frame(minWidth: 1180, minHeight: 720)
+                .appTheme(.midnight)
             } else if LibraryFixture.enabled {
                 LibraryFixtureHost(auth: shikimoriAuth)
                 .frame(minWidth: 1180, minHeight: 720)

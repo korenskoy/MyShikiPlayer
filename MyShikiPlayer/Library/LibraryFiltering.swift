@@ -164,6 +164,15 @@ enum LibraryFiltering {
         return result
     }
 
+    static func hiddenByFiltersNotice(
+        shown: Int,
+        total: Int,
+        labels: [String]
+    ) -> String? {
+        guard !labels.isEmpty, shown < total else { return nil }
+        return "Показано \(shown) из \(total) · Фильтры — " + labels.joined(separator: ", ")
+    }
+
     /// Keeps the active tab and the sidebar list-statuses coherent. Checking
     /// the last status syncs the tab to it; unchecking the last one resets to
     /// "Все" instead of leaving the previous status tab active.

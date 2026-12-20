@@ -29,7 +29,10 @@ final class AnimeFilterViewModel: ObservableObject {
     @Published var selectedOrigins: Set<AnimeOrigin>
     @Published var selectedGenreIds: Set<Int>
     @Published var selectedStudioIds: Set<Int>
-    @Published var selectedMyListStatuses: Set<MyListStatus>
+    @Published var selectedMyListStatuses: Set<MyListStatus> {
+        didSet { savedListStatuses = nil }
+    }
+    private var savedListStatuses: Set<MyListStatus>?
     /// "Not in my list". Client-side only — `mylist` selects statuses and has
     /// no way to ask for titles the user never touched.
     @Published var excludeMyList: Bool
@@ -206,6 +209,15 @@ final class AnimeFilterViewModel: ObservableObject {
         minScore = nil
     }
 
+    /// A profile shortcut temporarily replaces the list filter until the user picks a status.
+    func suspendListStatuses() {
+        guard !selectedMyListStatuses.isEmpty else { return }
+
+        let saved = selectedMyListStatuses
+        selectedMyListStatuses = []
+        savedListStatuses = saved
+    }
+
     /// Writes the current state without waiting for the debounce, keeping the
     /// change observation intact.
     func flushPersistence() {
@@ -302,7 +314,7 @@ extension AnimeFilterViewModel {
             origins: selectedOrigins.map(\.rawValue),
             genreIds: Array(selectedGenreIds),
             studioIds: Array(selectedStudioIds),
-            mylistStatuses: selectedMyListStatuses.map(\.rawValue),
+            mylistStatuses: (savedListStatuses ?? selectedMyListStatuses).map(\.rawValue),
             excludeMyList: excludeMyList,
             order: orderRawValue,
             ascending: selectedAscending,

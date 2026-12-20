@@ -20,10 +20,20 @@ struct LibraryView: View {
 
     @AppStorage("library.variant") private var variantRaw: String = CatalogVariant.grid.rawValue
 
+    @State private var profileTab: AnimeListViewModel.StatusTab?
+    let requestedTab: AnimeListViewModel.StatusTab?
+    let onRequestedTabConsumed: () -> Void
     let onOpenDetails: (Int) -> Void
 
-    init(auth: ShikimoriAuthController, onOpenDetails: @escaping (Int) -> Void) {
+    init(
+        auth: ShikimoriAuthController,
+        requestedTab: AnimeListViewModel.StatusTab? = nil,
+        onRequestedTabConsumed: @escaping () -> Void = {},
+        onOpenDetails: @escaping (Int) -> Void
+    ) {
         self.auth = auth
+        self.requestedTab = requestedTab
+        self.onRequestedTabConsumed = onRequestedTabConsumed
         self.onOpenDetails = onOpenDetails
 
         #if DEBUG
@@ -53,20 +63,13 @@ struct LibraryView: View {
         CatalogVariant.binding(raw: $variantRaw)
     }
 
+    private var activeTab: AnimeListViewModel.StatusTab { profileTab ?? model.selectedTab }
+
     private var selectedTab: Binding<AnimeListViewModel.StatusTab> {
         Binding(
-            get: { model.selectedTab },
+            get: { activeTab },
             set: { newTab in
-                model.selectedTab = newTab
-                // Tab click is a coarse shortcut — clear the finer-grained
-                // sidebar status selection so the grid reflects exactly what
-                // the user just tapped instead of being silently overridden
-                // by `model.selectedStatuses` (which has priority in
-                // `visibleItems` and persists across launches).
-                model.selectedStatuses = []
-                if !filter.selectedMyListStatuses.isEmpty {
-                    filter.selectedMyListStatuses = []
-                }
+                selectTab(newTab)
             }
         )
     }
@@ -74,6 +77,11 @@ struct LibraryView: View {
     var body: some View {
         let items = displayedItems
         let counts = tabCounts
+        let filterNotice = filter.activeFacetCount == 0 ? nil : LibraryFiltering.hiddenByFiltersNotice(
+            shown: items.count,
+            total: model.count(for: activeTab),
+            labels: filter.activeFacetLabels(catalog: filterCatalog).sorted()
+        )
 
         HStack(alignment: .top, spacing: 28) {
             CatalogFilterSidebar(
@@ -92,6 +100,24 @@ struct LibraryView: View {
                     selected: selectedTab,
                     counts: { counts[$0] ?? 0 }
                 )
+                if let filterNotice {
+                    Text(filterNotice)
+                        .font(.dsBody(12, weight: .medium))
+                        .foregroundStyle(theme.fg2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(theme.chipBg)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .stroke(theme.chipBr, lineWidth: 1)
+                        )
+                        .accessibilityIdentifier("library.filterNotice")
+                }
                 if let message = model.mutationError {
                     mutationErrorBanner(message)
                 }
@@ -105,6 +131,13 @@ struct LibraryView: View {
         .background(theme.bg)
         .userRateEditor($editor, currentUserId: account?.userId) { request, result in
             model.applyEditedRate(animeId: request.animeId, result: result, userId: request.userId)
+        }
+        .task(id: requestedTab) {
+            guard let requestedTab, !Task.isCancelled else { return }
+
+            profileTab = requestedTab
+            filter.suspendListStatuses()
+            onRequestedTabConsumed()
         }
         .task(id: auth.profile?.id) {
             #if DEBUG
@@ -200,7 +233,7 @@ struct LibraryView: View {
             statuses: filter.selectedStatuses,
             kinds: filter.selectedKinds,
             myListStatuses: filter.selectedMyListStatuses,
-            selectedTab: model.selectedTab
+            selectedTab: activeTab
         )
     }
 
@@ -210,7 +243,7 @@ struct LibraryView: View {
             criteria: criteria,
             sort: filter.selectedLibrarySort,
             ascending: filter.selectedAscending,
-            pinnedIds: model.pinnedIds(in: model.selectedTab)
+            pinnedIds: model.pinnedIds(in: activeTab)
         )
     }
 
@@ -280,9 +313,19 @@ struct LibraryView: View {
 
     // MARK: - Filter sidebar sync
 
+    private func selectTab(_ newTab: AnimeListViewModel.StatusTab) {
+        profileTab = nil
+        model.selectedTab = newTab
+        // Tab selection is a coarse shortcut — clear the finer-grained sidebar
+        // status selection so the grid reflects exactly what the user tapped.
+        model.selectedStatuses = []
+        filter.selectedMyListStatuses = []
+    }
+
     private func reconcileInitialFilter() {
         LibraryFiltering.sanitize(filter)
         filter.flushPersistence()
+        guard profileTab == nil && requestedTab == nil else { return }
 
         let statuses = filter.selectedMyListStatuses
         model.selectedStatuses = Set(statuses.map(\.rawValue))
@@ -294,6 +337,9 @@ struct LibraryView: View {
     }
 
     private func syncFilterToModel() {
+        if profileTab != nil && filter.selectedMyListStatuses.isEmpty { return }
+
+        profileTab = nil
         let previous = Set(model.selectedStatuses.compactMap(MyListStatus.init(rawValue:)))
         let statuses = filter.selectedMyListStatuses
         model.selectedStatuses = Set(statuses.map(\.rawValue))
@@ -334,7 +380,7 @@ private extension LibraryView {
 
     func grid(items: [AnimeListViewModel.Item]) -> some View {
         let layout = variant.wrappedValue
-        let pinTab = model.selectedTab
+        let pinTab = activeTab
         let pinnedSet = Set(model.pinnedIds(in: pinTab))
         let visiblePins = items.prefix { pinnedSet.contains($0.shikimoriId) }.map(\.shikimoriId)
         let scope = model.pinDragScope
