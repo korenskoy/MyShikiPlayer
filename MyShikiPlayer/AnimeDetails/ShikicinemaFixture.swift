@@ -5,6 +5,29 @@ import Foundation
 final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
   static let enabled = ProcessInfo.processInfo.arguments.contains("-shikicinema-ui-test")
 
+  static let quickCatalogPageLoader: ((AnimeListQuery, ShikimoriConfiguration) async throws -> [AnimeListItem])? = {
+    guard ProcessInfo.processInfo.arguments.contains("-quick-catalog-ui-test") else { return nil }
+    return { query, _ in
+      let title: String
+      let itemId: Int
+      if query.genre == "10" {
+        title = "Фильтр по жанру"
+        itemId = 301
+      } else if query.studio == "20" {
+        title = "Фильтр по студии"
+        itemId = 302
+      } else {
+        title = "Без фильтра"
+        itemId = 303
+      }
+      return [AnimeListItem(
+        id: itemId, name: title, russian: title, image: nil, url: nil, kind: "tv",
+        score: "8.0", status: "released", episodes: 12, episodesAired: 12,
+        airedOn: nil, releasedOn: nil
+      )]
+    }
+  }()
+
   @MainActor static let anime365Access: Anime365Subscription.Access = {
     var saved = ProcessInfo.processInfo.arguments.contains("-anime365-saved") ? "fixture" : nil
     return Anime365Subscription.Access(
@@ -42,8 +65,11 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     let rate = LibraryFixture.detailsEnabled
       ? #", "userRate":{"id":1,"score":7,"status":"watching","episodes":1,"rewatches":2}"#
       : ""
+    let tags = arguments.contains("-quick-catalog-ui-test")
+      ? #","genres":[{"id":10,"name":"Action","russian":"Экшен"}],"studios":[{"id":20,"name":"Studio MAPPA"}]"#
+      : ""
     let json = """
-    {"id":\(id),"name":"Offline","russian":"Тестовый сериал","status":"released","episodes":\(count)\(rate)}
+    {"id":\(id),"name":"Offline","russian":"Тестовый сериал","status":"released","episodes":\(count)\(rate)\(tags)}
     """
     let detail = try JSONDecoder().decode(AnimeDetail.self, from: Data(json.utf8))
 

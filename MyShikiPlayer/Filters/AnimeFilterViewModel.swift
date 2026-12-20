@@ -45,10 +45,12 @@ final class AnimeFilterViewModel: ObservableObject {
 
     private var subscriptions: Set<AnyCancellable> = []
     private var persistTask: Task<Void, Never>?
+    private let persists: Bool
 
-    init(scope: String = "default") {
+    init(scope: String = "default", persists: Bool = true) {
         self.scope = scope
-        let persisted = Self.loadPersisted(scope: scope)
+        self.persists = persists
+        let persisted = persists ? Self.loadPersisted(scope: scope) : LoadedState()
 
         selectedKinds = persisted.kinds
         selectedStatuses = persisted.statuses
@@ -68,7 +70,7 @@ final class AnimeFilterViewModel: ObservableObject {
         minScore = persisted.minScore
         searchText = persisted.searchText
 
-        observeChanges()
+        if persists { observeChanges() }
     }
 
     // MARK: - Public API
@@ -288,6 +290,8 @@ extension AnimeFilterViewModel {
     }
 
     private func persist() {
+        guard persists else { return }
+
         let snapshot = Snapshot(
             kinds: selectedKinds.map(\.rawValue),
             statuses: selectedStatuses.map(\.rawValue),

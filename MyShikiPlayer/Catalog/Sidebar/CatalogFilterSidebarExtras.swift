@@ -102,10 +102,7 @@ extension CatalogFilterSidebar {
                 }
 
                 if visibleStudios.isEmpty {
-                    let emptyMessage = catalog.studiosLoadFailed
-                        ? "Не удалось загрузить студии"
-                        : "Список загружается…"
-                    Text(catalog.studios.isEmpty ? emptyMessage : "Ничего не найдено")
+                    Text(studiosPlaceholder)
                         .font(.dsBody(11))
                         .foregroundStyle(theme.fg3)
                 }
@@ -117,12 +114,22 @@ extension CatalogFilterSidebar {
         }
     }
 
+    private var studiosPlaceholder: String {
+        if catalog.studiosLoadFailed { return "Не удалось загрузить студии" }
+        if catalog.studios.isEmpty { return "Список загружается…" }
+
+        let query = studioSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        return query.isEmpty ? "Начните вводить название" : "Ничего не найдено"
+    }
+
     var visibleStudios: [Studio] {
         let selected = catalog.studios.filter { filter.selectedStudioIds.contains($0.id) }
         let query = studioSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return selected }
-        let matches = catalog.studios
-            .filter { !filter.selectedStudioIds.contains($0.id) }
+        let notSelected = catalog.studios.filter { !filter.selectedStudioIds.contains($0.id) }
+        guard !query.isEmpty else {
+            return selected + Array(notSelected.prefix(20))
+        }
+        let matches = notSelected
             .filter { $0.displayName.localizedCaseInsensitiveContains(query) }
             .prefix(20)
         return selected + matches

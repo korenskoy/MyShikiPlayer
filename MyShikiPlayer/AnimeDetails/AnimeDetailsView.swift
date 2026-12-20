@@ -23,6 +23,7 @@ struct AnimeDetailsView: View {
     @State private var showTranslations = false
     @State private var pendingMarkEpisode: (from: Int, to: Int)?
     @State private var consumedWatchRequestId: UUID?
+    @State private var quickFilter: CatalogQuickFilter?
 
     let onClose: () -> Void
     let onOpenAnime: (AnimeListItem) -> Void
@@ -33,6 +34,7 @@ struct AnimeDetailsView: View {
     let onOpenTopic: ((Int, String?) -> Void)?
     let watchRequest: HomeWatchRequest?
     let onWatchRequestConsumed: () -> Void
+    private let configuration: ShikimoriConfiguration
     private let suppliedUserId: Int?
     private var editorUserId: Int? { suppliedUserId ?? auth.profile?.id }
 
@@ -52,6 +54,7 @@ struct AnimeDetailsView: View {
         onWatchRequestConsumed: @escaping () -> Void = {}
     ) {
         self.auth = auth
+        self.configuration = configuration
         suppliedUserId = currentUserId
         self.onClose = onClose
         self.onOpenAnime = onOpenAnime
@@ -105,6 +108,7 @@ struct AnimeDetailsView: View {
                         onOpenOnShikimori: openOnShikimori,
                         onCopyLink: copyLinkToClipboard,
                         onOpenTopic: openDiscussionTopic,
+                        onOpenCatalogFilter: { quickFilter = $0 },
                         statusButton: AnyView(statusButton),
                         studioButton: AnyView(studioButton),
                         linkCopiedFlash: $linkCopiedFlash
@@ -170,6 +174,9 @@ struct AnimeDetailsView: View {
         .overlay {
             loadingOverlay
         }
+        .disabled(quickFilter != nil)
+        .accessibilityHidden(quickFilter != nil)
+        .overlay { quickCatalog }
         .onChange(of: vm.detail?.id) { _, _ in
             // As soon as detail arrives — notify history about the title.
             // Use the computed vm.title (with fallback to romaji/"—").
@@ -177,6 +184,24 @@ struct AnimeDetailsView: View {
             let resolved = vm.title
             guard resolved != "—", !resolved.isEmpty else { return }
             onTitleResolved?(vm.shikimoriId, resolved)
+        }
+    }
+}
+
+extension AnimeDetailsView {
+    @ViewBuilder
+    private var quickCatalog: some View {
+        if let quickFilter {
+            CatalogQuickSelectionView(
+                selection: quickFilter,
+                configuration: configuration,
+                onOpenAnime: { item in
+                    self.quickFilter = nil
+                    if item.id != vm.shikimoriId { onOpenAnime(item) }
+                },
+                onBack: { self.quickFilter = nil }
+            )
+            .transition(.opacity)
         }
     }
 

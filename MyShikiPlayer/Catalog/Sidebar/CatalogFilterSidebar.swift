@@ -33,7 +33,7 @@ struct CatalogFilterSidebar: View {
         /// Censored / licensed toggles.
         case flags
 
-        static let catalogDefault: [Section] = [.genres, .year, .earlier, .status, .kind, .myList]
+        static let catalogDefault: [Section] = [.genres, .studios, .year, .earlier, .status, .kind, .myList]
     }
 
     @Environment(\.appTheme) var theme

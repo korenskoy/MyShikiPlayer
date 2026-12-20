@@ -19,6 +19,7 @@ struct DetailsHero: View {
     let onOpenOnShikimori: () -> Void
     let onCopyLink: () -> Void
     let onOpenTopic: () -> Void
+    let onOpenCatalogFilter: (CatalogQuickFilter) -> Void
     let statusButton: AnyView
     let studioButton: AnyView
     @Binding var linkCopiedFlash: Bool
@@ -81,7 +82,9 @@ struct DetailsHero: View {
                 titleText
                     .padding(.bottom, 16)
                 metaRow
-                    .padding(.bottom, 20)
+                    .padding(.bottom, 12)
+                catalogFilterRow
+                    .padding(.bottom, 16)
                 actionsRow
             }
             .padding(.bottom, 10)
@@ -180,14 +183,38 @@ struct DetailsHero: View {
                     .font(.dsBody(14))
                     .foregroundStyle(theme.fg2)
             }
-            if let genresString, !genresString.isEmpty {
-                Text("·").foregroundStyle(theme.fg3)
-                Text(genresString)
-                    .font(.dsBody(14))
-                    .foregroundStyle(theme.fg2)
-                    .lineLimit(1)
-            }
         }
+    }
+
+    @ViewBuilder
+    private var catalogFilterRow: some View {
+        let filters = quickFilters
+        if !filters.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(filters) { filter in
+                        DSButton(filter.name, variant: .secondary, size: .small) {
+                            onOpenCatalogFilter(filter)
+                        }
+                        .help("Открыть каталог: \(filter.title)")
+                        .accessibilityIdentifier("details.\(filter.id)")
+                    }
+                }
+            }
+            .frame(maxWidth: 800, alignment: .leading)
+        }
+    }
+
+    private var quickFilters: [CatalogQuickFilter] {
+        let genres = (vm.detail?.genres ?? []).compactMap { genre -> CatalogQuickFilter? in
+            guard let id = genre.id, let name = genre.russian?.nilIfEmpty ?? genre.name?.nilIfEmpty else { return nil }
+            return CatalogQuickFilter(kind: .genre, id: id, name: name)
+        }
+        let studios = (vm.detail?.studios ?? []).compactMap { studio -> CatalogQuickFilter? in
+            guard let id = studio.id, let name = studio.name?.nilIfEmpty else { return nil }
+            return CatalogQuickFilter(kind: .studio, id: id, name: name)
+        }
+        return genres + studios
     }
 
     private var actionsRow: some View {
@@ -280,12 +307,6 @@ private extension DetailsHero {
     var seasonLabel: String? {
         guard let raw = vm.detail?.airedOn ?? vm.detail?.releasedOn, raw.count >= 4 else { return nil }
         return String(raw.prefix(4))
-    }
-
-    var genresString: String? {
-        let names = (vm.detail?.genres ?? []).compactMap { $0.russian ?? $0.name }
-        guard !names.isEmpty else { return nil }
-        return names.prefix(3).joined(separator: " · ")
     }
 
     func statusLabel(_ raw: String) -> String {
