@@ -24,5 +24,10 @@ extension MyShikiPlayerUITests {
                 .firstMatch
             XCTAssertTrue(option.waitForExistence(timeout: 3), title)
         }
+        let missedToggle = app.descendants(matching: .any)["settings.autoWatchMissedEpisodes"]
+        XCTAssertTrue(missedToggle.waitForExistence(timeout: 5))
+        let missedExplanation = app.staticTexts["settings.autoWatchMissedEpisodes.explanation"]
+        XCTAssertTrue(missedExplanation.waitForExistence(timeout: 5))
+        XCTAssertTrue(missedExplanation.label.contains("пропусками"))
     }
 }

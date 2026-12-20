@@ -22,6 +22,10 @@ enum SettingsKeys {
     /// watched threshold. Missing/invalid values behave as `.addWhileWatching`.
     static let autoWatchSyncMode = "settings.autoWatchSyncMode"
 
+    /// Opt-in local handling of episodes watched past a gap. Missing/invalid
+    /// values behave as `false`, preserving the existing sync behaviour.
+    static let autoWatchMissedEpisodes = "settings.autoWatchMissedEpisodes"
+
     /// Preferred language for anime titles: `russian` or `romaji`.
     /// Missing/invalid values behave as `.russian`.
     static let titleLanguage = "settings.titleLanguage"

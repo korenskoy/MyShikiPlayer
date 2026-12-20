@@ -42,6 +42,7 @@ final class AnimeDetailsViewModel: ObservableObject {
     @Published private(set) var episodeDiscussionLoadingEpisode: Int?
     @Published var relatedStatusError: String?
     @Published var episodeMarkFailed = false
+    @Published private(set) var localMissedEpisodes: Set<Int> = []
     var isPreparingPlayback: Bool { playback.switching || session.isPreparing }
     let translations: TranslationCatalog
     let playback: PlaybackTranslations
@@ -64,6 +65,7 @@ final class AnimeDetailsViewModel: ObservableObject {
     /// server-side, blindly overwriting would visibly revert status / score /
     /// episodes. Within the guard window we trust local state.
     private var lastLocalUserRateMutationAt: Date?
+    private var rateStateGeneration = 0
     private var loadGeneration = 0
     private var episodeDiscussionGeneration = 0
     private static let localUserRateGuardWindow: TimeInterval = 5
@@ -102,6 +104,7 @@ final class AnimeDetailsViewModel: ObservableObject {
         self.mutations = mutations
         self.settingsDefaults = settingsDefaults
         self.episodeTopicsSession = episodeTopicsSession
+        refreshLocalMissedEpisodes()
     }
 
     // MARK: - Derived
@@ -119,9 +122,17 @@ final class AnimeDetailsViewModel: ObservableObject {
 
     var episodeCount: Int { translations.episodeCount }
 
+    var nextUnwatchedEpisode: Int {
+        var episode = max(1, userEpisodesWatched + 1)
+        while episode < Int.max, localMissedEpisodes.contains(episode) {
+            episode += 1
+        }
+        return episode
+    }
+
     var catalogEpisode: Int? {
         guard let detail, !isAnons else { return nil }
-        return max(1, min(userEpisodesWatched + 1, detail.episodeCountForPickerFallback ?? 10_000))
+        return max(1, min(nextUnwatchedEpisode, detail.episodeCountForPickerFallback ?? 10_000))
     }
 
     var isCatalogKnown: Bool { detail != nil }
@@ -187,7 +198,8 @@ final class AnimeDetailsViewModel: ObservableObject {
     /// continue from the card's next episode.
     var homeWatchEpisode: Int {
         if let progress = session.progressStore.progress(shikimoriId: shikimoriId),
-           progress.episode > userEpisodesWatched, progress.seconds > 1, isKnownEpisode(progress.episode) {
+           progress.episode > userEpisodesWatched, !localMissedEpisodes.contains(progress.episode),
+           progress.seconds > 1, isKnownEpisode(progress.episode) {
             return progress.episode
         }
 
@@ -235,14 +247,24 @@ final class AnimeDetailsViewModel: ObservableObject {
     func markEpisodesWatched(upTo episode: Int, from previous: Int, expectedUserId: Int?) async {
         guard expectedUserId == currentUserId, previous == userEpisodesWatched, canMarkWatched(upTo: episode) else { return }
 
-        let saved = await saveWatchedEpisode(episode)
-        episodeMarkFailed = !saved
+        let outcome: EpisodeSaveOutcome
+        if missedEpisodesEnabled, let userId = currentUserId {
+            let pending = missedEpisodesStore.episodes(userId: userId, animeId: shikimoriId)
+            let plan = LocalMissedEpisodesPolicy.manualPlan(
+                upTo: episode, serverProgress: userEpisodesWatched, pending: pending
+            )
+            outcome = await persistWatchedEpisode(plan.target)
+        } else {
+            outcome = await persistWatchedEpisode(episode)
+        }
+        episodeMarkFailed = outcome == .failed
     }
 
     // MARK: - Load
 
     func load(forceRefresh: Bool = false) async {
         loadGeneration += 1
+        refreshLocalMissedEpisodes()
         let generation = loadGeneration
         let loadStartedAt = Date()
         primaryResolved = false
@@ -294,59 +316,6 @@ final class AnimeDetailsViewModel: ObservableObject {
         relatedManga = snapshot.relatedManga
     }
 
-    private func applyPrimary(_ snapshot: AnimeDetailRepo.Snapshot, loadStartedAt: Date) {
-        let prevCount = catalogEntries.count
-        let nextCount = snapshot.kodikCatalog.count
-        let overwriteEmpty = prevCount > 0 && nextCount == 0
-        NetworkLogStore.shared.logUIEvent(
-            "details_vm_apply_snapshot id=\(shikimoriId)"
-            + " prev_kodik=\(prevCount) next_kodik=\(nextCount)"
-            + " overwrite_with_empty=\(overwriteEmpty)"
-        )
-
-        detail = snapshot.detail
-
-        let recentLocalMutation = lastLocalUserRateMutationAt.map { mutatedAt in
-            Date().timeIntervalSince(mutatedAt) < Self.localUserRateGuardWindow
-                || mutatedAt >= loadStartedAt
-        } ?? false
-
-        if recentLocalMutation {
-            // A user_rate PATCH/POST/DELETE just landed locally. The snapshot's
-            // GET may have been issued before that mutation applied on the
-            // server (the 85%-threshold PATCH and player-close
-            // `load(forceRefresh:)` fire as concurrent Tasks), so taking the
-            // snapshot's user_rate verbatim would visibly revert status /
-            // score / episodes. Within the guard window, or when the fetch
-            // started before the mutation, we trust local state.
-            NetworkLogStore.shared.logUIEvent(
-                "details_vm_snapshot_userrate_skipped id=\(shikimoriId) reason=fresh_local_mutation"
-            )
-        } else if let rate = snapshot.detail.userRate {
-            userRateId = rate.id
-            userStatus = rate.status
-            userScore = rate.score
-            // Defense-in-depth: episode counters never regress (matches the
-            // monotonic invariant in `markEpisodeWatched`), even if the
-            // guard window above somehow expires before a slow snapshot.
-            userEpisodesWatched = max(userEpisodesWatched, rate.episodes ?? 0)
-        } else {
-            userRateId = nil
-            userStatus = nil
-            userScore = nil
-            userEpisodesWatched = 0
-        }
-
-        isFavorite = snapshot.detail.favoured ?? false
-        clearAutoWatchFailureIfStateChanged()
-
-        translations.update(
-            title: title, titleRomaji: romajiTitle, kodik: snapshot.kodikCatalog,
-            fallbackCount: snapshot.detail.episodeCountForPickerFallback ?? max(12, userEpisodesWatched + 4),
-            episode: catalogEpisode ?? 1,
-            kodikFailed: snapshot.kodikFailed
-        )
-    }
 }
 
 // MARK: - User rate mutations
@@ -521,21 +490,32 @@ extension AnimeDetailsViewModel {
 
     /// Mirrors a `UserRateMutationResult` (or its absence on delete) into
     /// the published view state. `nil` means the rate was removed.
-    func apply(mutationResult result: UserRateMutationResult?) {
+    func apply(mutationResult result: UserRateMutationResult?, monotonicProgress: Bool = false) {
+        let previousRateId = userRateId
+        let previousProgress = userEpisodesWatched
         if let result {
             userRateId = result.rateId
             userStatus = result.status
             userScore = result.score
-            userEpisodesWatched = result.episodesWatched
+            userEpisodesWatched = monotonicProgress
+                ? max(previousProgress, result.episodesWatched)
+                : result.episodesWatched
         } else {
             userRateId = nil
             userStatus = nil
             userScore = nil
             userEpisodesWatched = 0
         }
+        reconcileLocalMissedEpisodesAfterMutation(
+            result: result,
+            previousRateId: previousRateId,
+            previousProgress: previousProgress,
+            monotonicProgress: monotonicProgress
+        )
         translations.updateAvailability(for: catalogEpisode ?? 1)
         clearAutoWatchFailureIfStateChanged()
         lastLocalUserRateMutationAt = Date()
+        rateStateGeneration += 1
     }
 }
 
@@ -554,7 +534,6 @@ extension AnimeDetailsViewModel {
             autoWatchStatus.clear()
             return false
         }
-
         let rateIdBeforeEdit = userRateId
         while isUpdatingList {
             guard await $isUpdatingList.values.first(where: { !$0 }) != nil,
@@ -567,18 +546,29 @@ extension AnimeDetailsViewModel {
 
         let mode = AutoWatchSyncMode.load(from: settingsDefaults)
         guard !Task.isCancelled, activeUserId() == userId,
+              mode != .manual,
               mode.allowsAutoMark(hasExistingRate: userRateId != nil) else {
             if !Task.isCancelled { clearStaleAutoWatchFailure(activeUserId: activeUserId()) }
             return false
         }
 
+        let usesLocalMissedEpisodes = missedEpisodesEnabled
         let failure = AutoWatchSyncFailure(
             userId: userId, animeId: shikimoriId, rateId: userRateId,
-            episode: episode, previousEpisodesWatched: userEpisodesWatched
+            episode: episode, previousEpisodesWatched: userEpisodesWatched,
+            includesLocalMissedEpisodes: usesLocalMissedEpisodes
         )
-        switch await persistWatchedEpisode(episode) {
+        let outcome: EpisodeSaveOutcome
+        if usesLocalMissedEpisodes {
+            outcome = await persistAutomaticEpisodeWithLocalMissed(
+                episode, userId: userId, activeUserId: activeUserId
+            )
+        } else {
+            outcome = await persistWatchedEpisode(episode, isCurrentUser: { activeUserId() == userId })
+        }
+        switch outcome {
         case .saved:
-            autoWatchStatus.clear()
+            clearStaleAutoWatchFailure(activeUserId: activeUserId())
             return true
         case .skipped:
             return false
@@ -596,14 +586,38 @@ extension AnimeDetailsViewModel {
         case failed
     }
 
-    private func saveWatchedEpisode(_ episode: Int) async -> Bool {
-        await persistWatchedEpisode(episode) == .saved
+    private func persistAutomaticEpisodeWithLocalMissed(
+        _ episode: Int,
+        userId: Int,
+        activeUserId: () -> Int?
+    ) async -> EpisodeSaveOutcome {
+        guard !isUpdatingList else { return .skipped }
+        let progress = userEpisodesWatched
+        let pending = missedEpisodesStore.episodes(userId: userId, animeId: shikimoriId)
+        let plan = LocalMissedEpisodesPolicy.automaticPlan(
+            episode: episode, serverProgress: progress, pending: pending
+        )
+        guard let target = plan.serverTarget else {
+            guard !pending.contains(episode) else { return .skipped }
+            guard activeUserId() == userId else { return .skipped }
+            storeLocalMissedEpisodes(plan.remaining, userId: userId)
+            NetworkLogStore.shared.logUIEvent(
+                "details_episode_saved_locally shikimori_id=\(shikimoriId) episode=\(episode)"
+            )
+            return .saved
+        }
+        return await persistWatchedEpisode(target, isCurrentUser: { activeUserId() == userId })
     }
 
-    private func persistWatchedEpisode(_ episode: Int) async -> EpisodeSaveOutcome {
+    private func persistWatchedEpisode(
+        _ episode: Int,
+        isCurrentUser: () -> Bool = { true }
+    ) async -> EpisodeSaveOutcome {
         guard let userId = currentUserId, !isUpdatingList,
               episode > userEpisodesWatched else { return .skipped }
+        guard isCurrentUser() else { return .skipped }
 
+        let generation = rateStateGeneration
         isUpdatingList = true
         defer { isUpdatingList = false }
 
@@ -614,17 +628,17 @@ extension AnimeDetailsViewModel {
         // (PATCH preserves missing fields server-side).
         let updateStatus: String? = reachesFinal && userStatus != "completed" ? "completed" : nil
         do {
+            let result: UserRateMutationResult
             if let rateId = userRateId {
-                let result = try await mutations.updateUserRate(
+                result = try await mutations.updateUserRate(
                     configuration: configuration,
                     animeId: shikimoriId,
                     userId: userId,
                     rateId: rateId,
                     changes: UserRatePatch(status: updateStatus, episodesWatched: episode)
                 )
-                apply(mutationResult: result)
             } else {
-                let result = try await mutations.createUserRate(
+                result = try await mutations.createUserRate(
                     configuration: configuration,
                     animeId: shikimoriId,
                     userId: userId,
@@ -632,14 +646,28 @@ extension AnimeDetailsViewModel {
                     score: nil,
                     episodesWatched: episode
                 )
-                apply(mutationResult: result)
             }
+            guard generation == rateStateGeneration,
+                  currentUserId == userId,
+                  isCurrentUser() else {
+                return .skipped
+            }
+            let synced = UserRateMutationResult(
+                rateId: result.rateId,
+                status: result.status,
+                score: result.score,
+                episodesWatched: max(result.episodesWatched, episode),
+                rewatches: result.rewatches,
+                text: result.text
+            )
+            apply(mutationResult: synced, monotonicProgress: true)
             NetworkLogStore.shared.logUIEvent(
                 "details_episode_synced shikimori_id=\(shikimoriId) episodes=\(episode) " +
                 "auto_completed=\(reachesFinal && updateStatus == "completed")"
             )
             return .saved
         } catch {
+            guard generation == rateStateGeneration else { return .skipped }
             NetworkLogStore.shared.logAppError(
                 "details_episode_sync_failed id=\(shikimoriId) ep=\(episode) err=\(error.localizedDescription)"
             )
@@ -665,3 +693,163 @@ extension AnimeDetailsViewModel {
         }
     }
 }
+
+// MARK: - Local missed episodes
+
+fileprivate extension AnimeDetailsViewModel {
+    var missedEpisodesStore: LocalMissedEpisodesStore {
+        LocalMissedEpisodesStore(defaults: settingsDefaults)
+    }
+
+    var missedEpisodesEnabled: Bool {
+        LocalMissedEpisodesStore.isEnabled(in: settingsDefaults)
+    }
+}
+
+extension AnimeDetailsViewModel {
+    func missedEpisodesSettingChanged() {
+        refreshLocalMissedEpisodes()
+        translations.updateAvailability(for: catalogEpisode ?? 1)
+        clearAutoWatchFailureIfStateChanged()
+    }
+
+    private func refreshLocalMissedEpisodes() {
+        guard missedEpisodesEnabled, let userId = currentUserId else {
+            localMissedEpisodes = []
+            return
+        }
+        localMissedEpisodes = missedEpisodesStore.episodes(userId: userId, animeId: shikimoriId)
+            .filter { $0 > userEpisodesWatched }
+    }
+
+    fileprivate func storeLocalMissedEpisodes(_ episodes: Set<Int>, userId: Int) {
+        let normalized = Set(episodes.filter { $0 > 0 })
+        missedEpisodesStore.save(normalized, userId: userId, animeId: shikimoriId)
+        guard userId == currentUserId else { return }
+        localMissedEpisodes = missedEpisodesEnabled ? normalized : []
+    }
+
+    private func clearLocalMissedEpisodes(userId: Int) {
+        missedEpisodesStore.clear(userId: userId, animeId: shikimoriId)
+        guard userId == currentUserId else { return }
+        localMissedEpisodes = []
+    }
+
+    fileprivate func reconcileLocalMissedEpisodesAfterMutation(
+        result: UserRateMutationResult?,
+        previousRateId: Int?,
+        previousProgress: Int,
+        monotonicProgress: Bool
+    ) {
+        guard let userId = currentUserId else {
+            localMissedEpisodes = []
+            return
+        }
+        guard let result else {
+            clearLocalMissedEpisodes(userId: userId)
+            return
+        }
+        let rateChanged = previousRateId != nil && previousRateId != result.rateId
+        let reset = result.episodesWatched == 0
+            || (!monotonicProgress && result.episodesWatched < previousProgress)
+            || rateChanged
+        if reset {
+            clearLocalMissedEpisodes(userId: userId)
+            return
+        }
+        let pending = missedEpisodesStore.episodes(userId: userId, animeId: shikimoriId)
+            .filter { $0 > userEpisodesWatched }
+        storeLocalMissedEpisodes(pending, userId: userId)
+    }
+
+    fileprivate func reconcileLocalMissedEpisodesAfterSnapshot(rate: UserRateREST?, previousRateId: Int?) {
+        guard let userId = currentUserId else {
+            localMissedEpisodes = []
+            return
+        }
+        if let rate {
+            if previousRateId != nil, previousRateId != rate.id {
+                clearLocalMissedEpisodes(userId: userId)
+                rateStateGeneration += 1
+                return
+            }
+            let pending = missedEpisodesStore.episodes(userId: userId, animeId: shikimoriId)
+                .filter { $0 > userEpisodesWatched }
+            storeLocalMissedEpisodes(pending, userId: userId)
+        } else if previousRateId != nil {
+            clearLocalMissedEpisodes(userId: userId)
+            rateStateGeneration += 1
+        } else {
+            refreshLocalMissedEpisodes()
+        }
+    }
+}
+
+fileprivate extension AnimeDetailsViewModel {
+    fileprivate func applyPrimary(_ snapshot: AnimeDetailRepo.Snapshot, loadStartedAt: Date) {
+        let prevCount = catalogEntries.count
+        let nextCount = snapshot.kodikCatalog.count
+        let overwriteEmpty = prevCount > 0 && nextCount == 0
+        NetworkLogStore.shared.logUIEvent(
+            "details_vm_apply_snapshot id=\(shikimoriId)"
+            + " prev_kodik=\(prevCount) next_kodik=\(nextCount)"
+            + " overwrite_with_empty=\(overwriteEmpty)"
+        )
+
+        detail = snapshot.detail
+        let previousRateId = userRateId
+        let snapshotRate = snapshot.detail.userRate
+
+        let recentLocalMutation = lastLocalUserRateMutationAt.map { mutatedAt in
+            Date().timeIntervalSince(mutatedAt) < Self.localUserRateGuardWindow
+                || mutatedAt >= loadStartedAt
+        } ?? false
+
+        if recentLocalMutation {
+            // A user_rate PATCH/POST/DELETE just landed locally. The snapshot's
+            // GET may have been issued before that mutation applied on the
+            // server (the 85%-threshold PATCH and player-close
+            // `load(forceRefresh:)` fire as concurrent Tasks), so taking the
+            // snapshot's user_rate verbatim would visibly revert status /
+            // score / episodes. Within the guard window, or when the fetch
+            // started before the mutation, we trust local state.
+            NetworkLogStore.shared.logUIEvent(
+                "details_vm_snapshot_userrate_skipped id=\(shikimoriId) reason=fresh_local_mutation"
+            )
+        } else if let rate = snapshotRate {
+            userRateId = rate.id
+            userStatus = rate.status
+            userScore = rate.score
+            // Defense-in-depth: episode counters never regress (matches the
+            // monotonic invariant in `markEpisodeWatched`), even if the
+            // guard window above somehow expires before a slow snapshot.
+            userEpisodesWatched = max(userEpisodesWatched, rate.episodes ?? 0)
+        } else {
+            userRateId = nil
+            userStatus = nil
+            userScore = nil
+            userEpisodesWatched = 0
+        }
+        if !recentLocalMutation {
+            reconcileLocalMissedEpisodesAfterSnapshot(rate: snapshotRate, previousRateId: previousRateId)
+        }
+
+        isFavorite = snapshot.detail.favoured ?? false
+        clearAutoWatchFailureIfStateChanged()
+
+        translations.update(
+            title: title, titleRomaji: romajiTitle, kodik: snapshot.kodikCatalog,
+            fallbackCount: snapshot.detail.episodeCountForPickerFallback ?? max(12, userEpisodesWatched + 4),
+            episode: catalogEpisode ?? 1,
+            kodikFailed: snapshot.kodikFailed
+        )
+    }
+}
+
+#if DEBUG
+extension AnimeDetailsViewModel {
+    func seedLocalMissedEpisodesForUITest(_ episodes: Set<Int>) {
+        localMissedEpisodes = episodes
+    }
+}
+#endif

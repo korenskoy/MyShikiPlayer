@@ -36,6 +36,7 @@ struct AnimeDetailsView: View {
     @State private var episodeJump: EpisodeJump?
     @State private var showTranslations = false
     @State private var pendingMarkEpisode: (from: Int, to: Int)?
+    @AppStorage(SettingsKeys.autoWatchMissedEpisodes) private var localMissedEpisodesEnabled = false
     @State private var consumedWatchRequestId: UUID?
     @State private var quickFilter: CatalogQuickFilter?
     @State private var episodeDiscussionTask: Task<Void, Never>?
@@ -107,6 +108,9 @@ struct AnimeDetailsView: View {
                 proxy.scrollTo("episode.target.\(target.episode)", anchor: .center)
             }
         }
+        .onChange(of: localMissedEpisodesEnabled) { _, _ in
+            vm.missedEpisodesSettingChanged()
+        }
         .onChange(of: vm.gridEpisodeCount) { episodeJump = nil }
         .onDisappear {
             episodeDiscussionTask?.cancel()
@@ -161,6 +165,10 @@ struct AnimeDetailsView: View {
                     userId: LibraryFixture.userId, animeId: vm.shikimoriId, rateId: vm.userRateId,
                     episode: 2, previousEpisodesWatched: vm.userEpisodesWatched
                 ))
+            }
+            if LibraryFixture.detailsEnabled,
+               ProcessInfo.processInfo.arguments.contains("-local-missed-episodes-ui-test") {
+                vm.seedLocalMissedEpisodesForUITest([3])
             }
             #endif
         }
@@ -340,6 +348,7 @@ extension AnimeDetailsView {
                         jump: $episodeJump,
                         episodeCount: vm.gridEpisodeCount,
                         watchedUpTo: vm.userEpisodesWatched,
+                        locallyWatched: localMissedEpisodesEnabled ? vm.localMissedEpisodes : [],
                         availability: vm.episodeAvailability,
                         episodePreviews: vm.episodePreviews,
                         episodeDurationMinutes: vm.detail?.duration,

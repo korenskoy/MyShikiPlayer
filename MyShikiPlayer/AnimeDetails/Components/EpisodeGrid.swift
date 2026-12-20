@@ -20,6 +20,7 @@ struct EpisodeGrid: View {
     @Binding var jump: EpisodeJump?
     let episodeCount: Int
     let watchedUpTo: Int
+    var locallyWatched: Set<Int> = []
     let availability: EpisodeAvailability
     /// Episode number → preview image URL (YouTube thumbnail).
     let episodePreviews: [Int: URL]
@@ -58,8 +59,20 @@ struct EpisodeGrid: View {
     private var shouldChunk: Bool { episodeCount >= chunkingThreshold }
     private var totalChunks: Int { (episodeCount + chunkSize - 1) / chunkSize }
 
+    private func isWatched(_ episode: Int) -> Bool {
+        episode <= watchedUpTo || locallyWatched.contains(episode)
+    }
+
+    private var nextUnwatchedEpisode: Int {
+        var episode = max(1, watchedUpTo + 1)
+        while episode < Int.max, locallyWatched.contains(episode) {
+            episode += 1
+        }
+        return episode
+    }
+
     private var defaultExpandedChunk: Int {
-        let next = min(max(watchedUpTo + 1, 1), episodeCount)
+        let next = min(max(nextUnwatchedEpisode, 1), episodeCount)
         return (next - 1) / chunkSize
     }
 
@@ -85,8 +98,9 @@ struct EpisodeGrid: View {
     private func chunkSection(index: Int) -> some View {
         let range = chunkRange(index)
         let isExpanded = index == expandedChunk
-        let watchedInRange = max(0, min(watchedUpTo, range.upperBound) - (range.lowerBound - 1))
-        let hasCurrent = (watchedUpTo + 1) >= range.lowerBound && (watchedUpTo + 1) <= range.upperBound
+        let watchedInRange = range.filter { isWatched($0) }.count
+        let next = nextUnwatchedEpisode
+        let hasCurrent = next >= range.lowerBound && next <= range.upperBound
 
         VStack(spacing: 0) {
             chunkHeader(
@@ -188,10 +202,10 @@ struct EpisodeGrid: View {
     }
 
     private func compactTile(for episode: Int) -> some View {
-        let watched = episode <= watchedUpTo
+        let watched = isWatched(episode)
         let available = availability.canPlay(episode)
         let reason = gridAvailability.reason(for: episode, availability: availability)
-        let current = episode == (watchedUpTo + 1) && available
+        let current = episode == nextUnwatchedEpisode && !watched && available
 
         return Button {
             if available {
@@ -239,6 +253,7 @@ struct EpisodeGrid: View {
             onMark: canMarkWatched(episode) ? onMarkWatched : nil,
             onDiscuss: onDiscussEpisode
         )
+        .accessibilityValue(watched ? "просмотрено" : "")
     }
 
     @ViewBuilder
@@ -296,10 +311,10 @@ private extension EpisodeGrid {
     }
 
     func card(for episode: Int) -> some View {
-        let watched = episode <= watchedUpTo
+        let watched = isWatched(episode)
         let available = availability.canPlay(episode)
         let reason = gridAvailability.reason(for: episode, availability: availability)
-        let current = episode == (watchedUpTo + 1) && available
+        let current = episode == nextUnwatchedEpisode && !watched && available
         let preview = episodePreviews[episode]
 
         return Button {
@@ -356,6 +371,7 @@ private extension EpisodeGrid {
             onMark: canMarkWatched(episode) ? onMarkWatched : nil,
             onDiscuss: onDiscussEpisode
         )
+        .accessibilityValue(watched ? "просмотрено" : "")
     }
 
     @ViewBuilder

@@ -7,6 +7,23 @@ struct AutoWatchSyncFailure: Equatable, Sendable {
     let rateId: Int?
     let episode: Int
     let previousEpisodesWatched: Int
+    let includesLocalMissedEpisodes: Bool
+
+    init(
+        userId: Int,
+        animeId: Int,
+        rateId: Int?,
+        episode: Int,
+        previousEpisodesWatched: Int,
+        includesLocalMissedEpisodes: Bool = false
+    ) {
+        self.userId = userId
+        self.animeId = animeId
+        self.rateId = rateId
+        self.episode = episode
+        self.previousEpisodesWatched = previousEpisodesWatched
+        self.includesLocalMissedEpisodes = includesLocalMissedEpisodes
+    }
 
     var message: String {
         "Не удалось отметить серию \(episode) в Shikimori. Прогресс сохранён на Mac."

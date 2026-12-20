@@ -22,6 +22,8 @@ extension AnimeDetailsViewModel {
               failure.rateId == userRateId,
               failure.previousEpisodesWatched == userEpisodesWatched,
               failure.episode > userEpisodesWatched else { return false }
+        if failure.includesLocalMissedEpisodes,
+           !LocalMissedEpisodesStore.isEnabled(in: settingsDefaults) { return false }
         let mode = AutoWatchSyncMode.load(from: settingsDefaults)
         return mode.allowsAutoMark(hasExistingRate: userRateId != nil)
     }

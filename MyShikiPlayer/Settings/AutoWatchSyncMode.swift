@@ -46,6 +46,7 @@ enum AutoWatchSyncMode: String, CaseIterable, Identifiable, Equatable, Sendable 
 struct AutoWatchSyncPicker: View {
     @Environment(\.appTheme) private var theme
     @AppStorage(SettingsKeys.autoWatchSyncMode) private var mode: AutoWatchSyncMode = .addWhileWatching
+    @AppStorage(SettingsKeys.autoWatchMissedEpisodes) private var missedEpisodes = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -65,6 +66,18 @@ struct AutoWatchSyncPicker: View {
                 .foregroundStyle(theme.fg2)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("settings.autoWatchMode.explanation")
+
+            Divider().padding(.vertical, 4)
+            Toggle("Учитывать пропущенные серии", isOn: $missedEpisodes)
+                .toggleStyle(.switch)
+                .font(.dsBody(13))
+                .foregroundStyle(theme.fg)
+                .accessibilityIdentifier("settings.autoWatchMissedEpisodes")
+            Text("Плеер запомнит просмотренные серии на этом Mac. Прогресс в Shikimori обновится после просмотра пропущенных серий.")
+                .font(.dsBody(12))
+                .foregroundStyle(theme.fg2)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("settings.autoWatchMissedEpisodes.explanation")
         }
     }
 }
