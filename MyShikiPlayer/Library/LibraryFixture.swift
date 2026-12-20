@@ -173,7 +173,57 @@ final class LibraryFixtureRateService: UserRateMutating {
         score: Int?,
         episodesWatched: Int?
     ) async throws -> UserRateMutationResult {
-        throw URLError(.unsupportedURL)
+        if failNext {
+            failNext = false
+            throw URLError(.notConnectedToInternet)
+        }
+        let rateId = (rates.keys.max() ?? 0) + 1
+        let episodes = episodesWatched ?? 0
+        let value = score ?? 0
+        rates[rateId] = Rate(
+            animeId: animeId, userId: userId, status: status, score: value,
+            episodes: episodes, rewatches: 0, note: ""
+        )
+        return UserRateMutationResult(
+            rateId: rateId, status: status, score: value,
+            episodesWatched: episodes, rewatches: 0, text: ""
+        )
+    }
+
+    func setAnimeStatus(
+        configuration: ShikimoriConfiguration,
+        userId: Int,
+        animeId: Int,
+        status: String,
+        isCurrentUser: () -> Bool
+    ) async throws -> UserRateMutationResult {
+        guard isCurrentUser() else { throw CancellationError() }
+        guard userId > 0, animeId > 0 else { throw URLError(.badServerResponse) }
+        let result: UserRateMutationResult
+        if let rateId = rates.first(where: {
+            $0.value.animeId == animeId && $0.value.userId == userId
+        })?.key {
+            result = try await updateUserRate(
+                configuration: configuration,
+                animeId: animeId,
+                userId: userId,
+                rateId: rateId,
+                changes: UserRatePatch(status: status)
+            )
+        } else {
+            result = try await createUserRate(
+                configuration: configuration,
+                animeId: animeId,
+                userId: userId,
+                status: status,
+                score: nil,
+                episodesWatched: nil
+            )
+        }
+        CacheEvents.postUserRateChanged(
+            animeId: animeId, userId: userId, payload: result.cachePayload()
+        )
+        return result
     }
 
     func deleteUserRate(

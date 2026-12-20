@@ -33,6 +33,14 @@ struct UserRateMutationResult: Equatable, Sendable {
     }
 }
 
+enum UserRateStatusMutationError: LocalizedError, Equatable {
+    case invalidResponse
+
+    var errorDescription: String? {
+        "Не удалось подтвердить изменение записи. Обновите список."
+    }
+}
+
 /// Typed partial edit for an existing `user_rate`. `nil` means the field was
 /// not edited and is omitted from the PATCH body; `0` and `""` are real
 /// values (clear score/rewatches or note).
@@ -96,6 +104,16 @@ protocol UserRateMutating: UserRateEditing {
         userId: Int,
         currentlyFavorite: Bool
     ) async throws -> Bool
+
+    /// Looks up the current user's rate for one anime, then patches its real
+    /// id or creates a new entry when the lookup succeeded with no record.
+    func setAnimeStatus(
+        configuration: ShikimoriConfiguration,
+        userId: Int,
+        animeId: Int,
+        status: String,
+        isCurrentUser: () -> Bool
+    ) async throws -> UserRateMutationResult
 }
 
 @MainActor
@@ -128,6 +146,13 @@ final class UserRateMutationService: UserRateMutating {
             text: changes.text
         ))
         let updated = try await rest.updateUserRate(id: rateId, body: body)
+        guard updated.id == rateId,
+              updated.userId == userId,
+              updated.targetId == animeId,
+              updated.targetType == "Anime",
+              changes.status == nil || updated.status == changes.status else {
+            throw UserRateStatusMutationError.invalidResponse
+        }
         let result = UserRateMutationResult(
             rateId: updated.id,
             status: updated.status,
@@ -178,6 +203,13 @@ final class UserRateMutationService: UserRateMutating {
             text: nil
         ))
         let created = try await rest.createUserRate(body)
+        guard created.id > 0,
+              created.userId == userId,
+              created.targetId == animeId,
+              created.targetType == "Anime",
+              created.status == status else {
+            throw UserRateStatusMutationError.invalidResponse
+        }
         let result = UserRateMutationResult(
             rateId: created.id,
             status: created.status,
@@ -186,6 +218,49 @@ final class UserRateMutationService: UserRateMutating {
         )
         postChanged(animeId: animeId, userId: userId, result: result)
         return result
+    }
+
+    func setAnimeStatus(
+        configuration: ShikimoriConfiguration,
+        userId: Int,
+        animeId: Int,
+        status: String,
+        isCurrentUser: () -> Bool
+    ) async throws -> UserRateMutationResult {
+        let rest = ShikimoriRESTClient(configuration: configuration, session: session)
+        var query = UserRatesListQuery()
+        query.userId = userId
+        query.targetId = animeId
+        query.targetType = "Anime"
+        let rates = try await rest.userRates(query: query)
+        try Task.checkCancellation()
+        guard isCurrentUser() else { throw CancellationError() }
+
+        guard rates.count <= 1,
+              rates.allSatisfy({
+                  $0.id > 0 && $0.userId == userId && $0.targetId == animeId && $0.targetType == "Anime"
+              }) else {
+            throw UserRateStatusMutationError.invalidResponse
+        }
+
+        if let existing = rates.first {
+            return try await updateUserRate(
+                configuration: configuration,
+                animeId: animeId,
+                userId: userId,
+                rateId: existing.id,
+                changes: UserRatePatch(status: status)
+            )
+        }
+
+        return try await createUserRate(
+            configuration: configuration,
+            animeId: animeId,
+            userId: userId,
+            status: status,
+            score: nil,
+            episodesWatched: nil
+        )
     }
 
     // MARK: - Favorites

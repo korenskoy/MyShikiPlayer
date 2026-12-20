@@ -9,6 +9,7 @@ import SwiftUI
 
 struct SimilarSection: View {
     @Environment(\.appTheme) private var theme
+    @ObservedObject private var myList = MyListIndex.shared
     let items: [AnimeListItem]
     /// Cap on how many cards to render. Default keeps the long-standing
     /// "Похожее" behavior (10); callers wanting a larger grid (e.g. the
@@ -17,6 +18,8 @@ struct SimilarSection: View {
     let onOpen: (AnimeListItem) -> Void
     var accessibilityPrefix: String = "similar"
     var relationLabels: [Int: String] = [:]
+    var onSetStatus: ((AnimeListItem, AnimeListViewModel.StatusTab) -> Void)?
+    var isStatusUpdating: Bool = false
 
     private let columns: [GridItem] = Array(
         repeating: GridItem(.flexible(), spacing: 14, alignment: .top),
@@ -30,8 +33,7 @@ struct SimilarSection: View {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
                 ForEach(items.prefix(limit), id: \.id) { item in
                     VStack(alignment: .leading, spacing: 4) {
-                        CatalogCard(item: item) { onOpen(item) }
-                            .accessibilityIdentifier("\(accessibilityPrefix).card.\(item.id)")
+                        card(for: item)
 
                         if let label = relationLabels[item.id] {
                             Text(label)
@@ -44,6 +46,22 @@ struct SimilarSection: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func card(for item: AnimeListItem) -> some View {
+        CatalogCard(item: item) { onOpen(item) }
+            .accessibilityIdentifier("\(accessibilityPrefix).card.\(item.id)")
+            .contextMenu {
+                if let onSetStatus {
+                    LibraryStatusMenu(
+                        currentStatus: myList.status(for: item.id)?.rawValue,
+                        isUpdating: isStatusUpdating
+                    ) { status in
+                        onSetStatus(item, status)
+                    }
+                }
+            }
     }
 }
 

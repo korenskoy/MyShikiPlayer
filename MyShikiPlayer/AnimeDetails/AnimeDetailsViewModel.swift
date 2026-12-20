@@ -37,6 +37,8 @@ final class AnimeDetailsViewModel: ObservableObject {
     @Published private(set) var isFavorite: Bool = false
     @Published private(set) var isUpdatingList: Bool = false
     @Published private(set) var isUpdatingFavorite: Bool = false
+    @Published private(set) var isUpdatingRelatedStatus = false
+    @Published var relatedStatusError: String?
     @Published var episodeMarkFailed = false
     var isPreparingPlayback: Bool { playback.switching || session.isPreparing }
     let translations: TranslationCatalog
@@ -377,6 +379,53 @@ final class AnimeDetailsViewModel: ObservableObject {
             }
         } catch {
             NetworkLogStore.shared.logAppError("details_user_rate_mutation_failed \(error.localizedDescription)")
+        }
+    }
+
+    func setRelatedStatus(
+        animeId: Int,
+        status: AnimeListViewModel.StatusTab,
+        activeUserId: () -> Int?
+    ) async {
+        guard let userId = currentUserId, activeUserId() == userId,
+              animeId > 0, animeId != shikimoriId,
+              let apiStatus = status.apiStatus,
+              !isUpdatingRelatedStatus,
+              related.contains(where: { $0.id == animeId }) || franchiseItems.contains(where: { $0.id == animeId }) else { return }
+
+        relatedStatusError = nil
+        isUpdatingRelatedStatus = true
+        defer { isUpdatingRelatedStatus = false }
+
+        do {
+            let result = try await mutations.setAnimeStatus(
+                configuration: configuration,
+                userId: userId,
+                animeId: animeId,
+                status: apiStatus,
+                isCurrentUser: { activeUserId() == userId }
+            )
+            guard activeUserId() == userId else { return }
+            guard result.rateId > 0, result.status == apiStatus else {
+                throw UserRateStatusMutationError.invalidResponse
+            }
+            NetworkLogStore.shared.logUIEvent(
+                "details_related_status_changed anime_id=\(animeId) status=\(apiStatus)"
+            )
+        } catch is CancellationError {
+            return
+        } catch let error as UserRateStatusMutationError {
+            guard activeUserId() == userId else { return }
+            relatedStatusError = error.errorDescription
+            NetworkLogStore.shared.logAppError(
+                "details_related_status_failed anime_id=\(animeId) reason=invalid_response"
+            )
+        } catch {
+            guard activeUserId() == userId else { return }
+            relatedStatusError = "Проверьте подключение и попробуйте ещё раз."
+            NetworkLogStore.shared.logAppError(
+                "details_related_status_failed anime_id=\(animeId) \(error.localizedDescription)"
+            )
         }
     }
 

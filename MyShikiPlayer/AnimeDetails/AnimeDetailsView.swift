@@ -158,6 +158,14 @@ struct AnimeDetailsView: View {
         } message: {
             Text("Прогресс не изменился. Попробуйте ещё раз.")
         }
+        .alert("Не удалось изменить статус", isPresented: Binding(
+            get: { vm.relatedStatusError != nil },
+            set: { if !$0 { vm.relatedStatusError = nil } }
+        )) {
+            Button("Закрыть", role: .cancel) {}
+        } message: {
+            Text(vm.relatedStatusError ?? "")
+        }
         .userRateEditor($editor, currentUserId: editorUserId) { _, result in
             vm.apply(mutationResult: result)
         }
@@ -323,7 +331,9 @@ extension AnimeDetailsView {
                         items: vm.franchiseItems,
                         limit: vm.franchiseItems.count,
                         onOpen: onOpenAnime,
-                        relationLabels: vm.franchiseRelations
+                        relationLabels: vm.franchiseRelations,
+                        onSetStatus: relatedStatusAction,
+                        isStatusUpdating: vm.isUpdatingRelatedStatus
                     )
                 }
                 if !vm.relatedManga.isEmpty {
@@ -341,7 +351,9 @@ extension AnimeDetailsView {
                 SimilarSection(
                     items: vm.related,
                     onOpen: onOpenAnime,
-                    accessibilityPrefix: "details.related"
+                    accessibilityPrefix: "details.related",
+                    onSetStatus: relatedStatusAction,
+                    isStatusUpdating: vm.isUpdatingRelatedStatus
                 )
             }
         }
@@ -512,6 +524,16 @@ extension AnimeDetailsView {
 
     private func openPlayer() {
         openEpisode(vm.nextEpisodeToWatch)
+    }
+
+    private var relatedStatusAction: ((AnimeListItem, AnimeListViewModel.StatusTab) -> Void)? {
+        guard editorUserId != nil, editorUserId == vm.currentUserId else { return nil }
+
+        return { item, status in
+            Task {
+                await vm.setRelatedStatus(animeId: item.id, status: status) { editorUserId }
+            }
+        }
     }
 
     private func openOnShikimori() {

@@ -39,17 +39,9 @@ struct LibraryRateMenu: View {
         }
         .disabled(!model.canQueueEpisode || item.nextWatchedEpisode == nil)
 
-        Menu("Изменить статус") {
-            ForEach(AnimeListViewModel.StatusTab.allCases, id: \.self) { status in
-                if status != .all {
-                    Button(status.title) {
-                        Task { await model.setStatus(for: item, status: status, configuration: configuration, userId: userId) }
-                    }
-                    .disabled(item.status == status.rawValue)
-                }
-            }
+        LibraryStatusMenu(currentStatus: item.status, isUpdating: busy) { status in
+            Task { await model.setStatus(for: item, status: status, configuration: configuration, userId: userId) }
         }
-        .disabled(busy)
 
         Menu("Оценить") {
             ForEach(1...10, id: \.self) { value in
@@ -65,5 +57,25 @@ struct LibraryRateMenu: View {
             .disabled(item.score <= 0)
         }
         .disabled(busy)
+    }
+}
+
+struct LibraryStatusMenu: View {
+    let currentStatus: String?
+    let isUpdating: Bool
+    let onSelect: (AnimeListViewModel.StatusTab) -> Void
+
+    var body: some View {
+        Menu("Изменить статус") {
+            ForEach(AnimeListViewModel.StatusTab.allCases, id: \.self) { status in
+                if status != .all {
+                    Button(status.title) {
+                        onSelect(status)
+                    }
+                    .disabled(isUpdating || currentStatus == status.rawValue)
+                }
+            }
+        }
+        .disabled(isUpdating)
     }
 }
