@@ -204,7 +204,7 @@ final class ShikimoriRESTClient: Sendable {
         }
     }
 
-    /// User's favourites (animes / mangas / characters / …). We only care about animes.
+    /// User's favourites split into animes, characters, people and other collections.
     func userFavourites(id: Int) async throws -> UserFavourites {
         let url = apiBase.appendingPathComponent("api/users/\(id)/favourites")
         let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")

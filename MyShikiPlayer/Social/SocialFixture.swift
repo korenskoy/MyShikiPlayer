@@ -49,7 +49,15 @@ final class SocialFixtureRepository: SocialRepository, ProfileRepository {
         )]
         profileSnapshots = [
             1: Self.makeSnapshot(profileId: 1, nickname: "Fixture", url: "/fixture"),
-            501: Self.makeSnapshot(profileId: 501, nickname: "Друг Фикстур", url: "/Друг+Фикстур"),
+            501: Self.makeSnapshot(
+                profileId: 501, nickname: "Друг Фикстур", url: "/Друг+Фикстур",
+                characters: [UserFavouriteEntity(
+                    id: 501, name: "Naruto Uzumaki", russian: "Наруто Узумаки", image: nil, url: nil
+                )],
+                people: [UserFavouriteEntity(
+                    id: 601, name: "Junko Takeuchi", russian: "Дзюнко Такэути", image: nil, url: nil
+                )]
+            ),
         ]
     }
 
@@ -159,7 +167,9 @@ final class SocialFixtureRepository: SocialRepository, ProfileRepository {
     private static func makeSnapshot(
         profileId: Int,
         nickname: String,
-        url: String? = nil
+        url: String? = nil,
+        characters: [UserFavouriteEntity] = [],
+        people: [UserFavouriteEntity] = []
     ) -> ProfileRepo.Snapshot {
         let stats = UserStats(
             statuses: UserStatsByKind(anime: [
@@ -183,7 +193,10 @@ final class SocialFixtureRepository: SocialRepository, ProfileRepository {
             url: nil, kind: "tv", score: "8.0", status: "released", episodes: 12,
             episodesAired: 12, airedOn: nil, releasedOn: nil
         )
-        return ProfileRepo.Snapshot(profile: profile, favourites: [favourite])
+        return ProfileRepo.Snapshot(
+            profile: profile, favourites: [favourite],
+            favouriteCharacters: characters, favouritePeople: people
+        )
     }
 }
 

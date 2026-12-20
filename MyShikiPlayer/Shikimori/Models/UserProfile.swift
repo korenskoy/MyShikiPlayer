@@ -53,17 +53,47 @@ struct UserStatBucket: Codable, Sendable, Equatable {
     var count: Int { size ?? value ?? 0 }
 }
 
-/// `/api/users/{id}/favourites` — litmus section: avatars + covers.
-/// We only take the anime collection.
-struct UserFavourites: Codable, Sendable, Equatable {
-    let animes: [UserFavouriteAnime]?
+/// `/api/users/{id}/favourites` — collection split by object type.
+struct UserFavourites: Decodable, Sendable {
+    let animes: [UserFavouriteEntity]
+    let favouriteCharacters: [UserFavouriteEntity]
+    let favouritePeople: [UserFavouriteEntity]
+
+    private enum CodingKeys: String, CodingKey {
+        case animes, characters, people, mangakas, seyu, producers
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+
+        func collection(_ keys: CodingKeys...) -> [UserFavouriteEntity] {
+            var seen = Set<Int>()
+            return keys.flatMap { key in
+                (try? container.decode([UserFavouriteEntity].self, forKey: key)) ?? []
+            }.filter { $0.id > 0 && seen.insert($0.id).inserted }
+        }
+
+        animes = collection(.animes)
+        favouriteCharacters = collection(.characters)
+        favouritePeople = collection(.people, .mangakas, .seyu, .producers)
+    }
 }
 
-struct UserFavouriteAnime: Codable, Sendable, Equatable {
+struct UserFavouriteEntity: Codable, Sendable, Equatable, Identifiable {
     let id: Int
     let name: String?
     let russian: String?
     /// In this endpoint `image` is a single string, not a `{original, preview, …}` object.
     let image: String?
     let url: String?
+
+    var displayTitle: String {
+        if let russian = russian?.trimmingCharacters(in: .whitespacesAndNewlines), !russian.isEmpty {
+            return russian
+        }
+        if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return name
+        }
+        return "#\(id)"
+    }
 }

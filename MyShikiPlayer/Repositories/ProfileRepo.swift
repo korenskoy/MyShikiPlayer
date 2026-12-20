@@ -6,7 +6,7 @@
 //  shift after each userRate change, so there is no point in caching
 //  aggressively.
 //
-//  Favourites are stored as `[AnimeListItem]` — exactly the shape the
+//  Favourite anime are stored as `[AnimeListItem]` — exactly the shape the
 //  catalog uses. The pipeline is also the same: REST `/api/animes?ids=…`
 //  with `censored=false` (favourites are an explicit user choice, no
 //  filtering) followed by `PosterEnricher.enriched(...)` for any
@@ -59,6 +59,28 @@ final class ProfileRepo: ProfileRepository {
     struct Snapshot: Equatable, Codable {
         let profile: UserProfile
         let favourites: [AnimeListItem]
+        let favouriteCharacters: [UserFavouriteEntity]
+        let favouritePeople: [UserFavouriteEntity]
+
+        init(
+            profile: UserProfile,
+            favourites: [AnimeListItem],
+            favouriteCharacters: [UserFavouriteEntity] = [],
+            favouritePeople: [UserFavouriteEntity] = []
+        ) {
+            self.profile = profile
+            self.favourites = favourites
+            self.favouriteCharacters = favouriteCharacters
+            self.favouritePeople = favouritePeople
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            profile = try c.decode(UserProfile.self, forKey: .profile)
+            favourites = try c.decode([AnimeListItem].self, forKey: .favourites)
+            favouriteCharacters = try c.decodeIfPresent([UserFavouriteEntity].self, forKey: .favouriteCharacters) ?? []
+            favouritePeople = try c.decodeIfPresent([UserFavouriteEntity].self, forKey: .favouritePeople) ?? []
+        }
     }
 
     private let cache = TTLCache<Int, Snapshot>(ttl: 10 * 60)
@@ -90,14 +112,22 @@ final class ProfileRepo: ProfileRepository {
             let loadedProfile = try await profile
             guard loadedProfile.id == userId else { throw URLError(.badServerResponse) }
 
-            let rawFavs = (try? await favourites)?.animes ?? []
+            let loadedFavourites = try? await favourites
+            let rawFavs = loadedFavourites?.animes ?? []
             let favs = await Self.loadFavouriteListItems(
                 rest: rest,
                 configuration: configuration,
                 rawFavs: rawFavs,
                 publicOnly: publicOnly
             )
-            let snap = Snapshot(profile: loadedProfile, favourites: favs)
+            try Task.checkCancellation()
+
+            let snap = Snapshot(
+                profile: loadedProfile,
+                favourites: favs,
+                favouriteCharacters: loadedFavourites?.favouriteCharacters ?? [],
+                favouritePeople: loadedFavourites?.favouritePeople ?? []
+            )
             self?.cache.set(snap, for: userId)
             if let strongSelf = self, !publicOnly {
                 DiskBackup.save(cache: strongSelf.cache, filename: Self.diskFilename)
@@ -134,7 +164,7 @@ final class ProfileRepo: ProfileRepository {
     private static func loadFavouriteListItems(
         rest: ShikimoriRESTClient,
         configuration: ShikimoriConfiguration,
-        rawFavs: [UserFavouriteAnime],
+        rawFavs: [UserFavouriteEntity],
         publicOnly: Bool
     ) async -> [AnimeListItem] {
         guard !rawFavs.isEmpty else { return [] }

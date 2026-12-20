@@ -76,9 +76,13 @@ struct PublicProfileSheet: View {
                         ProfileRatingChart(bins: vm.ratingHistogram, average: vm.averageScore)
                     }
                 }
-                if !vm.favourites.isEmpty {
+                if vm.favouriteCount > 0 {
                     sectionBlock(title: "Избранное") {
-                        ProfileFavouritesGrid(favourites: vm.favourites, onOpen: onOpenAnime)
+                        ProfileFavouriteEntitiesGrid(
+                            anime: vm.favourites, characters: vm.favouriteCharacters,
+                            people: vm.favouritePeople, configuration: configuration,
+                            onOpenAnime: onOpenAnime
+                        )
                     }
                 }
             } else if vm.isLoading {
@@ -174,7 +178,7 @@ struct PublicProfileSheet: View {
                 value: vm.averageScore.map { String(format: "%.2f", $0) } ?? "—",
                 label: "Средняя оценка"
             )
-            ProfileStatCard(value: "\(vm.favourites.count)", label: "Избранное")
+            ProfileStatCard(value: "\(vm.favouriteCount)", label: "Избранное")
         }
     }
 

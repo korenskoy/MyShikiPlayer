@@ -6,6 +6,7 @@
 //  Top-right gear button opens SettingsView (sheet).
 //
 
+import AppKit
 import SwiftUI
 
 struct ProfileView: View {
@@ -13,6 +14,7 @@ struct ProfileView: View {
     @ObservedObject var auth: ShikimoriAuthController
     @StateObject private var vm = ProfileViewModel()
     @State private var isSettingsPresented: Bool = false
+    @State private var failedToOpenClubs = false
 
     let onOpenAnime: (Int) -> Void
     let onSignOut: () -> Void
@@ -39,9 +41,13 @@ struct ProfileView: View {
                         }
                     }
 
-                    if !vm.favourites.isEmpty {
+                    if vm.favouriteCount > 0 {
                         sectionBlock(title: "Избранное") {
-                            ProfileFavouritesGrid(favourites: vm.favourites, onOpen: onOpenAnime)
+                            ProfileFavouriteEntitiesGrid(
+                                anime: vm.favourites, characters: vm.favouriteCharacters,
+                                people: vm.favouritePeople, configuration: auth.configuration,
+                                onOpenAnime: onOpenAnime
+                            )
                         }
                     }
                 } else if vm.isLoading {
@@ -62,6 +68,9 @@ struct ProfileView: View {
             guard let config = auth.configuration, let userId = auth.profile?.id else { return }
             await vm.reload(configuration: config, userId: userId)
         }
+        .alert("Не удалось открыть клубы на Shikimori", isPresented: $failedToOpenClubs) {
+            Button("Закрыть", role: .cancel) {}
+        }
         .sheet(isPresented: $isSettingsPresented) {
             SettingsView(
                 auth: auth,
@@ -77,6 +86,11 @@ struct ProfileView: View {
 
     // MARK: - Top bar (page title + settings button)
 
+    private var clubsURL: URL? {
+        guard let configuration = auth.configuration else { return nil }
+        return ShikimoriURL.publicWeb(path: "/clubs", configuration: configuration)
+    }
+
     private var topBar: some View {
         HStack(alignment: .center) {
             Text("Мой аккаунт")
@@ -84,6 +98,33 @@ struct ProfileView: View {
                 .tracking(-0.3)
                 .foregroundStyle(theme.fg)
             Spacer()
+            if let url = clubsURL {
+                Button {
+                    failedToOpenClubs = !NSWorkspace.shared.open(url)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "person.3")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text("Клубы на Shikimori")
+                            .font(.dsBody(12, weight: .medium))
+                    }
+                    .foregroundStyle(theme.fg2)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(theme.chipBg)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(theme.line, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .help("Открыть клубы на сайте Shikimori")
+                .accessibilityLabel("Клубы на Shikimori")
+                .accessibilityIdentifier("profile.clubs")
+            }
             Button {
                 isSettingsPresented = true
             } label: {
@@ -127,7 +168,7 @@ struct ProfileView: View {
                 label: "Средняя оценка"
             )
             ProfileStatCard(
-                value: "\(vm.favourites.count)",
+                value: "\(vm.favouriteCount)",
                 label: "Избранное"
             )
         }

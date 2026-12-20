@@ -12,6 +12,8 @@ import Combine
 final class ProfileViewModel: ObservableObject {
     @Published private(set) var profile: UserProfile?
     @Published private(set) var favourites: [AnimeListItem] = []
+    @Published private(set) var favouriteCharacters: [UserFavouriteEntity] = []
+    @Published private(set) var favouritePeople: [UserFavouriteEntity] = []
     @Published private(set) var isLoading: Bool = false
     @Published private(set) var errorMessage: String?
 
@@ -60,6 +62,8 @@ final class ProfileViewModel: ObservableObject {
         if profile?.id != userId {
             profile = nil
             favourites = []
+            favouriteCharacters = []
+            favouritePeople = []
         }
         if !forceRefresh, let cached = repository.cachedSnapshot(userId: userId, allowStale: true),
            cached.profile.id == userId {
@@ -82,6 +86,8 @@ final class ProfileViewModel: ObservableObject {
             if isPublic {
                 profile = nil
                 favourites = []
+                favouriteCharacters = []
+                favouritePeople = []
                 errorMessage = Self.publicErrorMessage(for: error)
             } else if profile == nil {
                 errorMessage = error.localizedDescription
@@ -102,9 +108,15 @@ final class ProfileViewModel: ObservableObject {
     private func apply(_ snap: ProfileRepo.Snapshot) {
         profile = snap.profile
         favourites = snap.favourites
+        favouriteCharacters = snap.favouriteCharacters
+        favouritePeople = snap.favouritePeople
     }
 
     // MARK: - Derived data
+
+    var favouriteCount: Int {
+        favourites.count + favouriteCharacters.count + favouritePeople.count
+    }
 
     /// Anime status distribution: non-empty buckets only.
     var statusBuckets: [UserStatBucket] {

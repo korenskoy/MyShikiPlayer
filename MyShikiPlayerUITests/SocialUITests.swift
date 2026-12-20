@@ -108,6 +108,62 @@ extension MyShikiPlayerUITests {
     }
 
     @MainActor
+    func testPublicProfileOpensFavouriteCharacterAndPersonAndReturnsOnLocalData() throws {
+        let app = XCUIApplication()
+        app.launchArguments += [
+            "-social-ui-test", "-entity-ui-test", "-AppleLanguages", "(ru)"
+        ]
+        app.launch()
+
+        XCTAssertTrue(app.buttons["social.tab.friends"].waitForExistence(timeout: 10))
+        app.buttons["social.tab.friends"].click()
+        let friendName = app.buttons["social.friend.name.501"]
+        XCTAssertTrue(friendName.waitForExistence(timeout: 5))
+        friendName.click()
+
+        let profileTitle = app.staticTexts["publicProfile.title"]
+        XCTAssertTrue(profileTitle.waitForExistence(timeout: 5))
+        XCTAssertEqual(profileTitle.label, "Друг Фикстур")
+        let character = app.buttons["profile.favourite.character.501"]
+        XCTAssertTrue(character.waitForExistence(timeout: 5))
+        reveal(character, in: app)
+        XCTAssertTrue(character.isHittable)
+        character.click()
+
+        let entityTitle = app.staticTexts["entitySheet.title"].firstMatch
+        XCTAssertTrue(entityTitle.waitForExistence(timeout: 5))
+        XCTAssertEqual(entityTitle.label, "Наруто Узумаки")
+        let closeEntity = app.buttons["entitySheet.close"]
+        XCTAssertTrue(closeEntity.waitForExistence(timeout: 5))
+        closeEntity.click()
+        XCTAssertTrue(profileTitle.waitForExistence(timeout: 5))
+        XCTAssertTrue(character.waitForExistence(timeout: 5))
+
+        let person = app.buttons["profile.favourite.person.601"]
+        XCTAssertTrue(person.waitForExistence(timeout: 5))
+        reveal(person, in: app)
+        XCTAssertTrue(person.isHittable)
+        person.click()
+        XCTAssertTrue(entityTitle.waitForExistence(timeout: 5))
+        XCTAssertEqual(entityTitle.label, "Дзюнко Такэути")
+        XCTAssertTrue(closeEntity.waitForExistence(timeout: 5))
+        closeEntity.click()
+        XCTAssertTrue(profileTitle.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["profile.favourite.700"].exists)
+    }
+
+    @MainActor
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<8 where !element.isHittable {
+            if app.staticTexts["ТАЙТЛОВ"].exists {
+                app.staticTexts["ТАЙТЛОВ"].scroll(byDeltaX: 0, deltaY: -400)
+            } else {
+                element.scroll(byDeltaX: 0, deltaY: -400)
+            }
+        }
+    }
+
+    @MainActor
     func testTopicAuthorProfileAccessErrorReturnsToDiscussionOnLocalData() throws {
         let app = XCUIApplication()
         app.launchArguments += [
