@@ -88,6 +88,11 @@ extension MyShikiPlayerUITests {
         let profileTitle = app.staticTexts["publicProfile.title"]
         XCTAssertTrue(profileTitle.waitForExistence(timeout: 5))
         XCTAssertEqual(profileTitle.label, "Друг Фикстур")
+        let manage = app.buttons["publicProfile.manageOnSite"]
+        XCTAssertTrue(manage.waitForExistence(timeout: 5))
+        XCTAssertTrue(manage.label.contains("Дружба и игнорирование"))
+        manage.click()
+        XCTAssertTrue(profileTitle.exists)
         let favourite = app.buttons["profile.favourite.700"]
         XCTAssertTrue(favourite.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["ТАЙТЛОВ"].exists)
@@ -120,6 +125,7 @@ extension MyShikiPlayerUITests {
         let error = app.staticTexts["publicProfile.error"]
         XCTAssertTrue(error.waitForExistence(timeout: 5))
         XCTAssertEqual(error.label, "Профиль недоступен")
+        XCTAssertFalse(app.buttons["publicProfile.manageOnSite"].exists)
         let close = app.buttons["publicProfile.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         close.click()

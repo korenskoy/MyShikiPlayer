@@ -11,10 +11,13 @@ import SwiftUI
 struct PublicProfileSheet: View {
     @Environment(\.appTheme) private var theme
     @StateObject private var vm: ProfileViewModel
+    @State private var failedToOpenSite = false
 
     let userId: Int
     let initialNickname: String?
+    let currentUserId: Int?
     let configuration: ShikimoriConfiguration
+    private let openSite: (URL) -> Bool
     let onOpenAnime: (Int) -> Void
     let onClose: () -> Void
 
@@ -22,13 +25,17 @@ struct PublicProfileSheet: View {
         userId: Int,
         initialNickname: String?,
         configuration: ShikimoriConfiguration,
+        currentUserId: Int? = nil,
         repository: ProfileRepository? = nil,
+        openSite: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) },
         onOpenAnime: @escaping (Int) -> Void,
         onClose: @escaping () -> Void
     ) {
         self.userId = userId
         self.initialNickname = initialNickname
         self.configuration = configuration
+        self.currentUserId = currentUserId
+        self.openSite = openSite
         self.onOpenAnime = onOpenAnime
         self.onClose = onClose
         _vm = StateObject(wrappedValue: ProfileViewModel(
@@ -42,6 +49,9 @@ struct PublicProfileSheet: View {
             ScrollView {
                 content
             }
+        }
+        .alert("Не удалось открыть профиль на Shikimori", isPresented: $failedToOpenSite) {
+            Button("Закрыть", role: .cancel) {}
         }
         .onExitCommand(perform: onClose)
         .frame(minWidth: 760, minHeight: 560)
@@ -86,6 +96,15 @@ struct PublicProfileSheet: View {
         vm.profile?.nickname ?? initialNickname ?? "Профиль"
     }
 
+    private var manageSiteURL: URL? {
+        PublicProfileSiteLink.manageURL(
+            profile: vm.profile,
+            userId: userId,
+            currentUserId: currentUserId,
+            configuration: configuration
+        )
+    }
+
     private var topBar: some View {
         HStack(alignment: .center) {
             Text("Профиль")
@@ -95,6 +114,35 @@ struct PublicProfileSheet: View {
                 .accessibilityLabel(displayName)
                 .accessibilityIdentifier("publicProfile.title")
             Spacer()
+            if let siteURL = manageSiteURL {
+                Button {
+                    failedToOpenSite = !openSite(siteURL)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "person.2")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text("Дружба и игнорирование на Shikimori")
+                            .font(.dsBody(12, weight: .medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(theme.accent)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(theme.chipBg)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(theme.line, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .help("Открыть профиль на Shikimori, чтобы добавить в друзья или игнорировать")
+                .accessibilityLabel("Дружба и игнорирование на Shikimori")
+                .accessibilityHint("Откроет профиль на сайте Shikimori в браузере")
+                .accessibilityIdentifier("publicProfile.manageOnSite")
+            }
             Button(action: onClose) {
                 HStack(spacing: 6) {
                     DSIcon(name: .xmark, size: 12, weight: .semibold)

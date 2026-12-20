@@ -48,8 +48,8 @@ final class SocialFixtureRepository: SocialRepository, ProfileRepository {
             )]
         )]
         profileSnapshots = [
-            1: Self.makeSnapshot(profileId: 1, nickname: "Fixture"),
-            501: Self.makeSnapshot(profileId: 501, nickname: "Друг Фикстур"),
+            1: Self.makeSnapshot(profileId: 1, nickname: "Fixture", url: "/fixture"),
+            501: Self.makeSnapshot(profileId: 501, nickname: "Друг Фикстур", url: "/Друг+Фикстур"),
         ]
     }
 
@@ -156,7 +156,11 @@ final class SocialFixtureRepository: SocialRepository, ProfileRepository {
         }
     }
 
-    private static func makeSnapshot(profileId: Int, nickname: String) -> ProfileRepo.Snapshot {
+    private static func makeSnapshot(
+        profileId: Int,
+        nickname: String,
+        url: String? = nil
+    ) -> ProfileRepo.Snapshot {
         let stats = UserStats(
             statuses: UserStatsByKind(anime: [
                 UserStatBucket(id: nil, groupedId: "completed", name: "completed", size: 4, value: nil, type: nil),
@@ -171,7 +175,7 @@ final class SocialFixtureRepository: SocialRepository, ProfileRepository {
         )
         let profile = UserProfile(
             id: profileId, nickname: nickname, avatar: nil, image: nil, lastOnlineAt: nil,
-            url: nil, name: nickname, sex: nil, website: nil, birthOn: nil, fullYears: nil,
+            url: url, name: nickname, sex: nil, website: nil, birthOn: nil, fullYears: nil,
             locale: "ru", commonInfo: nil, stats: stats
         )
         let favourite = AnimeListItem(

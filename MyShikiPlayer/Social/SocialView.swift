@@ -73,7 +73,14 @@ struct SocialView: View {
                 userId: target.id,
                 initialNickname: target.nickname,
                 configuration: target.configuration,
+                currentUserId: auth.profile?.id,
                 repository: profileRepository,
+                openSite: { url in
+                    #if DEBUG
+                    if SocialFixture.enabled { return true }
+                    #endif
+                    return NSWorkspace.shared.open(url)
+                },
                 onOpenAnime: { id in
                     publicProfileTarget = nil
                     onOpenAnime(id)
