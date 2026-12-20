@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import SwiftUI
 
 /// Local UI test for Library card mutations: no signed-in account and no
 /// network. Launch with `-library-ui-test`; add `-library-mutation-fail-once`
@@ -92,5 +93,20 @@ enum LibraryFixture {
             animeEpisodesAired: 5
         )
     ]
+}
+
+struct LibraryFixtureHost: View {
+    let auth: ShikimoriAuthController
+    @State private var openedId: Int?
+
+    var body: some View {
+        LibraryView(auth: auth) { openedId = $0 }
+            .overlay(alignment: .bottomLeading) {
+                if let openedId {
+                    Text("ID \(openedId)")
+                        .accessibilityIdentifier("library.fixtureOpenedId.\(openedId)")
+                }
+            }
+    }
 }
 #endif

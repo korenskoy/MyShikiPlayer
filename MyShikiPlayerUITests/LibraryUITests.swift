@@ -145,6 +145,25 @@ extension MyShikiPlayerUITests {
     }
 
     @MainActor
+    func testLibraryWhatToWatchFollowsSelectedTab() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-library-ui-test", "-library.variant", "grid"]
+        app.launch()
+
+        let button = app.buttons["library.whatToWatch"]
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        XCTAssertTrue(button.isEnabled)
+
+        app.buttons["library.tab.rewatching"].click()
+        XCTAssertFalse(button.isEnabled)
+
+        app.buttons["library.tab.planned"].click()
+        XCTAssertTrue(button.isEnabled)
+        button.click()
+        XCTAssertTrue(app.staticTexts["library.fixtureOpenedId.101"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testLibraryShowsOnlyWorkingFilterSections() throws {
         let app = XCUIApplication()
         app.launch()

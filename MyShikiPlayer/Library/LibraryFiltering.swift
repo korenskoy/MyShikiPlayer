@@ -136,6 +136,11 @@ enum LibraryFiltering {
         return Self.sort(filtered, by: sort, ascending: ascending)
     }
 
+    /// Picks a random title from the already filtered and sorted Library result.
+    static func randomAnimeId(from items: [AnimeListViewModel.Item]) -> Int? {
+        items.randomElement()?.shikimoriId
+    }
+
     /// Per-tab counts that respect the sidebar's (non-list) filters, so each
     /// tab badge matches what the grid shows when that tab is selected.
     static func counts(

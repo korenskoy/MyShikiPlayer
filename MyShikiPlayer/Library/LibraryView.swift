@@ -84,7 +84,7 @@ struct LibraryView: View {
             .frame(width: 240)
 
             VStack(alignment: .leading, spacing: 20) {
-                header(count: items.count)
+                header(items: items)
                 LibraryStatusTabs(
                     selected: selectedTab,
                     counts: { counts[$0] ?? 0 }
@@ -117,22 +117,24 @@ struct LibraryView: View {
 
     // MARK: - Header
 
-    private func header(count: Int) -> some View {
+    private func header(items: [AnimeListViewModel.Item]) -> some View {
         HStack(alignment: .bottom, spacing: 16) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("Моя библиотека")
                     .font(.dsDisplay(28, weight: .bold))
                     .tracking(-0.5)
                     .foregroundStyle(theme.fg)
-                Text("· \(count)")
+                Text("· \(items.count)")
                     .font(.dsTitle(24))
                     .foregroundStyle(theme.fg3)
             }
+            .fixedSize()
             Spacer(minLength: 12)
             HStack(spacing: 8) {
                 if model.isLoading {
                     ProgressView().controlSize(.small)
                 }
+                whatToWatchButton(items: items)
                 LibrarySortMenu(sort: $filter.selectedLibrarySort, ascending: $filter.selectedAscending)
 
                 Rectangle()
@@ -143,6 +145,23 @@ struct LibraryView: View {
                 CatalogVariantToggle(selection: variant)
             }
         }
+    }
+
+    private func whatToWatchButton(items: [AnimeListViewModel.Item]) -> some View {
+        DSButton(variant: .secondary, size: .small) {
+            guard let animeId = LibraryFiltering.randomAnimeId(from: items) else { return }
+            onOpenDetails(animeId)
+        } label: {
+            ViewThatFits(in: .horizontal) {
+                Label("Что посмотреть?", systemImage: "shuffle").fixedSize()
+                Image(systemName: "shuffle")
+            }
+        }
+        .disabled(items.isEmpty)
+        .help("Открыть случайный тайтл из подборки")
+        .accessibilityLabel("Что посмотреть?")
+        .accessibilityHint("Открывает случайный тайтл из подборки")
+        .accessibilityIdentifier("library.whatToWatch")
     }
 
     // MARK: - Content

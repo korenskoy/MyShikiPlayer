@@ -291,3 +291,21 @@ final class LibraryFilteringTests: XCTestCase {
         )
     }
 }
+
+extension LibraryFilteringTests {
+    func testRandomPickUsesAnimeIdFromCurrentSelection() throws {
+        let items = [makeItem(id: 1, status: "watching"), makeItem(id: 2, status: "completed")]
+        let single = LibraryFiltering.displayedItems(
+            from: items,
+            criteria: .init(selectedTab: .completed),
+            sort: .title,
+            ascending: true
+        )
+
+        XCTAssertEqual(LibraryFiltering.randomAnimeId(from: single), items[1].shikimoriId)
+        XCTAssertNil(LibraryFiltering.randomAnimeId(from: []))
+
+        let animeId = try XCTUnwrap(LibraryFiltering.randomAnimeId(from: items))
+        XCTAssertTrue(items.contains { $0.shikimoriId == animeId })
+    }
+}

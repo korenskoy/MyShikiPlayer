@@ -51,6 +51,7 @@ struct LibraryStatusTabs: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("library.tab.\(tab.rawValue)")
     }
 
     private var activeForeground: Color {
