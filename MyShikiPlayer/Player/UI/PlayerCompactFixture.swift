@@ -92,10 +92,15 @@ private enum EpisodeSaveFixture {
             validator: { _ in },
             capacity: { _ in 1_000_000 }
         )
+        let player = ExternalVideoPlayer(
+            name: "Тестовый плеер", applicationURL: URL(fileURLWithPath: "/Applications/TestPlayer.app")
+        )
         return PlayerEpisodeDownloadModel(
             service: service,
             chooseDestination: { _ in destination },
-            revealInFinder: { _ in }
+            revealInFinder: { _ in },
+            playersProvider: { _ in [player] },
+            openInPlayer: { _, _ in true }
         )
     }
 }

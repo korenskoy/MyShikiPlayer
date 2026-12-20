@@ -228,8 +228,8 @@ struct PlayerView: View {
                     .appTheme(.midnight)
                 }
                 if downloadModel.phase != .idle {
-                    PlayerEpisodeDownloadBanner(model: downloadModel)
-                        .frame(maxWidth: 480)
+                    PlayerEpisodeDownloadBanner(model: downloadModel, isCompact: windowMode.isCompact)
+                        .frame(maxWidth: 560)
                         .appTheme(.midnight)
                 }
             }
