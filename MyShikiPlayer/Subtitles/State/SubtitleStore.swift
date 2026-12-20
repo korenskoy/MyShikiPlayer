@@ -36,6 +36,7 @@ final class SubtitleStore {
   private(set) var loadedAssBytes: Data? = nil
   private(set) var isLoadingTracks: Bool = false
   private(set) var isLoadingTrackContent: Bool = false
+  private(set) var trackLoadFailed = false
   private(set) var errorMessage: String? = nil
   private(set) var timeOffset: Double = 0
 
@@ -56,6 +57,9 @@ final class SubtitleStore {
   private let offsetStorage: SubtitleOffsetStorage
   private let vttLoader: VTTLoader
   private let assLoader: ASSLoader
+  @ObservationIgnored private var contextGeneration = 0
+  @ObservationIgnored private var selectionGeneration = 0
+  @ObservationIgnored private var automaticLoad: Task<Void, Never>?
 
   // Cursor for cue(atVideoTime:). Marked @ObservationIgnored so mutations
   // inside that method do not trigger view updates.
@@ -78,6 +82,11 @@ final class SubtitleStore {
 
   /// Wipes runtime state for the current episode. Never triggers a network request.
   func reset(shikimoriId: Int?, episode: Int?, translationId: Int?) {
+    automaticLoad?.cancel()
+    automaticLoad = nil
+    contextGeneration += 1
+    selectionGeneration += 1
+
     self.shikimoriId = shikimoriId
     self.episode = episode
     self.translationId = translationId
@@ -88,6 +97,7 @@ final class SubtitleStore {
     loadedAssBytes = nil
     isLoadingTracks = false
     isLoadingTrackContent = false
+    trackLoadFailed = false
     errorMessage = nil
     didRequestTracks = false
     lastCueIndex = 0
@@ -104,14 +114,17 @@ final class SubtitleStore {
   /// Fetches available subtitle tracks from Anime365. Idempotent: returns immediately
   /// when tracks are already loaded for the current context (reset(...) clears them).
   func requestTracks() async {
-    guard let sid = shikimoriId, let ep = episode else { return }
-    didRequestTracks = true
-    if !availableTracks.isEmpty { return }
+    guard let sid = shikimoriId, let ep = episode, !isLoadingTracks else { return }
+    guard !didRequestTracks || availableTracks.isEmpty else { return }
 
+    let generation = contextGeneration
     isLoadingTracks = true
     errorMessage = nil
+    if availableTracks.isEmpty { didRequestTracks = true }
 
-    defer { isLoadingTracks = false }
+    defer {
+      if generation == contextGeneration { isLoadingTracks = false }
+    }
 
     do {
       let result = try await service.searchSubtitles(
@@ -120,9 +133,13 @@ final class SubtitleStore {
         lang: .all,
         checkAss: false
       )
-      availableTracks = result.subtitles.map { SubtitleTrack.make(from: $0) }
+      guard generation == contextGeneration, !Task.isCancelled else { return }
+
+      let existing = availableTracks.first?.id
+      availableTracks += result.subtitles.filter { $0.translationId != existing }.map(SubtitleTrack.make)
+      didRequestTracks = true
     } catch {
-      availableTracks = []
+      guard generation == contextGeneration, !Task.isCancelled else { return }
       errorMessage = error.localizedDescription
     }
   }
@@ -131,18 +148,22 @@ final class SubtitleStore {
 
   /// Selects a track and loads its content. Passing nil clears all loaded content.
   func selectTrack(_ track: SubtitleTrack?) async {
-    guard track != selectedTrack else { return }
+    guard track != selectedTrack || trackLoadFailed, !Task.isCancelled else { return }
 
+    selectionGeneration += 1
+    let generation = selectionGeneration
     selectedTrack = track
+    isLoadingTrackContent = track != nil
+    trackLoadFailed = false
     loadedCues = []
     loadedAssBytes = nil
-    errorMessage = nil
     lastCueIndex = 0
 
     guard let track else { return }
 
-    isLoadingTrackContent = true
-    defer { isLoadingTrackContent = false }
+    defer {
+      if generation == selectionGeneration { isLoadingTrackContent = false }
+    }
 
     // VTT and ASS are independent — fetch in parallel.
     async let cuesResult: [SubtitleCue]? = (try? await vttLoader.load(track.vttURL))
@@ -152,15 +173,11 @@ final class SubtitleStore {
     }()
 
     let (cues, ass) = await (cuesResult, assResult)
+    guard generation == selectionGeneration, !Task.isCancelled else { return }
 
-    if let cues {
-      // Sort by startTime: VTT spec allows out-of-order cues in theory.
-      loadedCues = cues.sorted { $0.startTime < $1.startTime }
-    } else {
-      loadedCues = []
-      errorMessage = "Не удалось загрузить субтитры."
-    }
+    loadedCues = (cues ?? []).sorted { $0.startTime < $1.startTime }
     loadedAssBytes = ass.flatMap(Self.sanitizedAssBytes)
+    trackLoadFailed = loadedCues.isEmpty && loadedAssBytes == nil
   }
 
   /// Filters out anything libass can't parse before it reaches the renderer.
@@ -270,13 +287,31 @@ final class SubtitleStore {
   /// change. The returned cancellable must be held by the caller; releasing it
   /// stops the subscription.
   func attach(to session: PlaybackSession) -> AnyCancellable {
-    Publishers.CombineLatest3(
+    Publishers.CombineLatest4(
       session.$currentShikimoriId,
       session.$currentEpisode,
-      session.$preferredTranslationId
+      session.$preferredTranslationId,
+      session.$selectedSource
     )
-    .sink { [weak self] sid, ep, tid in
-      self?.reset(shikimoriId: sid, episode: ep, translationId: tid)
+    .map { sid, episode, preferred, source in
+      guard let source, source.provider == .anime365, source.episode == episode else {
+        return (sid, episode, preferred, nil as SubtitleTrack?)
+      }
+
+      // Kodik uses positive IDs in the existing offset index.
+      let offsetID = source.studioId.flatMap { $0 > 0 ? -$0 : nil }
+      return (sid, episode, offsetID, source.anime365Subtitle)
+    }
+    .removeDuplicates { $0 == $1 }
+    .sink { [weak self] sid, episode, offsetID, track in
+      guard let self else { return }
+      reset(shikimoriId: sid, episode: episode, translationId: offsetID)
+      guard let track else { return }
+
+      availableTracks = [track]
+      automaticLoad = Task { [weak self] in
+        await self?.selectTrack(track)
+      }
     }
   }
 

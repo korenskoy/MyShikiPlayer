@@ -20,8 +20,6 @@ struct SubtitleTrackPicker: View {
         languageGroup(group)
       }
     }
-    .disabled(store.isLoadingTrackContent)
-    .opacity(store.isLoadingTrackContent ? 0.5 : 1)
   }
 
   // MARK: - Off row
@@ -52,14 +50,32 @@ struct SubtitleTrackPicker: View {
     }
   }
 
-  private func trackRow(_ track: SubtitleTrack) -> some View {
+  @ViewBuilder private func trackRow(_ track: SubtitleTrack) -> some View {
+    let selected = track.id == store.selectedTrack?.id
     PlayerChoiceRow(
       title: track.studioName,
-      subtitle: nil,
-      isSelected: track.id == store.selectedTrack?.id,
+      subtitle: selected && store.isLoadingTrackContent ? "Загрузка субтитров…" : nil,
+      isSelected: selected && !store.trackLoadFailed,
       onSelect: { Task { await store.selectTrack(track) } }
     )
     .help(track.fullTitle ?? track.studioName)
+
+    if selected && store.trackLoadFailed {
+      HStack {
+        Text("Не удалось загрузить субтитры.")
+          .foregroundStyle(Color.white.opacity(0.8))
+        Spacer()
+        Button("Повторить") {
+          Task { await store.selectTrack(track) }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.white)
+        .accessibilityLabel("Повторить загрузку субтитров \(track.studioName)")
+      }
+      .font(.dsBody(12, weight: .medium))
+      .padding(.horizontal, 10)
+      .padding(.bottom, 8)
+    }
   }
 
   // MARK: - Grouping

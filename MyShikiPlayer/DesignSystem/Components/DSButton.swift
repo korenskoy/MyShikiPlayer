@@ -19,6 +19,7 @@ struct DSButton<Label: View>: View {
     var iconName: DSIconName? = nil
     var fullWidth: Bool = false
     var isLoading: Bool = false
+    let role: ButtonRole?
     let action: () -> Void
     let label: Label
 
@@ -28,6 +29,7 @@ struct DSButton<Label: View>: View {
         icon: DSIconName? = nil,
         fullWidth: Bool = false,
         isLoading: Bool = false,
+        role: ButtonRole? = nil,
         action: @escaping () -> Void,
         @ViewBuilder label: () -> Label
     ) {
@@ -36,12 +38,13 @@ struct DSButton<Label: View>: View {
         self.iconName = icon
         self.fullWidth = fullWidth
         self.isLoading = isLoading
+        self.role = role
         self.action = action
         self.label = label()
     }
 
     var body: some View {
-        Button(action: { if !isLoading { action() } }) {
+        Button(role: role, action: { if !isLoading { action() } }) {
             HStack(spacing: 8) {
                 if isLoading {
                     ProgressView()
@@ -87,7 +90,7 @@ struct DSButton<Label: View>: View {
 
     private var foregroundColor: Color {
         switch variant {
-        case .primary:   return theme.mode == .dark ? Color(hex: 0x0B0A0D) : .white
+        case .primary:   return theme.onAccent
         case .secondary, .ghost, .outline: return theme.fg
         }
     }
@@ -119,6 +122,7 @@ extension DSButton where Label == Text {
         icon: DSIconName? = nil,
         fullWidth: Bool = false,
         isLoading: Bool = false,
+        role: ButtonRole? = nil,
         action: @escaping () -> Void
     ) {
         self.init(
@@ -127,6 +131,7 @@ extension DSButton where Label == Text {
             icon: icon,
             fullWidth: fullWidth,
             isLoading: isLoading,
+            role: role,
             action: action
         ) {
             Text(title)

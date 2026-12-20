@@ -14,8 +14,20 @@ struct MyShikiPlayerApp: App {
 
     var body: some Scene {
         Window("MyShikiPlayer", id: "main") {
-            ContentView()
-                .environmentObject(shikimoriAuth)
+            #if DEBUG
+            if ShikicinemaFixture.enabled {
+                AnimeDetailsView(
+                    auth: shikimoriAuth, configuration: .testing(), shikimoriId: 1,
+                    repository: ShikicinemaFixture(), onClose: {}, onOpenAnime: { _ in }
+                )
+                .frame(minWidth: 1180, minHeight: 720)
+                .appTheme(.midnight)
+            } else {
+                ContentView().environmentObject(shikimoriAuth)
+            }
+            #else
+            ContentView().environmentObject(shikimoriAuth)
+            #endif
         }
         .handlesExternalEvents(matching: ["*"])
     }

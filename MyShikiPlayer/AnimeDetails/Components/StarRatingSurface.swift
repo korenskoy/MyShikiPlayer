@@ -55,7 +55,7 @@ struct StarRatingSurface: View {
         } label: {
             Text("\(value)")
                 .font(.dsMono(13, weight: filled ? .bold : .semibold))
-                .foregroundStyle(filled ? activeForeground : theme.fg3)
+                .foregroundStyle(filled ? theme.onAccent : theme.fg3)
                 .frame(maxWidth: .infinity)
                 .frame(height: 28)
                 .background(
@@ -72,10 +72,6 @@ struct StarRatingSurface: View {
             hoveredScore = inside ? value : nil
         }
         .help("Поставить \(value) · \(Self.descriptor(for: value))")
-    }
-
-    private var activeForeground: Color {
-        theme.mode == .dark ? Color(hex: 0x0B0A0D) : .white
     }
 
     @ViewBuilder

@@ -1,0 +1,10 @@
+[
+  {"id": 1, "anime_id": 42, "episode": 7, "kind": "Озвучка", "quality": "bd", "language": "russian", "author": "  Дубляж  ", "url": "https://ok.ru/videoembed/123"},
+  {"id": 2, "animeId": 42, "episode": 7, "kind": "субтитры", "language": "ru", "author": " ", "url": "https://www.anilibria.tv/public/iframe.php?id=12&e=7"},
+  {"id": 3, "anime_id": 42, "episode": 7, "kind": "озвучка", "language": "ru", "url": "http://ok.ru/videoembed/124"},
+  {"id": 4, "anime_id": 42, "episode": 7, "kind": "озвучка", "url": "https://www.anilibria.tv/public/iframe.php?id=12&e=8"},
+  {"id": 5, "anime_id": 43, "episode": 7, "kind": "озвучка", "url": "https://ok.ru/videoembed/125"},
+  {"id": 6, "anime_id": 42, "episode": 6, "kind": "озвучка", "url": "https://ok.ru/videoembed/126"},
+  {"id": 7, "episode": "unknown"},
+  null
+]

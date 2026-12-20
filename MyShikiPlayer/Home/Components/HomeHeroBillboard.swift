@@ -65,7 +65,7 @@ struct HomeHeroBillboard: View {
                 Text("СЕЙЧАС В ЭФИРЕ")
                     .font(.dsLabel(10, weight: .bold))
                     .tracking(1.5)
-                    .foregroundStyle(theme.mode == .dark ? Color(hex: 0x0B0A0D) : Color.white)
+                    .foregroundStyle(theme.onAccent)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
                     .background(

@@ -5,7 +5,7 @@
 
 import Foundation
 
-enum SourceProvider: String, CaseIterable {
+enum SourceProvider: String, CaseIterable, Codable, Sendable {
     case kodik
     case aniliberty
     case anilibria
@@ -24,16 +24,7 @@ struct SourceStream: Hashable {
     let url: URL
     let openingRangeSeconds: ClosedRange<Double>?
     let endingRangeSeconds: ClosedRange<Double>?
-}
-
-/// Studio entry shown in the player's DUB picker. Lives independently of
-/// `SourceStream` because we resolve studios lazily — the picker must list
-/// every option from the catalog while only the user-picked one has streams
-/// behind it.
-struct StudioOption: Hashable {
-    let provider: SourceProvider
-    let studioId: Int
-    let studioLabel: String
+    var anime365Subtitle: SubtitleTrack?
 }
 
 struct SourceResolutionResult {
@@ -41,44 +32,18 @@ struct SourceResolutionResult {
     /// `preferredTranslationId`, or the first available studio when no
     /// preference is provided).
     let streams: [SourceStream]
-    /// Studios known to the catalog but whose streams were not resolved yet.
-    /// The player surfaces them in the DUB picker and asks the adapter to
-    /// resolve a specific one via `SourceAdapter.resolveStudio` only when
-    /// the user picks it.
-    let studios: [StudioOption]
-
-    init(streams: [SourceStream], studios: [StudioOption] = []) {
-        self.streams = streams
-        self.studios = studios
-    }
 }
 
 struct SourceResolutionRequest {
     let shikimoriId: Int
     let episode: Int
     let preferredTranslationId: Int?
+    var provider: SourceProvider?
 }
 
 protocol SourceAdapter {
     var provider: SourceProvider { get }
     func resolve(request: SourceResolutionRequest) async throws -> SourceResolutionResult
-    /// On-demand resolution of a single studio that was previously surfaced
-    /// in `SourceResolutionResult.studios`. Default implementation throws
-    /// `PlayerError.sourceUnavailable` so adapters that do not support the
-    /// lazy DUB picker (stubs, single-studio providers) keep compiling.
-    func resolveStudio(
-        request: SourceResolutionRequest,
-        studioId: Int
-    ) async throws -> [SourceStream]
-}
-
-extension SourceAdapter {
-    func resolveStudio(
-        request: SourceResolutionRequest,
-        studioId: Int
-    ) async throws -> [SourceStream] {
-        throw PlayerError.sourceUnavailable("\(provider.rawValue) (no per-studio resolution)")
-    }
 }
 
 /// Outcome of `SourceRegistry.resolveWithFallback`. `fallbacksTried` is empty
@@ -95,11 +60,7 @@ struct FallbackOutcome {
 struct SourceRegistry {
     let adapters: [SourceProvider: SourceAdapter]
 
-    /// Live registry. Only providers with a working implementation are listed
-    /// here; the Aniliberty / Anilibria / Anime365 / Anilib stubs in
-    /// `MyShikiPlayer/Sources/` exist as scaffolding for future work but are
-    /// intentionally not registered, to avoid spamming `sourceUnavailable`
-    /// errors on every Play tap.
+    /// Anime365 adapters are scoped to a verified episode and created only on explicit selection.
     static let live = SourceRegistry(
         adapters: [
             .kodik: KodikAdapter()
@@ -112,22 +73,18 @@ struct SourceRegistry {
         SourceProvider.allCases.filter { adapters[$0] != nil }
     }
 
+    func adapter(for option: TranslationOption, shikimoriId: Int, episode: Int, client: ShikicinemaClient) -> SourceAdapter? {
+        if let adapter = adapters[option.provider] { return adapter }
+        guard option.provider == .anime365 else { return nil }
+
+        return Anime365Adapter(shikimoriId: shikimoriId, episode: episode, translationId: option.studioId, client: client)
+    }
+
     func resolve(provider: SourceProvider, request: SourceResolutionRequest) async throws -> SourceResolutionResult {
         guard let adapter = adapters[provider] else {
             throw PlayerError.sourceUnavailable(provider.rawValue)
         }
         return try await adapter.resolve(request: request)
-    }
-
-    func resolveStudio(
-        provider: SourceProvider,
-        request: SourceResolutionRequest,
-        studioId: Int
-    ) async throws -> [SourceStream] {
-        guard let adapter = adapters[provider] else {
-            throw PlayerError.sourceUnavailable(provider.rawValue)
-        }
-        return try await adapter.resolveStudio(request: request, studioId: studioId)
     }
 
     /// Try `primary` first; on a fallback-eligible failure (per

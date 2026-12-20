@@ -1,116 +1,73 @@
-//
-//  StudioPickerButton.swift
-//  MyShikiPlayer
-//
-//  Popover for choosing a dub studio before playback starts.
-//  List comes from KodikCatalogEntry. Updates VM.selectedTranslationId.
-//
-
 import SwiftUI
 
 struct StudioPickerButton: View {
-    @Environment(\.appTheme) private var theme
-    let entries: [KodikCatalogEntry]
-    let selectedId: Int?
-    let onSelect: (Int?) -> Void
+  @Environment(\.appTheme) private var theme
+  @State private var showing = false
 
-    @State private var showing = false
+  let options: [TranslationOption]
+  let selected: TranslationOption?
+  let loading: Bool
+  let failed: Bool
+  let onRetry: () -> Void
+  let onSelect: (TranslationOption) -> Void
 
-    private var currentEntry: KodikCatalogEntry? {
-        if let id = selectedId, let e = entries.first(where: { $0.translation.id == id }) {
-            return e
-        }
-        return entries.first
-    }
+  private var title: String {
+    if let selected { return selected.title }
+    return loading && options.isEmpty ? "Поиск…" : "Выбрать перевод"
+  }
 
-    private var currentName: String {
-        currentEntry?.translation.title ?? "—"
-    }
+  private var summary: String { selected?.fullTitle ?? title }
 
-    private var currentKind: KodikTranslationKind? {
-        currentEntry?.translation.kind
-    }
-
-    private var hasOptions: Bool { !entries.isEmpty }
-
-    private static func badgeText(for kind: KodikTranslationKind) -> String {
-        switch kind {
-        case .voice: return "ОЗВ"
-        case .subtitles: return "СУБ"
-        }
-    }
-
-    private static func subtitlePrefix(for kind: KodikTranslationKind) -> String {
-        switch kind {
-        case .voice: return "Озвучка"
-        case .subtitles: return "Субтитры"
-        }
-    }
-
-    var body: some View {
-        Button {
-            guard hasOptions else { return }
-            showing.toggle()
-        } label: {
-            HStack(spacing: 8) {
-                DSIcon(name: .mic, size: 14, weight: .semibold)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("ОЗВУЧКА")
-                        .dsMonoLabel(size: 9, tracking: 1.2)
-                        .foregroundStyle(theme.fg3)
-                    HStack(spacing: 6) {
-                        Text(currentName)
-                            .font(.dsBody(12, weight: .semibold))
-                            .foregroundStyle(theme.fg)
-                            .lineLimit(1)
-                        if let kind = currentKind {
-                            Text(Self.badgeText(for: kind))
-                                .dsMonoLabel(size: 9, tracking: 1.0)
-                                .foregroundStyle(theme.fg3)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                        .stroke(theme.chipBr, lineWidth: 1)
-                                )
-                        }
-                    }
-                }
-                if hasOptions {
-                    DSIcon(name: .chevD, size: 11, weight: .regular)
-                        .foregroundStyle(theme.fg3)
-                }
+  var body: some View {
+    Button {
+      showing.toggle()
+    } label: {
+      HStack(spacing: 8) {
+        DSIcon(name: .mic, size: 14, weight: .semibold)
+        VStack(alignment: .leading, spacing: 2) {
+          HStack(spacing: 6) {
+            Text("ПЕРЕВОД")
+              .dsMonoLabel(size: 9, tracking: 1.2)
+            if let selected {
+              Text(selected.sourceTitle)
+                .font(.dsBody(10, weight: .semibold))
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(theme.chipBg)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(theme.chipBr, lineWidth: 1)
-            )
-            .opacity(hasOptions ? 1 : 0.5)
+          }
+          .fixedSize()
+          .foregroundStyle(theme.fg2)
+
+          Text(title)
+            .font(.dsBody(12, weight: .semibold))
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.plain)
-        .disabled(!hasOptions)
-        .popover(isPresented: $showing, arrowEdge: .top) {
-            DetailsChoiceList(
-                header: "ОЗВУЧКА",
-                items: entries,
-                titleFor: { $0.translation.title },
-                subtitleFor: { e in
-                    let count = "\(e.episodes.count) серий"
-                    guard let kind = e.translation.kind else { return count }
-                    return "\(Self.subtitlePrefix(for: kind)) · \(count)"
-                },
-                isSelected: { $0.translation.id == selectedId },
-                onSelect: { entry in
-                    showing = false
-                    onSelect(entry.translation.id)
-                }
-            )
+        .frame(width: 188, alignment: .leading)
+
+        if loading {
+          ProgressView().controlSize(.mini)
+        } else {
+          DSIcon(name: .chevD, size: 11, weight: .regular)
         }
+      }
+      .foregroundStyle(theme.fg)
+      .padding(.horizontal, 12)
+      .padding(.vertical, 6)
+      .background(theme.chipBg, in: RoundedRectangle(cornerRadius: 8))
+      .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.chipBr, lineWidth: 1))
     }
+    .buttonStyle(.plain)
+    .accessibilityLabel("Перевод")
+    .accessibilityValue(summary)
+    .accessibilityIdentifier("translation.picker")
+    .help(summary)
+    .popover(isPresented: $showing, arrowEdge: .top) {
+      TranslationChoiceList(
+        options: options, selected: selected, loading: loading, failed: failed, onRetry: onRetry,
+        onSelect: { option in
+          showing = false
+          onSelect(option)
+        }
+      )
+    }
+  }
 }

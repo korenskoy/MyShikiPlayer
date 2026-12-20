@@ -9,6 +9,19 @@
 
 import Foundation
 
+/// Use for API sessions whose requests must stay on the original endpoint.
+final class RejectRedirectDelegate: NSObject, URLSessionTaskDelegate {
+  func urlSession(
+    _ session: URLSession,
+    task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+}
+
 /// Ceilings for response bodies fetched from hosts we do not control.
 /// `URLSession.data(for:)` buffers the whole body in memory, so a hostile or
 /// compromised host can otherwise stream an unbounded response straight into

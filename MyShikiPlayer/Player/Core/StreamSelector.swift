@@ -3,8 +3,7 @@
 //  MyShikiPlayer
 //
 //  Pure helpers for picking a `MediaSource` out of a resolved set:
-//  matching a studio at a quality hint, deriving a studio catalog from
-//  already-resolved streams. No I/O — easy to unit-test in isolation.
+//  matching a studio and provider with a quality hint. No I/O — easy to unit-test in isolation.
 //
 //  Extracted from PlaybackSession.swift in Phase 4 to keep that facade thin.
 //
@@ -18,32 +17,31 @@ enum StreamSelector {
     static func pickSource(
         in sources: [PlaybackSession.MediaSource],
         forStudioId studioId: Int,
+        provider: SourceProvider,
         qualityHint: String?
     ) -> PlaybackSession.MediaSource? {
-        let candidates = sources.filter { $0.studioId == studioId }
+        let candidates = sources.filter { $0.provider == provider && $0.studioId == studioId }
         if let qualityHint,
            let exact = candidates.first(where: { $0.qualityLabel == qualityHint }) {
             return exact
         }
         return candidates.first
     }
+}
 
-    /// Derive a studio list from already-resolved sources — used as a fallback
-    /// when the adapter does not expose `studios` separately.
-    static func studios(from sources: [PlaybackSession.MediaSource]) -> [StudioOption] {
-        var seen = Set<Int>()
-        var result: [StudioOption] = []
-        for source in sources {
-            guard let id = source.studioId, seen.insert(id).inserted else { continue }
-            let label = source.studioLabel?.trimmingCharacters(in: .whitespaces) ?? ""
-            result.append(
-                StudioOption(
-                    provider: source.provider,
-                    studioId: id,
-                    studioLabel: label.isEmpty ? source.provider.rawValue.capitalized : label
-                )
-            )
-        }
-        return result
+extension PlaybackSession.MediaSource {
+    init(stream: SourceStream, provider: SourceProvider, episode: Int, title: String) {
+        self.init(
+            provider: provider,
+            streamURL: stream.url,
+            qualityLabel: stream.qualityLabel,
+            studioLabel: stream.studioLabel,
+            studioId: stream.studioId,
+            openingRangeSeconds: stream.openingRangeSeconds,
+            endingRangeSeconds: stream.endingRangeSeconds,
+            episode: episode,
+            title: title,
+            anime365Subtitle: stream.anime365Subtitle
+        )
     }
 }

@@ -36,6 +36,8 @@ enum PersonalCacheCleaner {
 
         // 4. Library list cache (per-userId entries `animeList.cache.v2.*`).
         purgeLibraryListCache()
+        ShikicinemaPreference.clear()
+        TranslationPreference.clear()
 
         // 5. Memoised GraphQL `currentUser` query shape — tied to a user.
         UserDefaults.standard.removeObject(forKey: "shikimori.gql.currentUserQuery")

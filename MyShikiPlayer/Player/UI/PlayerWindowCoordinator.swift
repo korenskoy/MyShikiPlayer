@@ -19,13 +19,17 @@ final class PlayerWindowCoordinator: NSObject {
     /// covers picking another episode / title while the window is still up
     /// (the SwiftUI root view is swapped in place, so PlayerView is updated,
     /// not re-created).
-    func open(session: PlaybackSession, onClose: @escaping () -> Void) {
+    func open(session: PlaybackSession, catalog: TranslationCatalog, auth: ShikimoriAuthController, onClose: @escaping () -> Void) {
+        if let currentSession, currentSession !== session {
+            closeWindow()
+        }
+
         self.onClose = onClose
 
         if let playerWindow {
             currentSession = session
             if let hosting = playerWindow.contentViewController as? NSHostingController<PlayerView> {
-                hosting.rootView = PlayerView(session: session) { [weak self] in
+                hosting.rootView = PlayerView(session: session, catalog: catalog, auth: auth) { [weak self] in
                     self?.closeWindow()
                 }
             }
@@ -37,7 +41,7 @@ final class PlayerWindowCoordinator: NSObject {
         }
 
         currentSession = session
-        let rootView = PlayerView(session: session) { [weak self] in
+        let rootView = PlayerView(session: session, catalog: catalog, auth: auth) { [weak self] in
             self?.closeWindow()
         }
         let hosting = NSHostingController(rootView: rootView)
@@ -75,7 +79,7 @@ final class PlayerWindowCoordinator: NSObject {
 
 extension PlayerWindowCoordinator: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
-        currentSession?.saveProgressSnapshot()
+        currentSession?.closePlayback()
         onClose?()
         sessionObserver?.cancel()
         sessionObserver = nil

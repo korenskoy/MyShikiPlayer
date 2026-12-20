@@ -3,59 +3,79 @@
 //  MyShikiPlayer
 //
 //  CC button and its popover. Lives in the player bottom bar.
-//  Tracks are never loaded automatically — the user must tap "Найти субтитры".
 //
 
 import SwiftUI
 
 struct PlayerSubtitleControls: View {
-  @ObservedObject var engine: PlayerEngine
-  @Environment(\.subtitlesAssembly) private var assemblyOrNil
-
+  @Environment(\.subtitlesAssembly) private var assembly
   @State private var isPopoverShown = false
 
-  private var store: SubtitleStore { assemblyOrNil!.store }
-  private var settings: SubtitleSettings { assemblyOrNil!.settings }
-
   var body: some View {
-    if assemblyOrNil != nil {
+    if let assembly {
       DSPlayerIconButton(icon: .cc) {
         isPopoverShown.toggle()
       }
+      .accessibilityLabel("Субтитры")
+      .help("Субтитры")
       .popover(isPresented: $isPopoverShown, arrowEdge: .top) {
-        popoverContent
+        SubtitleMenu(store: assembly.store, preferredLanguage: assembly.settings.resolvedLanguage)
+          .task {
+            let store = assembly.store
+            if !store.availableTracks.isEmpty && !store.didRequestTracks {
+              await store.requestTracks()
+            }
+          }
       }
     }
   }
+}
 
-  // MARK: - Popover
+struct SubtitleMenu: View {
+  let store: SubtitleStore
+  let preferredLanguage: SubtitleLanguage?
 
-  /// Fixed height of the scrollable list region. Picked to fit ~16 rows
-  /// without making the popover taller than a typical short window.
-  private static let listHeight: CGFloat = 480
-  /// Compact width for transient states (loading / find / error / empty).
-  private static let compactWidth: CGFloat = 280
-  /// Comfortable width for the loaded track list — fits longer studio names.
-  private static let expandedWidth: CGFloat = 380
-
-  private var popoverContent: some View {
+  var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       header
       Divider()
         .background(Color.white.opacity(0.08))
 
-      bodyRegion
+      if store.availableTracks.isEmpty {
+        transientContent
+          .padding(.horizontal, 6)
+          .padding(.vertical, 8)
+      } else {
+        ViewThatFits(in: .vertical) {
+          picker.fixedSize(horizontal: false, vertical: true)
+          ScrollView { picker }
+        }
+        .frame(maxHeight: 480)
 
-      if showsOffsetBar {
+        if store.isLoadingTracks {
+          ProgressView("Поиск других дорожек…")
+            .controlSize(.small)
+            .foregroundStyle(.white)
+            .padding(12)
+        } else if store.errorMessage != nil {
+          errorView("Не удалось найти другие дорожки.")
+        }
+
         Divider()
           .background(Color.white.opacity(0.08))
-        SubtitleOffsetControls(store: store, disabled: store.selectedTrack == nil)
+        SubtitleOffsetControls(store: store, disabled: store.selectedTrack == nil || store.trackLoadFailed)
           .padding(.horizontal, 6)
           .padding(.vertical, 8)
       }
     }
-    .frame(width: showsOffsetBar ? Self.expandedWidth : Self.compactWidth)
+    .frame(width: store.availableTracks.isEmpty ? 280 : 380)
     .background(Color(hex: 0x141218))
+  }
+
+  private var picker: some View {
+    SubtitleTrackPicker(store: store, preferredLanguage: preferredLanguage)
+      .padding(.horizontal, 6)
+      .padding(.vertical, 8)
   }
 
   private var header: some View {
@@ -66,27 +86,6 @@ struct PlayerSubtitleControls: View {
       .padding(.horizontal, 14)
       .padding(.top, 12)
       .padding(.bottom, 10)
-  }
-
-  /// Contents below the sticky header. The track list is wrapped in a ScrollView
-  /// with a fixed height; transient states (loading / empty / error) stay flat.
-  @ViewBuilder
-  private var bodyRegion: some View {
-    if store.availableTracks.isEmpty {
-      transientContent
-        .padding(.horizontal, 6)
-        .padding(.vertical, 8)
-    } else {
-      ScrollView(.vertical, showsIndicators: true) {
-        SubtitleTrackPicker(
-          store: store,
-          preferredLanguage: settings.resolvedLanguage
-        )
-        .padding(.horizontal, 6)
-        .padding(.vertical, 8)
-      }
-      .frame(height: Self.listHeight)
-    }
   }
 
   @ViewBuilder
@@ -100,13 +99,6 @@ struct PlayerSubtitleControls: View {
     } else {
       findButton
     }
-  }
-
-  /// Offset bar is shown only when there is at least one track available.
-  private var showsOffsetBar: Bool {
-    !store.isLoadingTracks
-      && store.errorMessage == nil
-      && !store.availableTracks.isEmpty
   }
 
   private var loadingView: some View {
@@ -130,9 +122,10 @@ struct PlayerSubtitleControls: View {
         .multilineTextAlignment(.center)
         .padding(.horizontal, 8)
       Button("Повторить") {
+        let shouldSelect = store.availableTracks.isEmpty
         Task {
           await store.requestTracks()
-          autoSelectPreferredTrack()
+          if shouldSelect { autoSelectPreferredTrack() }
         }
       }
       .font(.dsBody(11, weight: .semibold))
@@ -162,7 +155,7 @@ struct PlayerSubtitleControls: View {
     } label: {
       Text("Найти субтитры")
         .font(.dsBody(12, weight: .semibold))
-        .foregroundStyle(Color.white)
+        .foregroundStyle(Color(hex: 0x0B0A0D))
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
         .background(
@@ -179,7 +172,7 @@ struct PlayerSubtitleControls: View {
 
   private func autoSelectPreferredTrack() {
     guard store.selectedTrack == nil else { return }
-    guard let targetLang = settings.resolvedLanguage else { return }
+    guard let targetLang = preferredLanguage else { return }
     guard let match = store.availableTracks.first(where: { $0.language == targetLang }) else { return }
     Task { await store.selectTrack(match) }
   }

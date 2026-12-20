@@ -9,12 +9,6 @@
 //  - ResumeCoordinator       — WatchProgressStore + WatchHistoryStore I/O.
 //  - StreamSelector          — pure helpers for picking among MediaSources.
 //
-//  Public API (`prepare`, `selectEpisodeAndLoad`, `selectStudioAndLoad`,
-//  `saveProgressSnapshot`, etc.) and every `@Published` field stay
-//  identical — Views must not rebuild because of this refactor
-//  (feedback_ui_stability).
-//
-
 import Foundation
 import Combine
 
@@ -33,6 +27,7 @@ final class PlaybackSession: ObservableObject {
         let endingRangeSeconds: ClosedRange<Double>?
         let episode: Int
         let title: String
+        var anime365Subtitle: SubtitleTrack?
 
         /// Identity is content-derived so SwiftUI's diff doesn't treat every
         /// remap of `availableSources` as "row inserted" — that was firing
@@ -51,18 +46,13 @@ final class PlaybackSession: ObservableObject {
     /// Read by the player overlay; never set from a SwiftUI body
     /// (see feedback_no_side_effects_in_body).
     @Published private(set) var fallbackHint: String?
-    /// Studios known for the current episode. The DUB picker reads this list,
-    /// not `availableSources`, because most studios are resolved lazily — the
-    /// catalog already knows their labels even before any stream URL exists.
-    @Published private(set) var availableStudios: [StudioOption] = []
-    /// Studio currently being resolved on demand (after the user picked it
-    /// in the DUB picker). Lets the UI show a spinner / disable repeats
-    /// until the streams arrive.
-    @Published private(set) var resolvingStudioId: Int?
     /// Full list of episodes for the title, propagated from Details. An empty array
     /// means the data is not loaded yet (UI should provide its own fallback).
     @Published private(set) var availableEpisodes: [Int] = []
 
+    private var switchingTranslation = false
+    private var resolution: Task<ResolutionOutcome, Never>?
+    let videoClient = ShikicinemaClient()
     let engine = PlayerEngine()
     let diagnostics = PlayerDiagnostics()
     /// Exposed for callers that read the persisted resume position directly
@@ -70,10 +60,16 @@ final class PlaybackSession: ObservableObject {
     var progressStore: WatchProgressStore { resumeCoordinator.progressStore }
 
     private let sourceRegistry: SourceRegistry
+    private var pinnedAdapter: SourceAdapter?
+    private var pendingTranslation: TranslationOption?
+    var onTranslationChange: ((TranslationOption) -> Void)?
+    var onEpisodeFailure: ((Int, PlayerError) -> Void)?
     private let resumeCoordinator: ResumeCoordinator
     private let prefetchCoordinator: PrefetchCoordinator
     private var cancellables: Set<AnyCancellable> = []
     private var loadRetryCount = 0
+    private(set) var generation = 0
+    private var loadedEpisode: Int?
     private let maxLoadRetries = 2
     /// How long the fallback banner stays visible before fading out.
     /// 3.5s matches the UI rule of brief, calm hints (feedback_ui_stability).
@@ -138,15 +134,30 @@ final class PlaybackSession: ObservableObject {
     init(
         sourceRegistry: SourceRegistry = .live,
         progressStore: WatchProgressStore? = nil,
+        historyStore: WatchHistoryStore? = nil,
         now: @escaping () -> Date = Date.init
     ) {
         self.sourceRegistry = sourceRegistry
         self.now = now
-        self.resumeCoordinator = ResumeCoordinator(progressStore: progressStore ?? WatchProgressStore())
+        self.resumeCoordinator = ResumeCoordinator(
+            progressStore: progressStore ?? WatchProgressStore(),
+            historyStore: historyStore ?? .shared
+        )
         self.prefetchCoordinator = PrefetchCoordinator(
             sourceRegistry: sourceRegistry,
             diagnostics: diagnostics
         )
+        engine.$canStartPlayback
+            .sink { [weak self] ready in
+                guard ready, let self, let option = self.pendingTranslation,
+                      self.switchingTranslation == false,
+                      self.loadedEpisode == self.currentEpisode,
+                      self.selectedSource?.provider == option.provider,
+                      self.selectedSource?.studioId == option.studioId else { return }
+                self.pendingTranslation = nil
+                self.onTranslationChange?(option)
+            }
+            .store(in: &cancellables)
         engine.$lastLoadError
             .compactMap { $0 }
             .sink { [weak self] error in
@@ -178,87 +189,117 @@ final class PlaybackSession: ObservableObject {
             }
             .store(in: &cancellables)
     }
+}
 
-    /// Updates the pinned dub studio. The next episode preparation will put the
-    /// stream from that studio first.
-    func updatePreferredTranslationId(_ id: Int?) {
-        preferredTranslationId = id
-        NetworkLogStore.shared.logUIEvent(
-            "watch_preferred_translation_updated id=\(id.map(String.init) ?? "nil")"
-        )
-    }
+// MARK: - Playback control
 
+extension PlaybackSession {
+    @discardableResult
     func prepare(
         shikimoriId: Int,
         title: String,
         episode: Int = 1,
         preferredTranslationId: Int? = nil,
-        availableEpisodes: [Int]? = nil
-    ) async {
+        availableEpisodes: [Int]? = nil,
+        translation: TranslationOption? = nil
+    ) async -> Bool {
+        guard !Task.isCancelled, switchingTranslation == false else { return false }
+
+        resolution?.cancel()
+        generation += 1
+        let attempt = generation
         isPreparing = true
         lastError = nil
-        if currentShikimoriId != shikimoriId {
-            reportedWatchedEpisodes.removeAll()
-            prefetchCoordinator.resetForNewTitle()
+        defer { if attempt == generation { isPreparing = false } }
+
+        let sameTitle = currentShikimoriId == shikimoriId
+        var adapter = sameTitle ? pinnedAdapter : nil
+        if let translation {
+            adapter = sourceRegistry.adapter(for: translation, shikimoriId: shikimoriId, episode: episode, client: videoClient)
+            guard adapter != nil else {
+                lastError = .noStreamFound
+                return false
+            }
         }
+
+        if !sameTitle || translation != nil { prefetchCoordinator.resetForNewTitle() }
+
+        NetworkLogStore.shared.logUIEvent(
+            "watch_prepare_start shikimori_id=\(shikimoriId) episode=\(episode)"
+            + " preferred_translation=\(preferredTranslationId.map(String.init) ?? "nil")"
+        )
+
+        let request = SourceResolutionRequest(
+            shikimoriId: shikimoriId,
+            episode: episode,
+            preferredTranslationId: translation?.studioId ?? preferredTranslationId ?? (adapter != nil ? selectedSource?.studioId : nil),
+            provider: adapter?.provider
+        )
+        let task = Task {
+            await resolveOrTakePrefetched(request: request, pinned: adapter, episode: episode, title: title)
+        }
+        resolution = task
+        let outcome = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard attempt == generation else { return false }
+        resolution = nil
+        guard !Task.isCancelled else { return false }
+
+        let strictId = translation?.studioId ?? (adapter?.provider == .kodik ? request.preferredTranslationId : nil)
+        let loaded = outcome.sources.filter { strictId == nil || $0.studioId == strictId }
+        guard let first = loaded.first else {
+            if selectedSource == nil {
+                currentShikimoriId = shikimoriId
+                currentEpisode = episode
+            }
+
+            lastError = (outcome.firstError as? PlayerError) ?? .noStreamFound
+            NetworkLogStore.shared.logUIEvent("watch_prepare_no_sources")
+            return false
+        }
+
+        // Keep the outgoing episode live until the replacement has resolved.
+        if let selectedSource, !sameTitle || selectedSource.episode != episode {
+            onBeforeEpisodeChange?(currentEpisode, engine.currentTime, engine.duration)
+            saveProgressSnapshot()
+        }
+
+        if !sameTitle {
+            reportedWatchedEpisodes.removeAll()
+            loadedEpisode = nil
+        }
+
         prefetchCoordinator.resetTriggerFlag()
         resetAutoSkipFlags()
         resetProgressSaveThrottle()
         currentShikimoriId = shikimoriId
         currentEpisode = episode
-        self.preferredTranslationId = preferredTranslationId
-        // Only update the episode list when it was passed — selectEpisodeAndLoad
-        // calls prepare without this parameter and must not wipe known data.
+        self.pinnedAdapter = adapter
+        if translation != nil || !sameTitle || selectedSource?.episode != episode {
+            pendingTranslation = translation
+        }
+        self.preferredTranslationId = first.provider == .anime365 ? nil : request.preferredTranslationId
         if let availableEpisodes {
             self.availableEpisodes = availableEpisodes
         }
-        NetworkLogStore.shared.logUIEvent(
-            "watch_prepare_start shikimori_id=\(shikimoriId) episode=\(episode) preferred_translation=\(preferredTranslationId.map(String.init) ?? "nil")"
-        )
-        defer { isPreparing = false }
-
-        let request = SourceResolutionRequest(
-            shikimoriId: shikimoriId,
-            episode: episode,
-            preferredTranslationId: preferredTranslationId
-        )
-        let outcome = await resolveOrTakePrefetched(
-            request: request,
-            episode: episode,
-            title: title
-        )
-        let loaded = outcome.sources
-        let firstProviderError = outcome.firstError
 
         availableSources = loaded
-        availableStudios = outcome.studios
         NetworkLogStore.shared.logUIEvent(
             "watch_prepare_sources_ready count=\(loaded.count) qualities=[\(loaded.map(\.qualityLabel).joined(separator: ","))]"
         )
-        let previousSelection = selectedSource
-        guard let first = loaded.first else {
-            selectedSource = nil
-            NetworkLogStore.shared.logUIEvent("watch_prepare_no_sources")
-            if let providerError = firstProviderError as? PlayerError {
-                lastError = providerError
-            } else {
-                lastError = .noStreamFound
-            }
-            return
+
+        let matching = loaded.first {
+            sameTitle && $0.qualityLabel == selectedSource?.qualityLabel
         }
-        if let previousSelection,
-           let matching = loaded.first(where: { $0.streamURL == previousSelection.streamURL }) {
-            select(source: matching, autoLoadPlayerItem: false)
-            NetworkLogStore.shared.logUIEvent("watch_prepare_selected restored quality=\(matching.qualityLabel)")
-        } else {
-            select(source: first, autoLoadPlayerItem: false)
-            NetworkLogStore.shared.logUIEvent("watch_prepare_selected first quality=\(first.qualityLabel)")
+        select(source: matching ?? first)
+        if loadedEpisode != episode {
+            resumeCoordinator.recordStarted(shikimoriId: shikimoriId, episode: episode, title: title)
         }
-        resumeCoordinator.recordStarted(
-            shikimoriId: shikimoriId,
-            episode: episode,
-            title: title
-        )
+
+        return true
     }
 
     func select(source: MediaSource, autoLoadPlayerItem: Bool = false) {
@@ -277,9 +318,25 @@ final class PlaybackSession: ObservableObject {
 
     func loadSelectedSource(autoPlay: Bool) {
         guard let source = selectedSource else { return }
+        if source.provider == .anime365, loadedEpisode == source.episode, engine.lastLoadError != nil {
+            retryCurrentSource()
+            return
+        }
+
+        load(source, autoPlay: autoPlay)
+    }
+
+    private func load(_ source: MediaSource, autoPlay: Bool) {
         loadRetryCount = 0
         lastError = nil
+        let position = loadedEpisode == source.episode ? engine.currentTime : 0
+        loadedEpisode = source.episode
         engine.load(url: source.streamURL, autoPlay: autoPlay)
+        if position > 1 {
+            engine.seek(seconds: position)
+            return
+        }
+
         // Resume: if the last saved position for the title belongs to this same
         // episode — continue from it. The seek is queued in pendingSeekSeconds
         // inside the engine and applied automatically after readyToPlay.
@@ -300,13 +357,22 @@ final class PlaybackSession: ObservableObject {
               idx + 1 < availableSources.count else { return }
         let next = availableSources[idx + 1]
         select(source: next, autoLoadPlayerItem: false)
-        engine.load(url: next.streamURL, autoPlay: true)
+        load(next, autoPlay: true)
         diagnostics.log("fallback next source \(next.provider.rawValue) \(next.qualityLabel)")
     }
 
     func retryCurrentSource() {
         guard let current = selectedSource else { return }
-        engine.load(url: current.streamURL, autoPlay: true)
+        if current.provider == .anime365 {
+            let attempt = generation
+            Task { [weak self] in
+                guard let self, self.generation == attempt else { return }
+                await self.reloadCurrentTranslation()
+            }
+            return
+        }
+
+        load(current, autoPlay: true)
         diagnostics.log("retry current source \(current.provider.rawValue) \(current.qualityLabel)")
     }
 
@@ -348,6 +414,12 @@ final class PlaybackSession: ObservableObject {
 
     private func handleEngineLoadFailure(_ message: String) {
         diagnostics.log("engine load failure: \(message)")
+        if selectedSource?.provider == .anime365 {
+            lastError = .streamBuildFailed(message)
+            showHint("Видео недоступно. Для повторной загрузки выберите качество.")
+            return
+        }
+
         if loadRetryCount < maxLoadRetries, let current = selectedSource {
             loadRetryCount += 1
             diagnostics.log("retry \(loadRetryCount)/\(maxLoadRetries) for \(current.provider.rawValue) \(current.qualityLabel)")
@@ -357,13 +429,14 @@ final class PlaybackSession: ObservableObject {
             let backoffIdx = min(loadRetryCount - 1, Self.loadRetryBackoffNanos.count - 1)
             let delay = Self.loadRetryBackoffNanos[backoffIdx]
             let retryURL = current.streamURL
+            let attempt = generation
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: delay)
                 guard let self else { return }
                 // Source may have been swapped while we were sleeping (user
                 // picked another studio). Skip the retry in that case so we
                 // don't load a URL the user already moved past.
-                guard self.selectedSource?.streamURL == retryURL else { return }
+                guard attempt == self.generation, self.selectedSource?.streamURL == retryURL else { return }
                 self.engine.load(url: retryURL, autoPlay: true)
             }
             return
@@ -384,7 +457,22 @@ final class PlaybackSession: ObservableObject {
     /// Immediate flush of the live position. Called when the player window
     /// closes; regular playback is covered by `persistProgressIfDue`.
     func saveProgressSnapshot() {
+        guard engine.currentTime != lastSavedPosition else { return }
         persistProgress(position: engine.currentTime, duration: engine.duration)
+    }
+
+    func closePlayback() {
+        resolution?.cancel()
+        resolution = nil
+        generation += 1
+        switchingTranslation = false
+        isPreparing = false
+        prefetchCoordinator.resetForNewTitle()
+        saveProgressSnapshot()
+        engine.stopAndUnload()
+        loadedEpisode = nil
+        pinnedAdapter = nil
+        pendingTranslation = nil
     }
 
     /// Throttled flush driven by the engine clock, so a crash or force-quit
@@ -396,11 +484,6 @@ final class PlaybackSession: ObservableObject {
     /// moves it.
     func persistProgressIfDue(position: Double, duration: Double) {
         guard duration > 0, position > 1 else { return }
-        // `prepare` moves `currentEpisode` forward before the engine loads the
-        // new stream, so for the whole resolve the clock still reports the
-        // PREVIOUS episode's position — usually near the end. Persisting it
-        // here would attribute it to the episode the user only just opened and
-        // report that one as watched.
         guard !isPreparing else { return }
         // Paused or stalled playback keeps the same position; rewriting an
         // identical record buys nothing.
@@ -408,7 +491,6 @@ final class PlaybackSession: ObservableObject {
         let timestamp = now()
         if let lastProgressSaveAt, timestamp.timeIntervalSince(lastProgressSaveAt) < progressSaveInterval { return }
         lastProgressSaveAt = timestamp
-        lastSavedPosition = position
         persistProgress(position: position, duration: duration)
     }
 
@@ -421,6 +503,7 @@ final class PlaybackSession: ObservableObject {
         // fires after windowWillClose already saved — without this guard the
         // second pass would overwrite a valid resume point with 0.
         guard duration > 0, position > 1 else { return }
+        lastSavedPosition = position
         // Past the threshold `markCompleted` drops the resume point on purpose.
         // Writing the position again on the next tick would resurrect it and
         // make reopening the episode jump straight to the credits.
@@ -489,33 +572,43 @@ final class PlaybackSession: ObservableObject {
         return availableEpisodes.contains(currentEpisode + 1)
     }
 
+    func updateAvailableEpisodes(_ episodes: [Int]) {
+        guard !episodes.isEmpty else { return }
+
+        availableEpisodes = episodes.contains(currentEpisode) ? episodes : (episodes + [currentEpisode]).sorted()
+    }
+
     func selectEpisodeAndLoad(_ episode: Int) async {
-        guard let shikimoriId = currentShikimoriId else { return }
         let normalized = max(1, episode)
         guard normalized != currentEpisode else { return }
-        onBeforeEpisodeChange?(currentEpisode, engine.currentTime, engine.duration)
-        // Persist the leaving episode's position — without this, resume would
-        // only fire on player close, not on manual episode jumps.
-        resumeCoordinator.saveResumePoint(
-            shikimoriId: shikimoriId,
-            episode: currentEpisode,
-            position: engine.currentTime
-        )
-        reportWatchedIfSufficient(
-            episode: currentEpisode,
-            position: engine.currentTime,
-            duration: engine.duration
-        )
+        await resolveAndLoad(episode: normalized)
+    }
+
+    func reloadCurrentTranslation() async {
+        guard !isPreparing, selectedSource != nil else { return }
+        await resolveAndLoad(episode: currentEpisode)
+    }
+
+    private func resolveAndLoad(episode: Int) async {
+        guard let shikimoriId = currentShikimoriId else { return }
         let title = selectedSource?.title ?? "Плеер"
-        await prepare(
+        let attempt = generation + 1
+        guard await prepare(
             shikimoriId: shikimoriId,
             title: title,
-            episode: normalized,
+            episode: episode,
             preferredTranslationId: preferredTranslationId
-        )
-        if ensureSelectedSource() {
-            loadSelectedSource(autoPlay: true)
+        ) else {
+            guard generation == attempt, !Task.isCancelled, let lastError else { return }
+            if let onEpisodeFailure {
+                onEpisodeFailure(episode, lastError)
+            } else {
+                showHint(lastError.localizedDescription)
+            }
+            return
         }
+
+        if let selectedSource { load(selectedSource, autoPlay: true) }
     }
 }
 
@@ -524,12 +617,12 @@ final class PlaybackSession: ObservableObject {
 extension PlaybackSession {
     fileprivate struct ResolutionOutcome {
         let sources: [MediaSource]
-        let studios: [StudioOption]
         let firstError: Error?
     }
 
     fileprivate func resolveOrTakePrefetched(
         request: SourceResolutionRequest,
+        pinned: SourceAdapter?,
         episode: Int,
         title: String
     ) async -> ResolutionOutcome {
@@ -537,7 +630,7 @@ extension PlaybackSession {
         // skip network calls. The title is overwritten with the current
         // `title` (the prefetched MediaSource may have been built with an
         // empty title).
-        if let prefetched = prefetchCoordinator.take(forEpisode: episode), !prefetched.sources.isEmpty {
+        if let prefetched = prefetchCoordinator.take(for: request), !prefetched.sources.isEmpty {
             let sources = prefetched.sources.map { source in
                 MediaSource(
                     provider: source.provider,
@@ -548,32 +641,28 @@ extension PlaybackSession {
                     openingRangeSeconds: source.openingRangeSeconds,
                     endingRangeSeconds: source.endingRangeSeconds,
                     episode: source.episode,
-                    title: title
+                    title: title,
+                    anime365Subtitle: source.anime365Subtitle
                 )
             }
-            let studios = prefetched.studios.isEmpty ? StreamSelector.studios(from: sources) : prefetched.studios
             NetworkLogStore.shared.logUIEvent(
                 "watch_prepare_prefetch_hit episode=\(episode) sources=\(sources.count)"
             )
-            return ResolutionOutcome(sources: sources, studios: studios, firstError: nil)
+            return ResolutionOutcome(sources: sources, firstError: nil)
         }
-        return await resolveAcrossProviders(request: request, episode: episode, title: title)
+        return await resolveAcrossProviders(request: request, pinned: pinned, episode: episode, title: title)
     }
 
     private func resolveAcrossProviders(
         request: SourceResolutionRequest,
+        pinned: SourceAdapter?,
         episode: Int,
         title: String
     ) async -> ResolutionOutcome {
-        // Build the primary + fallback chain from the provider order baked
-        // into `availableProviders`. Today only Kodik is registered, so
-        // `fallbacks` is empty and `resolveWithFallback` is effectively a
-        // single-adapter call — no behaviour change. Once a real second
-        // provider is added to `SourceRegistry.live`, fallback kicks in
-        // automatically.
-        let chain = sourceRegistry.availableProviders.compactMap { sourceRegistry.adapters[$0] }
+        let chain = pinned.map { [$0] } ?? sourceRegistry.availableProviders
+            .filter { $0 != .anime365 }.compactMap { sourceRegistry.adapters[$0] }
         guard let primary = chain.first else {
-            return ResolutionOutcome(sources: [], studios: [], firstError: PlayerError.noStreamFound)
+            return ResolutionOutcome(sources: [], firstError: PlayerError.noStreamFound)
         }
         let fallbacks = Array(chain.dropFirst())
         do {
@@ -582,33 +671,21 @@ extension PlaybackSession {
                 primary: primary,
                 fallbacks: fallbacks
             )
-            let mapped: [MediaSource] = outcome.result.streams.map { stream in
-                MediaSource(
-                    provider: outcome.usedAdapter.provider,
-                    streamURL: stream.url,
-                    qualityLabel: stream.qualityLabel,
-                    studioLabel: stream.studioLabel,
-                    studioId: stream.studioId,
-                    openingRangeSeconds: stream.openingRangeSeconds,
-                    endingRangeSeconds: stream.endingRangeSeconds,
-                    episode: episode,
-                    title: title
-                )
-            }
-            var studios = outcome.result.studios
-            if studios.isEmpty {
-                studios = StreamSelector.studios(from: mapped)
+            let mapped = outcome.result.streams.map {
+                MediaSource(stream: $0, provider: outcome.usedAdapter.provider, episode: episode, title: title)
             }
             // Surface the "playing via backup" hint only when something
             // actually fell back. The empty array is the common path today
             // (Kodik-only deployment) and produces no UI noise.
             if !outcome.fallbacksTried.isEmpty {
-                showFallbackHint(usedProvider: outcome.usedAdapter.provider)
+                let provider = outcome.usedAdapter.provider
+                showHint("Воспроизведение через резервный источник: \(provider.rawValue.capitalized)")
+                NetworkLogStore.shared.logUIEvent("fallback_hint_shown provider=\(provider.rawValue)")
             }
-            return ResolutionOutcome(sources: mapped, studios: studios, firstError: nil)
+            return ResolutionOutcome(sources: mapped, firstError: nil)
         } catch {
             diagnostics.log("source chain failed: \(error.localizedDescription)")
-            return ResolutionOutcome(sources: [], studios: [], firstError: error)
+            return ResolutionOutcome(sources: [], firstError: error)
         }
     }
 
@@ -616,13 +693,9 @@ extension PlaybackSession {
     /// Always called from a non-render code path (await flow inside
     /// `prepare`) — never from a SwiftUI body / computed property
     /// (feedback_no_side_effects_in_body).
-    private func showFallbackHint(usedProvider: SourceProvider) {
+    private func showHint(_ message: String) {
         fallbackHintDismissTask?.cancel()
-        let providerName = usedProvider.rawValue.capitalized
-        fallbackHint = "Воспроизведение через резервный источник: \(providerName)"
-        NetworkLogStore.shared.logUIEvent(
-            "fallback_hint_shown provider=\(usedProvider.rawValue)"
-        )
+        fallbackHint = message
         // Task inherits the enclosing @MainActor isolation — no extra hop
         // required. Cancellation flag is checked after sleep to avoid
         // clobbering a fresh hint with a stale dismissal.
@@ -637,101 +710,46 @@ extension PlaybackSession {
 // MARK: - Studio switching
 
 extension PlaybackSession {
-    /// Switches playback to the given studio. If we already resolved its
-    /// streams (instant case), just selects the matching MediaSource; otherwise
-    /// asks the registered adapter to resolve that one studio on demand and
-    /// appends the new streams to `availableSources` before selecting.
-    func selectStudioAndLoad(studioId: Int) async {
-        // Already resolved → instant switch.
-        if let match = StreamSelector.pickSource(
-            in: availableSources,
-            forStudioId: studioId,
-            qualityHint: selectedSource?.qualityLabel
-        ) {
-            preferredTranslationId = studioId
-            select(source: match, autoLoadPlayerItem: false)
-            engine.load(url: match.streamURL, autoPlay: true)
-            NetworkLogStore.shared.logUIEvent(
-                "watch_studio_switch_instant studio_id=\(studioId) quality=\(match.qualityLabel)"
-            )
-            return
+    func switchTranslation(_ option: TranslationOption) async throws {
+        guard let id = currentShikimoriId, let current = selectedSource, !isPreparing,
+              let adapter = sourceRegistry.adapter(for: option, shikimoriId: id, episode: currentEpisode, client: videoClient) else {
+            throw PlayerError.noStreamFound
         }
-        guard let studio = availableStudios.first(where: { $0.studioId == studioId }) else {
-            NetworkLogStore.shared.logUIEvent(
-                "watch_studio_switch_skip studio_id=\(studioId) reason=not_in_catalog"
-            )
-            return
+        guard current.provider != option.provider || current.studioId != option.studioId else { return }
+
+        generation += 1
+        let attempt = generation
+        isPreparing = true
+        switchingTranslation = true
+        defer {
+            if attempt == generation {
+                isPreparing = false
+                switchingTranslation = false
+            }
         }
-        guard let shikimoriId = currentShikimoriId else { return }
-        guard resolvingStudioId == nil else {
-            NetworkLogStore.shared.logUIEvent(
-                "watch_studio_switch_skip studio_id=\(studioId) reason=already_resolving"
-            )
-            return
-        }
-        resolvingStudioId = studioId
-        defer { resolvingStudioId = nil }
-        NetworkLogStore.shared.logUIEvent(
-            "watch_studio_switch_resolve_start studio_id=\(studioId) episode=\(currentEpisode)"
-        )
+
         let request = SourceResolutionRequest(
-            shikimoriId: shikimoriId,
-            episode: currentEpisode,
-            preferredTranslationId: studioId
+            shikimoriId: id, episode: currentEpisode, preferredTranslationId: option.studioId, provider: option.provider
         )
-        do {
-            let streams = try await sourceRegistry.resolveStudio(
-                provider: studio.provider,
-                request: request,
-                studioId: studioId
-            )
-            let title = selectedSource?.title ?? ""
-            let appended: [MediaSource] = streams.map { stream in
-                MediaSource(
-                    provider: studio.provider,
-                    streamURL: stream.url,
-                    qualityLabel: stream.qualityLabel,
-                    studioLabel: stream.studioLabel,
-                    studioId: stream.studioId,
-                    openingRangeSeconds: stream.openingRangeSeconds,
-                    endingRangeSeconds: stream.endingRangeSeconds,
-                    episode: currentEpisode,
-                    title: title
-                )
-            }
-            // Skip duplicates by streamURL — repeated picks of the same studio
-            // (e.g. the user toggling back and forth) should not bloat the list.
-            for source in appended where !availableSources.contains(where: { $0.streamURL == source.streamURL }) {
-                availableSources.append(source)
-            }
-            guard let match = StreamSelector.pickSource(
-                in: availableSources,
-                forStudioId: studioId,
-                qualityHint: selectedSource?.qualityLabel
-            ) else {
-                NetworkLogStore.shared.logAppError(
-                    "watch_studio_switch_resolve_no_match studio_id=\(studioId)"
-                )
-                lastError = .noStreamFound
-                return
-            }
-            preferredTranslationId = studioId
-            select(source: match, autoLoadPlayerItem: false)
-            engine.load(url: match.streamURL, autoPlay: true)
-            NetworkLogStore.shared.logUIEvent(
-                "watch_studio_switch_resolve_ok studio_id=\(studioId) streams=\(appended.count)"
-            )
-        } catch {
-            diagnostics.log("studio switch failed studio_id=\(studioId) err=\(error.localizedDescription)")
-            NetworkLogStore.shared.logAppError(
-                "watch_studio_switch_resolve_fail studio_id=\(studioId) err=\(error.localizedDescription)"
-            )
-            if let playerError = error as? PlayerError {
-                lastError = playerError
-            } else {
-                lastError = .streamBuildFailed(error.localizedDescription)
-            }
-        }
+        let outcome = await resolveAcrossProviders(request: request, pinned: adapter, episode: currentEpisode, title: current.title)
+        guard generation == attempt, selectedSource == current, !Task.isCancelled else { throw CancellationError() }
+        guard let target = StreamSelector.pickSource(
+            in: outcome.sources, forStudioId: option.studioId, provider: option.provider, qualityHint: current.qualityLabel
+        ) else { throw outcome.firstError ?? PlayerError.noStreamFound }
+
+        saveProgressSnapshot()
+        try await engine.switchStream(to: target.streamURL)
+        guard generation == attempt else { throw CancellationError() }
+
+        prefetchCoordinator.resetForNewTitle()
+        pinnedAdapter = adapter
+        preferredTranslationId = option.provider == .kodik ? option.studioId : nil
+        availableSources = outcome.sources.filter { $0.studioId == option.studioId && $0.provider == option.provider }
+        pendingTranslation = engine.canStartPlayback ? nil : option
+        loadRetryCount = 0
+        lastError = nil
+        select(source: target)
+        if pendingTranslation == nil { onTranslationChange?(option) }
     }
 }
 
@@ -742,6 +760,7 @@ extension PlaybackSession {
     /// it needs. Once the current episode is watched past the trigger ratio,
     /// the coordinator kicks off a background resolve of N+1.
     func maybeTriggerPrefetch(now: Double) {
+        guard !isPreparing, selectedSource?.provider == .kodik else { return }
         prefetchCoordinator.evaluateTick(
             currentShikimoriId: currentShikimoriId,
             currentEpisode: currentEpisode,
@@ -749,19 +768,21 @@ extension PlaybackSession {
             duration: engine.duration,
             availableEpisodes: availableEpisodes,
             title: selectedSource?.title ?? "",
-            preferredTranslationId: preferredTranslationId
+            preferredTranslationId: preferredTranslationId,
+            provider: pinnedAdapter?.provider
         )
     }
 
     /// Direct entry point used by tests / explicit callers — bypasses the
     /// trigger heuristic and asks the coordinator to resolve an episode now.
     func prefetchEpisode(_ episode: Int) async {
-        guard let shikimoriId = currentShikimoriId else { return }
+        guard selectedSource?.provider == .kodik, let shikimoriId = currentShikimoriId else { return }
         await prefetchCoordinator.prefetchEpisode(
             episode,
             shikimoriId: shikimoriId,
             title: selectedSource?.title ?? "",
-            preferredTranslationId: preferredTranslationId
+            preferredTranslationId: preferredTranslationId,
+            provider: pinnedAdapter?.provider
         )
     }
 }
@@ -783,7 +804,7 @@ extension PlaybackSession {
     /// range will NOT re-fire (see `firedAutoSkips`).
     @discardableResult
     func maybeAutoSkipSection(now: Double) -> Bool {
-        guard autoSkipEnabled else { return false }
+        guard autoSkipEnabled, !isPreparing else { return false }
         // Nothing may be skipped while the engine is between items: the ranges
         // already describe the incoming episode, and a seek issued now would be
         // queued and applied to it once it becomes ready.

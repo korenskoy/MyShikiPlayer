@@ -22,7 +22,7 @@ struct SubtitleOverlayView: View {
 
   private var activeRenderer: RendererKind {
     guard let track = store.selectedTrack else { return .none }
-    if track.assURL != nil && store.loadedAssBytes != nil && settings.useStudioStyle {
+    if track.assURL != nil && store.loadedAssBytes != nil && (settings.useStudioStyle || store.loadedCues.isEmpty) {
       return .studio
     }
     return .custom

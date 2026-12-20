@@ -215,6 +215,7 @@ struct EpisodeGrid: View {
         }
         .buttonStyle(.plain)
         .disabled(!available)
+        .episodeHint(episode, availability)
     }
 
     @ViewBuilder
@@ -239,8 +240,8 @@ struct EpisodeGrid: View {
 
     private func compactForeground(watched: Bool, available: Bool, current: Bool) -> Color {
         if !available { return theme.fg3 }
-        if current    { return theme.accent }
-        if watched    { return theme.fg2 }
+        if current { return theme.accent }
+        if watched { return theme.fg2 }
         return theme.fg
     }
 
@@ -249,23 +250,22 @@ struct EpisodeGrid: View {
         if watched { return theme.chipBg.opacity(0.5) }
         return theme.card
     }
+}
 
-    // MARK: - Card grid (3-column with thumbnails) — when previews exist
+// MARK: - Card grid (3-column with thumbnails) — when previews exist
 
-    private let cardColumns: [GridItem] = Array(
-        repeating: GridItem(.flexible(), spacing: 10, alignment: .top),
-        count: 3
-    )
+private extension EpisodeGrid {
+    static let cardColumns = Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 3)
 
-    private func cardGrid(range: ClosedRange<Int>) -> some View {
-        LazyVGrid(columns: cardColumns, alignment: .leading, spacing: 10) {
+    func cardGrid(range: ClosedRange<Int>) -> some View {
+        LazyVGrid(columns: Self.cardColumns, alignment: .leading, spacing: 10) {
             ForEach(range, id: \.self) { ep in
                 card(for: ep)
             }
         }
     }
 
-    private func card(for episode: Int) -> some View {
+    func card(for episode: Int) -> some View {
         let watched = episode <= watchedUpTo
         let available = availability.canPlay(episode)
         let current = episode == (watchedUpTo + 1) && available
@@ -309,10 +309,11 @@ struct EpisodeGrid: View {
         }
         .buttonStyle(.plain)
         .disabled(!available)
+        .episodeHint(episode, availability)
     }
 
     @ViewBuilder
-    private func cardStatusText(watched: Bool, current: Bool, available: Bool) -> some View {
+    func cardStatusText(watched: Bool, current: Bool, available: Bool) -> some View {
         if watched {
             Text("ПРОСМОТРЕНО")
                 .font(.dsLabel(9))
@@ -332,7 +333,7 @@ struct EpisodeGrid: View {
     }
 
     @ViewBuilder
-    private func thumbnail(preview: URL?, watched: Bool, current: Bool, episode: Int) -> some View {
+    func thumbnail(preview: URL?, watched: Bool, current: Bool, episode: Int) -> some View {
         ZStack {
             if let preview {
                 CachedRemoteImage(
@@ -365,12 +366,34 @@ struct EpisodeGrid: View {
         )
     }
 
-    private func fallbackThumb(episode: Int) -> some View {
+    func fallbackThumb(episode: Int) -> some View {
         ZStack {
             theme.bg2
             Text(String(format: "%02d", episode))
                 .font(.dsMono(18, weight: .bold))
                 .foregroundStyle(theme.fg3)
         }
+    }
+}
+
+private extension View {
+    func episodeHint(_ episode: Int, _ availability: EpisodeAvailability) -> some View {
+        let alternative = availability.hasAlternative(episode)
+        let unchecked = availability.isUnchecked(episode)
+        let action = alternative ? "Выбрать другой перевод" : "Проверить наличие перевода"
+        let hint = alternative || unchecked ? action : (availability.canPlay(episode) ? "Смотреть" : "Нет источника")
+
+        return overlay(alignment: .topTrailing) {
+            if alternative || unchecked {
+                DSIcon(name: alternative ? .list : .search, size: 10, weight: .semibold)
+                    .foregroundStyle(.secondary)
+                    .padding(5)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .help(hint)
+        .accessibilityHint(hint)
+        .accessibilityIdentifier("translation.episode.\(episode)")
     }
 }

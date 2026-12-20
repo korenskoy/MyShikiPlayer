@@ -3,7 +3,7 @@
 //  MyShikiPlayer
 //
 //  Pure helpers for the Episodes UI inside the Details screen:
-//  episode count derivation, "available in Kodik" markup, and the
+//  episode label, translation availability and the
 //  per-episode preview dictionary built from `/api/animes/{id}/videos`.
 //
 //  Stateless — input data comes from the snapshot already loaded by
@@ -13,58 +13,48 @@
 import Foundation
 
 /// Which episodes of the selected translation can actually be played.
-/// `isKnown` is false until a detail snapshot with the Kodik catalog has been
+/// `isKnown` is false until a detail snapshot has been
 /// applied — until then every episode stays optimistically playable.
 struct EpisodeAvailability: Equatable {
     let isKnown: Bool
     let episodes: Set<Int>
+    var unchecked: Set<Int> = []
+    var alternatives: Set<Int> = []
+    var selection: TranslationOption?
+
+    func isUnchecked(_ episode: Int) -> Bool { unchecked.contains(episode) }
+
+    func hasAlternative(_ episode: Int) -> Bool { alternatives.contains(episode) }
 
     func canPlay(_ episode: Int) -> Bool {
-        !isKnown || episodes.contains(episode)
+        !isKnown || episodes.contains(episode) || isUnchecked(episode) || hasAlternative(episode)
     }
 
     var hasPlayable: Bool {
-        !isKnown || !episodes.isEmpty
+        !isKnown || !episodes.isEmpty || !unchecked.isEmpty || !alternatives.isEmpty
     }
 }
 
 @MainActor
 enum EpisodesLoader {
-    /// Best-guess number of episodes for the picker. Order:
-    ///   1. Max key in the chosen Kodik translation (most accurate).
-    ///   2. Detail's `episodeCountForPickerFallback` (Shikimori meta).
-    ///   3. `userEpisodesWatched + 4` so the user can mark a few more
-    ///      ahead of what we know.
-    static func episodeCount(
-        catalogEntries: [KodikCatalogEntry],
-        selectedTranslationId: Int?,
-        detail: AnimeDetail?,
-        userEpisodesWatched: Int
-    ) -> Int {
-        if let tid = selectedTranslationId,
-           let entry = catalogEntries.first(where: { $0.translation.id == tid }),
-           let maxKey = entry.episodes.keys.max(), maxKey >= 1 {
-            return maxKey
+    static func episodeWord(_ count: Int) -> String {
+        if (11...14).contains(count % 100) { return "эпизодов" }
+
+        switch count % 10 {
+        case 1: return "эпизод"
+        case 2...4: return "эпизода"
+        default: return "эпизодов"
         }
-        if let cap = detail?.episodeCountForPickerFallback, cap >= 1 { return cap }
-        return max(12, userEpisodesWatched + 4)
     }
 
-    /// Episodes confirmed available in Kodik (used by EpisodeGrid markup).
-    static func episodesWithSources(
-        catalogEntries: [KodikCatalogEntry],
-        selectedTranslationId: Int?
-    ) -> Set<Int> {
-        guard let tid = selectedTranslationId,
-              let entry = catalogEntries.first(where: { $0.translation.id == tid }) else {
-            return []
-        }
-        return Set(entry.episodes.keys)
-    }
+    static func translationWord(_ count: Int) -> String {
+        if (11...14).contains(count % 100) { return "переводов" }
 
-    /// Distinct studios in the catalog — used for the "X studios" badge.
-    static func uniqueStudiosCount(catalogEntries: [KodikCatalogEntry]) -> Int {
-        Set(catalogEntries.map(\.translation.id)).count
+        switch count % 10 {
+        case 1: return "перевод"
+        case 2...4: return "перевода"
+        default: return "переводов"
+        }
     }
 
     /// Episode previews from `/api/animes/{id}/videos`, filtered by

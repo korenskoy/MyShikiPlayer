@@ -20,7 +20,12 @@ import Foundation
 final class PrefetchCoordinator {
     struct PrefetchedEpisode {
         let sources: [PlaybackSession.MediaSource]
-        let studios: [StudioOption]
+        let request: SourceResolutionRequest
+
+        func matches(_ other: SourceResolutionRequest) -> Bool {
+            request.shikimoriId == other.shikimoriId && request.provider == other.provider
+                && request.preferredTranslationId == other.preferredTranslationId
+        }
     }
 
     private let sourceRegistry: SourceRegistry
@@ -66,8 +71,9 @@ final class PrefetchCoordinator {
 
     /// Pull the prefetched entry for the episode (if any) and remove it from
     /// the cache. Returns nil if nothing was prefetched.
-    func take(forEpisode episode: Int) -> PrefetchedEpisode? {
-        prefetchedSources.removeValue(forKey: episode)
+    func take(for request: SourceResolutionRequest) -> PrefetchedEpisode? {
+        guard let entry = prefetchedSources.removeValue(forKey: request.episode), entry.matches(request) else { return nil }
+        return entry
     }
 
     // MARK: - Trigger
@@ -81,8 +87,10 @@ final class PrefetchCoordinator {
         duration: Double,
         availableEpisodes: [Int],
         title: String,
-        preferredTranslationId: Int?
+        preferredTranslationId: Int?,
+        provider: SourceProvider? = nil
     ) {
+        guard provider == nil || provider == .kodik, sourceRegistry.adapters[.kodik] != nil else { return }
         guard prefetchTriggeredForEpisode != currentEpisode else { return }
         guard let shikimoriId = currentShikimoriId else { return }
         guard duration > 0 else { return }
@@ -97,7 +105,8 @@ final class PrefetchCoordinator {
                 nextEpisode,
                 shikimoriId: shikimoriId,
                 title: title,
-                preferredTranslationId: preferredTranslationId
+                preferredTranslationId: preferredTranslationId,
+                provider: provider
             )
         }
     }
@@ -108,60 +117,38 @@ final class PrefetchCoordinator {
         _ episode: Int,
         shikimoriId: Int,
         title: String,
-        preferredTranslationId: Int?
+        preferredTranslationId: Int?,
+        provider: SourceProvider? = nil
     ) async {
-        if prefetchedSources[episode] != nil { return }
+        guard provider == nil || provider == .kodik, sourceRegistry.adapters[.kodik] != nil else { return }
         let request = SourceResolutionRequest(
             shikimoriId: shikimoriId,
             episode: episode,
-            preferredTranslationId: preferredTranslationId
+            preferredTranslationId: preferredTranslationId,
+            provider: provider
         )
+        if prefetchedSources[episode]?.matches(request) == true { return }
+
         NetworkLogStore.shared.logUIEvent("watch_prefetch_start episode=\(episode)")
-        var loaded: [PlaybackSession.MediaSource] = []
-        var studios: [StudioOption] = []
-        let chain = sourceRegistry.availableProviders.compactMap { sourceRegistry.adapters[$0] }
-        if let primary = chain.first {
-            let fallbacks = Array(chain.dropFirst())
-            do {
-                let outcome = try await sourceRegistry.resolveWithFallback(
-                    request: request,
-                    primary: primary,
-                    fallbacks: fallbacks
-                )
-                for stream in outcome.result.streams {
-                    loaded.append(
-                        PlaybackSession.MediaSource(
-                            provider: outcome.usedAdapter.provider,
-                            streamURL: stream.url,
-                            qualityLabel: stream.qualityLabel,
-                            studioLabel: stream.studioLabel,
-                            studioId: stream.studioId,
-                            openingRangeSeconds: stream.openingRangeSeconds,
-                            endingRangeSeconds: stream.endingRangeSeconds,
-                            episode: episode,
-                            title: title
-                        )
-                    )
-                }
-                for studio in outcome.result.studios where !studios.contains(studio) {
-                    studios.append(studio)
-                }
-            } catch {
-                // Best-effort: prefetch errors do not propagate to lastError;
-                // the user will see the real error when manually opening the
-                // episode. No fallback hint is shown for prefetch — the user
-                // did not trigger this resolve, so a banner would feel out of context.
-                diagnostics.log("prefetch chain ep=\(episode) failed: \(error.localizedDescription)")
-            }
+        let result: SourceResolutionResult
+        do {
+            result = try await sourceRegistry.resolve(provider: .kodik, request: request)
+        } catch {
+            diagnostics.log("prefetch ep=\(episode) failed: \(error.localizedDescription)")
+            return
+        }
+
+        let loaded = result.streams.map {
+            PlaybackSession.MediaSource(stream: $0, provider: .kodik, episode: episode, title: title)
         }
         if Task.isCancelled { return }
         guard !loaded.isEmpty else {
             NetworkLogStore.shared.logUIEvent("watch_prefetch_empty episode=\(episode)")
             return
         }
-        prefetchedSources[episode] = PrefetchedEpisode(sources: loaded, studios: studios)
+        prefetchedSources[episode] = PrefetchedEpisode(sources: loaded, request: request)
         NetworkLogStore.shared.logUIEvent(
-            "watch_prefetch_done episode=\(episode) sources=\(loaded.count) studios=\(studios.count)"
+            "watch_prefetch_done episode=\(episode) sources=\(loaded.count)"
         )
     }
 }

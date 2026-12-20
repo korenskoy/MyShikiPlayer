@@ -47,10 +47,7 @@ struct DSChip: View {
     }
 
     private var foreground: Color {
-        if isActive {
-            return theme.mode == .dark ? Color(hex: 0x0B0A0D) : .white
-        }
-        return theme.fg2
+        isActive ? theme.onAccent : theme.fg2
     }
 
     private var background: Color {

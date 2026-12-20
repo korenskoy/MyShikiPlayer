@@ -26,6 +26,7 @@ struct DSPlayerPill: View {
                 Text(label)
                     .font(.dsMono(10, weight: .semibold))
                     .tracking(1)
+                    .fixedSize()
                     .foregroundStyle(Color.white.opacity(0.55))
                 if let value, !value.isEmpty {
                     Text(value)
@@ -37,6 +38,7 @@ struct DSPlayerPill: View {
                         .foregroundStyle(Color.white.opacity(0.5))
                 }
             }
+            .lineLimit(1)
             .padding(.horizontal, 11)
             .padding(.vertical, 7)
             .background(

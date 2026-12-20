@@ -40,6 +40,7 @@ struct AppTheme: Equatable {
 
     // Accents
     let accent: Color
+    let onAccent = Color(hex: 0x0B0A0D)
     let accent2: Color
     let good: Color
     let warn: Color

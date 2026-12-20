@@ -18,6 +18,7 @@ struct AnimeDetailsView: View {
     @State private var linkCopiedFlash: Bool = false
     @State private var lightboxIndex: Int? = nil
     @State private var episodesCollapsed: Bool
+    @State private var showTranslations = false
 
     let onClose: () -> Void
     let onOpenAnime: (AnimeListItem) -> Void
@@ -31,6 +32,7 @@ struct AnimeDetailsView: View {
         auth: ShikimoriAuthController,
         configuration: ShikimoriConfiguration,
         shikimoriId: Int,
+        repository: AnimeDetailsRepository? = nil,
         onClose: @escaping () -> Void,
         onOpenAnime: @escaping (AnimeListItem) -> Void,
         onOpenAnimeId: ((Int) -> Void)? = nil,
@@ -46,7 +48,9 @@ struct AnimeDetailsView: View {
         _vm = StateObject(wrappedValue: AnimeDetailsViewModel(
             shikimoriId: shikimoriId,
             configuration: configuration,
-            currentUserId: auth.profile?.id
+            currentUserId: auth.profile?.id,
+            translationClient: repository as? ShikicinemaServing,
+            repository: repository ?? AnimeDetailRepo.shared
         ))
         let storedCollapsed = UserDefaults.standard
             .object(forKey: Self.episodesCollapsedKey(shikimoriId: shikimoriId)) as? Bool ?? false
@@ -66,6 +70,7 @@ struct AnimeDetailsView: View {
                     DetailsHero(
                         vm: vm,
                         onWatch: openPlayer,
+                        onShowTranslations: { showTranslations = true },
                         onToggleFavorite: { Task { await vm.toggleFavorite() } },
                         onOpenOnShikimori: openOnShikimori,
                         onCopyLink: copyLinkToClipboard,
@@ -86,6 +91,23 @@ struct AnimeDetailsView: View {
             ImageLightbox(urls: screenshotOriginalURLs, selectedIndex: $lightboxIndex)
         }
         .task { await vm.load() }
+        .task(id: vm.translations.includesAnime365) {
+            if vm.translations.includesAnime365, !vm.isAnons, let client = vm.translations.client as? ShikicinemaClient {
+                await client.preloadSeries(animeId: vm.shikimoriId)
+            }
+        }
+        .task(id: vm.translations.includesAnime365 ? vm.catalogEpisode : nil) {
+            if let episode = vm.catalogEpisode { await vm.translations.load(episode) }
+        }
+        .modifier(TranslationPrompts(playback: vm.playback, auth: auth, onStarted: showPlayer))
+        .modifier(OtherTranslationsSheet(
+            isPresented: $showTranslations,
+            playback: vm.playback,
+            auth: auth,
+            watched: vm.userEpisodesWatched,
+            episodeCount: vm.detail?.episodeCountForPickerFallback,
+            onStarted: showPlayer
+        ))
         .overlay {
             loadingOverlay
         }
@@ -112,13 +134,18 @@ struct AnimeDetailsView: View {
     }
 
     private var studioButton: some View {
-        StudioPickerButton(
-            entries: vm.catalogEntries,
-            selectedId: vm.selectedTranslationId,
-            onSelect: { id in
-                vm.selectTranslation(id)
-            }
+        let catalog = vm.translations
+        let episode = vm.nextEpisodeToWatch
+        let target = vm.catalogEpisode ?? episode
+        return StudioPickerButton(
+            options: catalog.options(for: episode),
+            selected: catalog.selected(for: episode),
+            loading: catalog.loading.contains(target),
+            failed: catalog.failed.contains(target),
+            onRetry: { Task { await catalog.load(target) } },
+            onSelect: catalog.choose
         )
+        .disabled(vm.isPreparingPlayback)
     }
 
     // MARK: - Main content
@@ -138,20 +165,7 @@ struct AnimeDetailsView: View {
     private var leftColumn: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !vm.isAnons {
-                DetailsSectionHeader(
-                    title: "Эпизоды",
-                    action: episodesAction,
-                    isCollapsed: Binding(
-                        get: { episodesCollapsed },
-                        set: { newValue in
-                            episodesCollapsed = newValue
-                            UserDefaults.standard.set(
-                                newValue,
-                                forKey: Self.episodesCollapsedKey(shikimoriId: vm.shikimoriId)
-                            )
-                        }
-                    )
-                )
+                episodeHeader
                 if !episodesCollapsed {
                     EpisodeGrid(
                         episodeCount: vm.episodeCount,
@@ -265,23 +279,33 @@ struct AnimeDetailsView: View {
         }
     }
 
+    private var episodeHeader: some View {
+        HStack(alignment: .lastTextBaseline, spacing: 12) {
+            DetailsSectionHeader(
+                title: "Эпизоды",
+                action: episodesAction,
+                isCollapsed: Binding(
+                    get: { episodesCollapsed },
+                    set: { newValue in
+                        episodesCollapsed = newValue
+                        UserDefaults.standard.set(newValue, forKey: Self.episodesCollapsedKey(shikimoriId: vm.shikimoriId))
+                    }
+                )
+            )
+
+            if vm.canWatch {
+                OtherTranslationsButton(isPrimary: false) { showTranslations = true }
+            }
+        }
+    }
+
     // MARK: - Derived data
 
     private var episodesAction: String? {
         guard vm.episodeCount > 0 else { return nil }
-        if vm.uniqueStudiosCount > 0 {
-            return "Всего \(vm.episodeCount) · озвучка от \(vm.uniqueStudiosCount) \(studioWord(vm.uniqueStudiosCount))"
-        }
+        let count = vm.translations.options(for: vm.nextEpisodeToWatch).count
+        if count > 0 { return "Серия \(vm.nextEpisodeToWatch) · \(count) \(EpisodesLoader.translationWord(count))" }
         return "Всего \(vm.episodeCount)"
-    }
-
-    private func studioWord(_ count: Int) -> String {
-        let rem100 = count % 100
-        if rem100 >= 11 && rem100 <= 14 { return "студий" }
-        switch count % 10 {
-        case 1:       return "студии"
-        default:      return "студий"
-        }
     }
 
     private var screenshotOriginalURLs: [URL] {
@@ -293,22 +317,21 @@ struct AnimeDetailsView: View {
     // MARK: - Actions
 
     private func openEpisode(_ episode: Int) {
-        guard !vm.isPreparingPlayback, vm.canPlay(episode: episode) else { return }
-        Task {
-            await vm.preparePlayback(episode: episode)
-            // Episode sync with Shikimori — 85% threshold inside PlaybackSession,
-            // report arrives on episode transitions and on window close.
-            vm.session.onEpisodeWatched = { [weak vm] watchedEpisode in
-                guard let vm else { return }
-                Task { await vm.markEpisodeWatched(watchedEpisode) }
-            }
-            playerWindowCoordinator.open(session: vm.session) {
-                // After watching, markEpisodeWatched may already have posted the
-                // event (85% threshold in the player) — but if the player closed
-                // earlier, force a refresh here so a fresh userRate.episodes
-                // arrives from the network.
-                Task { await vm.load(forceRefresh: true) }
-            }
+        guard !vm.isAnons, !vm.isPreparingPlayback else { return }
+        vm.playback.watch(episode, availability: vm.episodeAvailability)
+    }
+
+    private func showPlayer() {
+        let session = vm.session
+        guard session.selectedSource != nil else { return }
+
+        session.onEpisodeWatched = { [weak vm] watchedEpisode in
+            guard let vm else { return }
+            Task { await vm.markEpisodeWatched(watchedEpisode) }
+        }
+
+        playerWindowCoordinator.open(session: session, catalog: vm.translations, auth: auth) {
+            Task { await vm.load(forceRefresh: true) }
         }
     }
 
@@ -327,7 +350,8 @@ struct AnimeDetailsView: View {
     /// for the rare race where it briefly stays mounted after detail reload.
     private func openDiscussionTopic() {
         NetworkLogStore.shared.logUIEvent(
-            "details_open_topic_tap anime_id=\(vm.shikimoriId) topic_id=\(vm.detail?.topicId.map(String.init) ?? "nil") has_callback=\(onOpenTopic != nil)"
+            "details_open_topic_tap anime_id=\(vm.shikimoriId) topic_id=\(vm.detail?.topicId.map(String.init) ?? "nil")"
+            + " has_callback=\(onOpenTopic != nil)"
         )
         guard let topicId = vm.detail?.topicId else {
             NetworkLogStore.shared.logUIEvent(

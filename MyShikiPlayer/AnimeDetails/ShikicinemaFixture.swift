@@ -1,0 +1,77 @@
+#if DEBUG
+import Foundation
+
+/// Local UI test with no signed-in user, Kodik episodes or external browser.
+final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
+  static let enabled = ProcessInfo.processInfo.arguments.contains("-shikicinema-ui-test")
+
+  @MainActor static let anime365Access: Anime365Subscription.Access = {
+    var saved = ProcessInfo.processInfo.arguments.contains("-anime365-saved") ? "fixture" : nil
+    return Anime365Subscription.Access(
+      load: { saved },
+      save: { token in
+        saved = token
+        return true
+      },
+      clear: {
+        saved = nil
+        return true
+      },
+      hasSubscription: { _ in ProcessInfo.processInfo.arguments.contains("-anime365-active") }
+    )
+  }()
+
+  @MainActor static func validate(_ option: TranslationOption) async throws {
+    guard option.provider == .anime365 else { return }
+    guard let token = anime365Access.load(), try await anime365Access.hasSubscription(token) else {
+      throw PlayerError.providerAuthFailed("Anime365")
+    }
+  }
+
+  func cachedSnapshot(id: Int, allowStale: Bool) -> AnimeDetailRepo.Snapshot? { nil }
+
+  func snapshot(
+    id: Int,
+    configuration: ShikimoriConfiguration,
+    kodikClient: KodikClient,
+    forceRefresh: Bool
+  ) async throws -> AnimeDetailRepo.Snapshot {
+    let json = #"{"id":1,"name":"Offline","russian":"Тестовый сериал","status":"released","episodes":3}"#
+    let detail = try JSONDecoder().decode(AnimeDetail.self, from: Data(json.utf8))
+
+    let kodik = KodikCatalogEntry(
+      translation: KodikTranslation(id: 7, title: "Студия", kind: .voice),
+      episodes: [1: "one", 3: "three"], fallbackLink: nil
+    )
+    let catalog = ProcessInfo.processInfo.arguments.contains("-with-kodik") ? [kodik] : []
+
+    return AnimeDetailRepo.Snapshot(
+      detail: detail, stats: nil, kodikCatalog: catalog, screenshots: [], videos: [], related: [], franchiseItems: []
+    )
+  }
+
+  func length(animeId: Int) async throws -> Int { 3 }
+
+  func page(animeId: Int, episode: Int, offset: Int) async throws -> ShikicinemaPage {
+    guard let url = URL(string: "https://ok.ru/videoembed/\(episode)") else { throw URLError(.badURL) }
+    let entry = ShikicinemaEntry(id: episode, url: url, kind: "озвучка", language: "ru", author: episode == 1 ? nil : "Студия")
+
+    return ShikicinemaPage(entries: [entry], nextOffset: nil, unsupportedCount: 0)
+  }
+
+  func anime365(animeId: Int, episode: Int) async throws -> Anime365Catalog.Episode? {
+    let rows = [
+      (7, "ru", "Студия"), (9, "ja", "Original"), (10, "en", "Studio B"), (11, "unknown", "Other"),
+      (8, "ru", "Дубляж"), (12, "en", "Studio A")
+    ]
+    let entries = rows.map { id, language, author in
+      ShikicinemaEntry(
+        id: id, url: URL(string: "https://smotret-anime.org/translations/embed/\(id)")!,
+        kind: [7: "субтитры", 9: "оригинал"][id] ?? "озвучка", language: language, author: author
+      )
+    }
+
+    return Anime365Catalog.Episode(count: 3, entries: episode <= 3 ? entries : [])
+  }
+}
+#endif

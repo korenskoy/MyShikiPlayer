@@ -3,15 +3,16 @@
 //  MyShikiPlayerTests
 //
 
+import Combine
 import XCTest
 @testable import MyShikiPlayer
 
 @MainActor
 final class SubtitleStoreTests: XCTestCase {
 
-  private var service: StubAnime365Service!
-  private var offsetStorage: SubtitleOffsetStorage!
-  private var store: SubtitleStore!
+  var service: StubAnime365Service!
+  var offsetStorage: SubtitleOffsetStorage!
+  var store: SubtitleStore!
   private var suiteName: String!
 
   override func setUp() {
@@ -64,6 +65,41 @@ final class SubtitleStoreTests: XCTestCase {
   }
 
   // MARK: - requestTracks()
+
+  func testKodikSearchAndBothSubtitleFormatsWorkWithoutAnime365Login() async throws {
+    let responses = [
+      "series": #"[{"id":3,"myAnimeListId":30}]"#,
+      "series/3": #"{"episodes":[{"id":31,"isActive":1,"episodeInt":1,"episodeType":"regular"}]}"#,
+      "episodes/31": #"{"id":31,"translations":[{"id":300,"type":"subru","typeKind":"sub","isActive":1}]}"#,
+      "translations/vtt/300": vttFixture,
+      "translations/ass/300": assFixture
+    ]
+    let transport = MockURLSession.make { request in
+      let url = try XCTUnwrap(request.url)
+      XCTAssertTrue(request.value(forHTTPHeaderField: "Authorization") == nil)
+      XCTAssertFalse(url.query?.removingPercentEncoding?.lowercased().contains("access_token") == true)
+
+      let body = try XCTUnwrap(responses[url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))])
+      let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+      return (response, Data(body.utf8))
+    }
+
+    let api = Anime365Service(session: transport, endpointStore: StubEndpointStore())
+    store = SubtitleStore(service: api, offsetStorage: offsetStorage, session: transport)
+    let session = PlaybackSession(sourceRegistry: SourceRegistry(adapters: [:]))
+    _ = await session.prepare(shikimoriId: 30, title: "Test")
+    session.select(source: source(.kodik, track: nil))
+    let attachment = store.attach(to: session)
+    defer { attachment.cancel() }
+
+    await store.requestTracks()
+    let track = try XCTUnwrap(store.availableTracks.first)
+    await store.selectTrack(track)
+
+    XCTAssertEqual(store.loadedCues.first?.text, "Line one.")
+    XCTAssertNotNil(store.loadedAssBytes)
+    XCTAssertNil(store.errorMessage)
+  }
 
   func testRequestTracksPopulatesAvailableTracks() async {
     service.result = .success(makeSearchResult(count: 2))
@@ -236,7 +272,7 @@ final class SubtitleStoreTests: XCTestCase {
 
   // MARK: - Helpers
 
-  private func setupStore(vttBody: String, assBody: String = assFixture) {
+  func setupStore(vttBody: String, assBody: String = assFixture) {
     let session = MockURLSession.make { request in
       let response = HTTPURLResponse(
         url: URL(string: "https://example.com")!,
@@ -262,7 +298,7 @@ final class SubtitleStoreTests: XCTestCase {
     await store.selectTrack(track)
   }
 
-  private func makeTrack(id: Int, withAss: Bool) -> SubtitleTrack {
+  func makeTrack(id: Int, withAss: Bool) -> SubtitleTrack {
     SubtitleTrack(
       id: id,
       language: .ru,
@@ -286,7 +322,7 @@ Format: Layer, Start, End, Style, Text
 Dialogue: 0,0:00:01.00,0:00:03.00,Default,Line one.
 """
 
-private let vttFixture = """
+let vttFixture = """
 WEBVTT
 
 1
@@ -313,9 +349,10 @@ Beta
 // MARK: - Stub service
 
 @MainActor
-private final class StubAnime365Service: Anime365ServicingProtocol {
+final class StubAnime365Service: Anime365ServicingProtocol {
   var result: Result<SubtitleSearchResult, Error> = .success(makeSearchResult(count: 0))
   private(set) var callCount = 0
+  var beforeReply: (() -> Void)?
 
   func searchSubtitles(
     shikimoriId: Int,
@@ -324,13 +361,14 @@ private final class StubAnime365Service: Anime365ServicingProtocol {
     checkAss: Bool
   ) async throws -> SubtitleSearchResult {
     callCount += 1
+    beforeReply?()
     return try result.get()
   }
 }
 
 // MARK: - Fixtures
 
-private func makeSearchResult(count: Int) -> SubtitleSearchResult {
+func makeSearchResult(count: Int) -> SubtitleSearchResult {
   let candidates = (0..<count).map { i in
     SubtitleCandidate(
       translationId: i + 1,

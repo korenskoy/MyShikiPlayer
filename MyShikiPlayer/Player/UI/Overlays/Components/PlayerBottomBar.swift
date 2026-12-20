@@ -2,10 +2,8 @@
 //  PlayerBottomBar.swift
 //  MyShikiPlayer
 //
-//  Bottom player bar (variant A). Reads data from session/engine; transport
-//  controls call engine methods; popover pills call session.select(source:) /
-//  session.selectEpisodeAndLoad. SUB/bell/pip/gear were dropped (per user's
-//  decision: when data is missing, hide the button).
+//  Transport controls drive the engine. Translation changes go through the
+//  same catalog and access flow as the title screen.
 //
 
 import AppKit
@@ -17,9 +15,8 @@ struct PlayerBottomBar: View {
     let accent: Color
     let onToggleFullscreen: () -> Void
 
-    @Environment(\.subtitlesAssembly) private var subtitlesAssembly
+    @Environment(PlaybackTranslations.self) private var translations
 
-    @State private var showingDub = false
     @State private var showingQuality = false
     @State private var showingSpeed = false
     @State private var showingEpisodes = false
@@ -30,43 +27,16 @@ struct PlayerBottomBar: View {
 
     private var currentEpisode: Int { currentSource?.episode ?? 1 }
 
-    /// Grouping key for the "DUB" pill: translation studio, or provider as a fallback.
-    private func dubKey(for source: PlaybackSession.MediaSource) -> String {
-        let trimmed = source.studioLabel?.trimmingCharacters(in: .whitespaces) ?? ""
-        return trimmed.isEmpty ? source.provider.rawValue.capitalized : trimmed
-    }
-
-    private var dubOptions: [StudioOption] {
-        // The DUB picker reads from `availableStudios` — those are the studios
-        // the source catalog knows about, including the ones we have not
-        // resolved yet. Resolution happens lazily inside `selectStudioAndLoad`
-        // when the user taps an entry.
-        session.availableStudios
-    }
-
-    private func qualityOptions(for studioId: Int?) -> [PlaybackSession.MediaSource] {
-        // Qualities of the current studio. Fall back to provider if studio is
-        // missing (single-source providers may not expose a studioId).
-        guard let current = currentSource else { return [] }
+    static func qualityOptions(
+        _ sources: [PlaybackSession.MediaSource], for current: PlaybackSession.MediaSource?
+    ) -> [PlaybackSession.MediaSource] {
+        guard let current else { return [] }
         var seen = Set<String>()
-        return session.availableSources.filter { src in
-            let matches: Bool
-            if let studioId, src.studioId == studioId {
-                matches = true
-            } else if studioId == nil, src.provider == current.provider, src.studioId == current.studioId {
-                matches = true
-            } else {
-                matches = false
-            }
-            guard matches, !seen.contains(src.qualityLabel) else { return false }
-            seen.insert(src.qualityLabel)
-            return true
-        }
-    }
 
-    private var dubValueText: String {
-        guard let current = currentSource else { return "—" }
-        return dubKey(for: current)
+        return sources.filter {
+            $0.provider == current.provider && $0.studioId == current.studioId
+                && $0.episode == current.episode && seen.insert($0.qualityLabel).inserted
+        }
     }
 
     private var qualityValueText: String {
@@ -78,8 +48,9 @@ struct PlayerBottomBar: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
+        HStack(alignment: .center, spacing: 8) {
             timecode
+                .fixedSize(horizontal: true, vertical: false)
 
             DSPlayerIconButton(icon: .skip10Back) {
                 engine.seek(delta: -10)
@@ -102,13 +73,18 @@ struct PlayerBottomBar: View {
 
             Spacer(minLength: 10)
 
-            dubPill
+            PlayerTranslationPill(translations: translations, currentSource: currentSource)
+                .disabled(translations.switching || session.isPreparing)
             qualityPill
+                .disabled(translations.switching || session.isPreparing)
+                .fixedSize(horizontal: true, vertical: false)
             speedPill
+                .fixedSize(horizontal: true, vertical: false)
 
-            PlayerSubtitleControls(engine: engine)
+            PlayerSubtitleControls()
 
             episodesButton
+                .disabled(translations.switching || session.isPreparing)
                 .help("Список эпизодов")
 
             DSPlayerIconButton(icon: .full, action: onToggleFullscreen)
@@ -130,7 +106,9 @@ struct PlayerBottomBar: View {
     }
 
     private var playPauseButton: some View {
-        Button(action: { engine.playOrPause() }) {
+        Button {
+            engine.playOrPause()
+        } label: {
             DSIcon(name: engine.isPlaying ? .pause : .play, size: 20, weight: .semibold)
                 .foregroundStyle(Color(hex: 0x0B0A0D))
                 .frame(width: 52, height: 52)
@@ -163,33 +141,12 @@ struct PlayerBottomBar: View {
                         }
                 )
             }
-            .frame(width: 90, height: 3)
+            .frame(height: 3)
+            .frame(minWidth: 42, idealWidth: 90, maxWidth: 90)
         }
     }
 
     // MARK: - Pills & popovers
-
-    private var dubPill: some View {
-        DSPlayerPill(label: "ДУБ", value: dubValueText, icon: .mic) {
-            showingDub.toggle()
-        }
-        .disabled(session.resolvingStudioId != nil)
-        .popover(isPresented: $showingDub, arrowEdge: .top) {
-            PlayerChoiceList(
-                header: "ОЗВУЧКА",
-                items: dubOptions,
-                titleFor: { $0.studioLabel },
-                subtitleFor: nil,
-                isSelected: { studio in
-                    studio.studioId == currentSource?.studioId
-                },
-                onSelect: { studio in
-                    showingDub = false
-                    Task { await session.selectStudioAndLoad(studioId: studio.studioId) }
-                }
-            )
-        }
-    }
 
     private var qualityPill: some View {
         DSPlayerPill(label: qualityValueText, value: nil, icon: nil) {
@@ -198,7 +155,7 @@ struct PlayerBottomBar: View {
         .popover(isPresented: $showingQuality, arrowEdge: .top) {
             PlayerChoiceList(
                 header: "КАЧЕСТВО",
-                items: qualityOptions(for: currentSource?.studioId),
+                items: Self.qualityOptions(session.availableSources, for: currentSource),
                 titleFor: { $0.qualityLabel },
                 subtitleFor: nil,
                 isSelected: { $0.qualityLabel == currentSource?.qualityLabel },
@@ -242,6 +199,43 @@ struct PlayerBottomBar: View {
                     showingEpisodes = false
                     Task { await session.selectEpisodeAndLoad(ep) }
                 }
+            )
+        }
+    }
+}
+
+// Keep catalog lookup and label formatting independent of the playback clock.
+private struct PlayerTranslationPill: View {
+    let translations: PlaybackTranslations
+    let currentSource: PlaybackSession.MediaSource?
+    @State private var showing = false
+
+    var body: some View {
+        let selected = translations.selected
+        let source = selected?.sourceTitle ?? currentSource?.provider.rawValue.capitalized ?? "—"
+        let summary = selected?.fullTitle ?? source
+
+        ViewThatFits(in: .horizontal) {
+            if let selected {
+                DSPlayerPill(label: "ПЕРЕВОД", value: "\(source) · \(selected.title)", icon: .mic) {
+                    showing.toggle()
+                }
+            }
+            DSPlayerPill(label: source, value: selected?.title, icon: .mic) { showing.toggle() }
+        }
+        .accessibilityLabel("Перевод")
+        .accessibilityValue(summary)
+        .accessibilityIdentifier("translation.player")
+        .help(summary)
+        .popover(isPresented: $showing, arrowEdge: .top) {
+            TranslationChoiceList(
+                options: translations.options, selected: selected,
+                loading: translations.loading, failed: translations.failed, onRetry: translations.retry,
+                onSelect: { option in
+                    showing = false
+                    translations.select(option)
+                },
+                inPlayer: true
             )
         }
     }

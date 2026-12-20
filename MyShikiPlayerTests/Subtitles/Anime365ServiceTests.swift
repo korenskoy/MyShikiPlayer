@@ -24,10 +24,10 @@ private func jsonData(_ value: Any) -> Data {
 // MARK: - Stub endpoint store
 
 @MainActor
-private final class StubEndpointStore: SubtitleEndpointStore {
+final class StubEndpointStore: SubtitleEndpointStore {
   private let config: SubtitleEndpointConfig
 
-  init(config: SubtitleEndpointConfig) {
+  init(config: SubtitleEndpointConfig = mockEndpointConfig()) {
     self.config = config
     let tmpURL = URL(fileURLWithPath: NSTemporaryDirectory())
       .appendingPathComponent(UUID().uuidString)

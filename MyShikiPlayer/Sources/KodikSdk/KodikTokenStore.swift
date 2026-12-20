@@ -6,7 +6,7 @@
 import Foundation
 import Security
 
-/// Keychain storage for the user-supplied Kodik API token (no iCloud sync).
+/// Keychain storage for provider tokens in separate accounts (no iCloud sync).
 /// Shape mirrors `ShikimoriOAuthCredentialStore`, but the API is non-throwing:
 /// a Keychain hiccup must never break playback setup or the Settings screen,
 /// so failures are logged and reported as `nil` / `false`.
@@ -15,6 +15,7 @@ import Security
 /// was resolved from.
 struct KodikTokenStore: Sendable {
     static let shared = KodikTokenStore()
+    static let anime365 = KodikTokenStore(account: "anime365.accessToken")
 
     private let service: String
     private let account: String
@@ -107,7 +108,7 @@ struct KodikTokenStore: Sendable {
         // Callers are synchronous and non-isolated; hop to the main actor
         // without blocking them.
         Task { @MainActor in
-            NetworkLogStore.shared.logAppError("kodik_token_store \(message)")
+            NetworkLogStore.shared.logAppError("provider_token_store \(message)")
         }
     }
 }

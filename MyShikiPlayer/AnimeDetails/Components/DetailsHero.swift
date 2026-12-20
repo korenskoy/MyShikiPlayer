@@ -14,6 +14,7 @@ struct DetailsHero: View {
     @Environment(\.appTheme) private var theme
     @ObservedObject var vm: AnimeDetailsViewModel
     let onWatch: () -> Void
+    let onShowTranslations: () -> Void
     let onToggleFavorite: () -> Void
     let onOpenOnShikimori: () -> Void
     let onCopyLink: () -> Void
@@ -165,9 +166,12 @@ struct DetailsHero: View {
                         .font(.dsMono(14, weight: .bold))
                         .foregroundStyle(scoreColor(Double(score) ?? 0))
                 }
+
+                Text("·").foregroundStyle(theme.fg3)
             }
-            Text("·").foregroundStyle(theme.fg3)
-            Text("**\(vm.episodeCount)** эпизодов")
+
+            let count = vm.episodeCount
+            Text("**\(count)** \(EpisodesLoader.episodeWord(count))")
                 .font(.dsBody(14))
                 .foregroundStyle(theme.fg2)
             if let duration = vm.detail?.duration, duration > 0 {
@@ -188,31 +192,37 @@ struct DetailsHero: View {
 
     private var actionsRow: some View {
         HStack(spacing: 10) {
-            // Announcement titles have not aired yet — hide player and dub
-            // picker, keep only status (e.g. "Planned"), favorites, and links.
             if !vm.isAnons {
-                DSButton(
-                    vm.isPreparingPlayback
-                        ? "Открываем эпизод \(vm.nextEpisodeToWatch)…"
-                        : (vm.canWatch ? "Смотреть эпизод \(vm.nextEpisodeToWatch)" : "Нет доступных источников"),
-                    variant: .primary,
-                    size: .large,
-                    icon: .play,
-                    isLoading: vm.isPreparingPlayback,
-                    action: onWatch
-                )
-                .disabled(!vm.canWatch)
-                .opacity(vm.canWatch ? 1 : 0.5)
-                .help(vm.canWatch ? "Открыть плеер" : "Нет доступных источников для просмотра")
+                if vm.canWatch {
+                    DSButton(
+                        vm.isPreparingPlayback
+                            ? "Открываем эпизод \(vm.nextEpisodeToWatch)…"
+                            : "Смотреть эпизод \(vm.nextEpisodeToWatch)",
+                        size: .large,
+                        icon: .play,
+                        isLoading: vm.isPreparingPlayback,
+                        action: onWatch
+                    )
+                    .accessibilityIdentifier("translation.watch")
+                    .help("Открыть плеер")
+                } else {
+                    OtherTranslationsButton(isPrimary: true, action: onShowTranslations)
+                }
             }
 
             statusButton
 
-            if !vm.isAnons {
+            if !vm.isAnons && vm.hasTranslationPicker {
                 studioButton
             }
 
-            iconButton(name: .heart, active: vm.isFavorite, disabled: vm.isUpdatingFavorite, help: vm.isFavorite ? "Убрать из избранного" : "В избранное", action: onToggleFavorite)
+            iconButton(
+                name: .heart,
+                active: vm.isFavorite,
+                disabled: vm.isUpdatingFavorite,
+                help: vm.isFavorite ? "Убрать из избранного" : "В избранное",
+                action: onToggleFavorite
+            )
 
             iconButton(
                 name: linkCopiedFlash ? .check : .link,
@@ -253,10 +263,12 @@ struct DetailsHero: View {
         .disabled(disabled)
         .help(help)
     }
+}
 
-    // MARK: - Helpers
+// MARK: - Helpers
 
-    private var heroURL: URL? {
+private extension DetailsHero {
+    var heroURL: URL? {
         // Take from the VM: it already prefers GraphQL (canonical URLs),
         // falls back to REST, and filters out missing_preview.
         // WARNING: no logUIEvent here — this computed property is called from
@@ -265,18 +277,18 @@ struct DetailsHero: View {
         vm.posterURL
     }
 
-    private var seasonLabel: String? {
+    var seasonLabel: String? {
         guard let raw = vm.detail?.airedOn ?? vm.detail?.releasedOn, raw.count >= 4 else { return nil }
         return String(raw.prefix(4))
     }
 
-    private var genresString: String? {
+    var genresString: String? {
         let names = (vm.detail?.genres ?? []).compactMap { $0.russian ?? $0.name }
         guard !names.isEmpty else { return nil }
         return names.prefix(3).joined(separator: " · ")
     }
 
-    private func statusLabel(_ raw: String) -> String {
+    func statusLabel(_ raw: String) -> String {
         switch raw {
         case "ongoing":  return "Онгоинг"
         case "released": return "Вышло"
@@ -286,7 +298,7 @@ struct DetailsHero: View {
         }
     }
 
-    private func ratingLabel(_ raw: String) -> String {
+    func ratingLabel(_ raw: String) -> String {
         switch raw.lowercased() {
         case "g":       return "G"
         case "pg":      return "PG"
@@ -298,11 +310,10 @@ struct DetailsHero: View {
         }
     }
 
-    private func scoreColor(_ value: Double) -> Color {
+    func scoreColor(_ value: Double) -> Color {
         if value >= 9 { return theme.accent }
         if value >= 8 { return theme.warn }
         if value >= 7 { return theme.good }
         return theme.fg2
     }
-
 }

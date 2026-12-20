@@ -71,6 +71,7 @@ struct Anime365Translation: Codable, Sendable {
   let type: String
   let typeKind: String
   let typeLang: String?
+  let qualityType: String?
   let isActive: Int
   let title: String?
   let authorsSummary: String?
@@ -80,6 +81,7 @@ struct Anime365Translation: Codable, Sendable {
     case type
     case typeKind
     case typeLang
+    case qualityType
     case isActive
     case title
     case authorsSummary

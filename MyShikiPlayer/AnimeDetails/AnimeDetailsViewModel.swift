@@ -21,12 +21,12 @@ final class AnimeDetailsViewModel: ObservableObject {
     @Published private(set) var state: AnimeDetailsLoadState = .idle
     @Published private(set) var detail: AnimeDetail?
     @Published private(set) var stats: GraphQLAnimeStatsEntry?
-    @Published private(set) var catalogEntries: [KodikCatalogEntry] = []
+    var catalogEntries: [KodikCatalogEntry] { translations.kodik }
     @Published private(set) var related: [AnimeListItem] = []
     @Published private(set) var franchiseItems: [AnimeListItem] = []
     @Published private(set) var allScreenshots: [AnimeScreenshotREST] = []
     @Published private(set) var allVideos: [AnimeVideoREST] = []
-    @Published private(set) var selectedTranslationId: Int?
+    var selectedTranslationId: Int? { translations.selected(for: nextEpisodeToWatch)?.studioId }
     @Published private(set) var userStatus: String?
     @Published private(set) var userScore: Int?
     @Published private(set) var userRateId: Int?
@@ -34,7 +34,9 @@ final class AnimeDetailsViewModel: ObservableObject {
     @Published private(set) var isFavorite: Bool = false
     @Published private(set) var isUpdatingList: Bool = false
     @Published private(set) var isUpdatingFavorite: Bool = false
-    @Published private(set) var isPreparingPlayback: Bool = false
+    var isPreparingPlayback: Bool { playback.switching || session.isPreparing }
+    let translations: TranslationCatalog
+    let playback: PlaybackTranslations
 
     let shikimoriId: Int
     let session: PlaybackSession
@@ -43,10 +45,6 @@ final class AnimeDetailsViewModel: ObservableObject {
     private let kodikClient: KodikClient
     private let repository: AnimeDetailsRepository
     private let mutations: UserRateMutating
-
-    /// Cross-title "remember last studio" memory + preferred-translation
-    /// resolver lives here (Phase 4 split — keeps the picker rule in one place).
-    private let studioPicker = StudioPickerVM()
 
     /// Timestamp of the last successful local user_rate mutation. Used by
     /// `apply(snapshot:)` to detect a stale-GET-after-PATCH race: when the
@@ -61,6 +59,7 @@ final class AnimeDetailsViewModel: ObservableObject {
         configuration: ShikimoriConfiguration,
         currentUserId: Int?,
         session: PlaybackSession? = nil,
+        translationClient: ShikicinemaServing? = nil,
         kodikClient: KodikClient = .init(),
         repository: AnimeDetailsRepository = AnimeDetailRepo.shared,
         mutations: UserRateMutating = UserRateMutationService.shared
@@ -68,7 +67,14 @@ final class AnimeDetailsViewModel: ObservableObject {
         self.shikimoriId = shikimoriId
         self.configuration = configuration
         self.currentUserId = currentUserId
-        self.session = session ?? PlaybackSession()
+        let session = session ?? PlaybackSession()
+        self.session = session
+        let catalog = TranslationCatalog(
+            animeId: shikimoriId, userId: currentUserId, client: translationClient ?? session.videoClient
+        )
+        self.translations = catalog
+        self.playback = PlaybackTranslations(catalog: catalog, session: session, inPlayer: false)
+        session.onTranslationChange = { [weak catalog] option in catalog?.remember(option) }
         self.kodikClient = kodikClient
         self.repository = repository
         self.mutations = mutations
@@ -87,40 +93,23 @@ final class AnimeDetailsViewModel: ObservableObject {
         detail?.blocksPlaybackBecauseAnon ?? false
     }
 
-    /// Max episodes for the grid. Taken from Kodik catalog if available, otherwise fallback.
-    var episodeCount: Int {
-        EpisodesLoader.episodeCount(
-            catalogEntries: catalogEntries,
-            selectedTranslationId: selectedTranslationId,
-            detail: detail,
-            userEpisodesWatched: userEpisodesWatched
-        )
+    var episodeCount: Int { translations.episodeCount }
+
+    var catalogEpisode: Int? {
+        guard let detail, !isAnons else { return nil }
+        return max(1, min(userEpisodesWatched + 1, detail.episodeCountForPickerFallback ?? 10_000))
     }
 
-    /// Episodes confirmed available in Kodik (for the "has/missing" grid markup).
-    var episodesWithSources: Set<Int> {
-        EpisodesLoader.episodesWithSources(
-            catalogEntries: catalogEntries,
-            selectedTranslationId: selectedTranslationId
-        )
-    }
-
-    var uniqueStudiosCount: Int {
-        EpisodesLoader.uniqueStudiosCount(catalogEntries: catalogEntries)
-    }
-
-    /// The catalog is "known" once a detail snapshot has been applied.
-    /// An empty catalog from a failed Kodik fetch is indistinguishable from a
-    /// genuinely empty one at this layer, so consumers stay optimistic before
-    /// this point and treat an empty result as "nothing to watch" after it.
     var isCatalogKnown: Bool { detail != nil }
 
     var episodeAvailability: EpisodeAvailability {
-        EpisodeAvailability(isKnown: isCatalogKnown, episodes: episodesWithSources)
+        translations.availability
     }
 
-    /// False only when the catalog is known and no episode of the selected
-    /// translation has a source. Stays optimistic while the catalog loads.
+    var hasTranslationPicker: Bool {
+        canWatch || !translations.failed.isEmpty || !translations.loading.isEmpty
+    }
+
     var canWatch: Bool { episodeAvailability.hasPlayable }
 
     func canPlay(episode: Int) -> Bool { episodeAvailability.canPlay(episode) }
@@ -161,17 +150,8 @@ final class AnimeDetailsViewModel: ObservableObject {
     }
 
     /// Next episode for the "Watch" button (userEpisodesWatched + 1, clamped).
-    /// Skips ahead to the next episode that actually has a source, and wraps
-    /// to the earliest one when nothing later is available.
-    var nextEpisodeToWatch: Int {
-        let next = max(1, min(userEpisodesWatched + 1, episodeCount))
-        let availability = episodeAvailability
-        guard availability.isKnown, !availability.episodes.isEmpty else { return next }
-        if availability.episodes.contains(next) { return next }
-        return availability.episodes.filter { $0 >= next }.min()
-            ?? availability.episodes.min()
-            ?? next
-    }
+    /// Skip a gap only when neither catalog offers that episode.
+    var nextEpisodeToWatch: Int { translations.nextEpisode }
 
     // MARK: - Load
 
@@ -215,7 +195,6 @@ final class AnimeDetailsViewModel: ObservableObject {
 
         detail = snapshot.detail
         stats = snapshot.stats
-        catalogEntries = snapshot.kodikCatalog
         allScreenshots = snapshot.screenshots
         allVideos = snapshot.videos
         related = snapshot.related
@@ -252,8 +231,11 @@ final class AnimeDetailsViewModel: ObservableObject {
 
         isFavorite = snapshot.detail.favoured ?? false
 
-        selectedTranslationId = resolvePreferredTranslationId()
-        persistStudioName(forTranslationId: selectedTranslationId)
+        translations.update(
+            title: title, kodik: snapshot.kodikCatalog,
+            fallbackCount: snapshot.detail.episodeCountForPickerFallback ?? max(12, userEpisodesWatched + 4),
+            episode: catalogEpisode ?? 1
+        )
     }
 
     // MARK: - User rate mutations
@@ -328,6 +310,7 @@ final class AnimeDetailsViewModel: ObservableObject {
             userScore = nil
             userEpisodesWatched = 0
         }
+        translations.updateAvailability(for: catalogEpisode ?? 1)
         lastLocalUserRateMutationAt = Date()
     }
 
@@ -397,42 +380,5 @@ final class AnimeDetailsViewModel: ObservableObject {
         } catch {
             NetworkLogStore.shared.logAppError("details_favorite_toggle_failed \(error.localizedDescription)")
         }
-    }
-
-    // MARK: - Translations / playback
-
-    func selectTranslation(_ id: Int?) {
-        selectedTranslationId = id
-        persistStudioName(forTranslationId: id)
-    }
-
-    private func resolvePreferredTranslationId() -> Int? {
-        studioPicker.resolvePreferredTranslationId(
-            catalogEntries: catalogEntries,
-            sessionPreferred: session.preferredTranslationId,
-            currentlySelected: selectedTranslationId
-        )
-    }
-
-    private func persistStudioName(forTranslationId id: Int?) {
-        studioPicker.persistStudioName(forTranslationId: id, in: catalogEntries)
-    }
-
-    /// Prepares PlaybackSession for the given episode. Only calls prepare +
-    /// select + load source. Opening the NSWindow is done by the caller
-    /// (PlayerWindowCoordinator) — AppKit is not pulled in here.
-    func preparePlayback(episode: Int) async {
-        guard let detail, canPlay(episode: episode) else { return }
-        isPreparingPlayback = true
-        defer { isPreparingPlayback = false }
-        await session.prepare(
-            shikimoriId: shikimoriId,
-            title: detail.russian?.nilIfEmpty ?? detail.name,
-            episode: episode,
-            preferredTranslationId: selectedTranslationId,
-            availableEpisodes: Array(1...episodeCount)
-        )
-        _ = session.ensureSelectedSource()
-        session.loadSelectedSource(autoPlay: false)
     }
 }

@@ -17,28 +17,18 @@ struct KodikAdapter: SourceAdapter {
 
     func resolve(request: SourceResolutionRequest) async throws -> SourceResolutionResult {
         let preferredTranslationText = request.preferredTranslationId.map { String($0) } ?? "nil"
-        await log("resolve_start shikimori_id=\(request.shikimoriId) episode=\(request.episode) preferred_translation=\(preferredTranslationText)")
+        await log(
+            "resolve_start shikimori_id=\(request.shikimoriId) episode=\(request.episode)"
+            + " preferred_translation=\(preferredTranslationText)"
+        )
 
         let materials = try await loadCatalog(shikimoriId: request.shikimoriId)
         let ordered = orderedMaterials(materials, preferred: request.preferredTranslationId)
         await log("resolve_order preferred_translation=\(preferredTranslationText) total=\(ordered.count)")
 
-        // Build the full DUB-picker list up front — it has zero network cost
-        // (data already in catalog) and lets the player surface every studio
-        // even before its streams are resolved.
-        let studios = ordered.map { material in
-            StudioOption(
-                provider: provider,
-                studioId: material.translation.id,
-                studioLabel: material.translation.title
-            )
-        }
-
-        // Resolve only the first material with an episode link for this episode.
-        // The remaining studios stay in `studios` and are resolved on demand
-        // via `resolveStudio(...)` when the user actually picks them.
         var lastFatalError: PlayerError?
         for material in ordered {
+            if request.provider == .kodik, material.translation.id != request.preferredTranslationId { continue }
             guard let episodeLink = material.link(for: request.episode) else {
                 await log("resolve_skip translation_id=\(material.translation.id) reason=no_episode_link")
                 continue
@@ -51,9 +41,9 @@ struct KodikAdapter: SourceAdapter {
                 }
                 await log(
                     "resolve_ok primary_translation_id=\(material.translation.id)"
-                    + " streams=\(streams.count) studios_total=\(studios.count)"
+                    + " streams=\(streams.count)"
                 )
-                return SourceResolutionResult(streams: streams, studios: studios)
+                return SourceResolutionResult(streams: streams)
             } catch let kodikError as KodikSourceError {
                 let mapped = Self.mapToPlayerError(kodikError)
                 await log(
@@ -87,42 +77,6 @@ struct KodikAdapter: SourceAdapter {
 
         await log("resolve_fail reason=no_streams")
         throw PlayerError.noStreamFound
-    }
-
-    func resolveStudio(
-        request: SourceResolutionRequest,
-        studioId: Int
-    ) async throws -> [SourceStream] {
-        await log(
-            "resolve_studio_start shikimori_id=\(request.shikimoriId)"
-            + " episode=\(request.episode) studio_id=\(studioId)"
-        )
-        let materials = try await loadCatalog(shikimoriId: request.shikimoriId)
-        guard let material = materials.first(where: { $0.translation.id == studioId }) else {
-            await log("resolve_studio_fail studio_id=\(studioId) reason=not_in_catalog")
-            throw PlayerError.noStreamFound
-        }
-        guard let episodeLink = material.link(for: request.episode) else {
-            await log("resolve_studio_fail studio_id=\(studioId) reason=no_episode_link")
-            throw PlayerError.noStreamFound
-        }
-        do {
-            let streams = try await resolveStreams(for: material, episodeLink: episodeLink)
-            if streams.isEmpty {
-                await log("resolve_studio_fail studio_id=\(studioId) reason=empty_streams")
-                throw PlayerError.noStreamFound
-            }
-            await log("resolve_studio_ok studio_id=\(studioId) streams=\(streams.count)")
-            return streams
-        } catch let kodikError as KodikSourceError {
-            let mapped = Self.mapToPlayerError(kodikError)
-            await log(
-                "resolve_studio_fail studio_id=\(studioId)"
-                + " kind=\(Self.diagnosticName(for: kodikError))"
-                + " mapped=\(Self.diagnosticName(for: mapped))"
-            )
-            throw mapped
-        }
     }
 
     private func loadCatalog(shikimoriId: Int) async throws -> [KodikCatalogEntry] {

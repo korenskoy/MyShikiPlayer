@@ -24,23 +24,33 @@ struct SettingsView: View {
 
     let onSignOut: () -> Void
     let onClose: () -> Void
+    var onAnime365Connected: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    appearanceSection
-                    hostsSection
-                    playerSection
-                    subtitlesSection
-                    diagnosticsSection
-                    updatesSection
-                    cacheSection
-                    accountSection
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
+                        appearanceSection
+                        hostsSection
+                        playerSection
+                        Anime365SettingsSection(onConnected: onAnime365Connected)
+                            .id("anime365")
+                        subtitlesSection
+                        diagnosticsSection
+                        updatesSection
+                        cacheSection
+                        accountSection
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(24)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .onAppear {
+                    if onAnime365Connected != nil {
+                        proxy.scrollTo("anime365", anchor: UnitPoint(x: 0.5, y: 0.08))
+                    }
+                }
             }
         }
         .frame(minWidth: 520, minHeight: 560)
@@ -71,6 +81,7 @@ struct SettingsView: View {
             .buttonStyle(.plain)
             .keyboardShortcut(.escape, modifiers: [])
             .help("Закрыть (Esc)")
+            .accessibilityIdentifier("settings.close")
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
@@ -227,7 +238,7 @@ struct SettingsView: View {
     private var subtitlesSection: some View {
         SettingsSection(
             title: "Субтитры",
-            description: "Настройки субтитров из Anime365: язык, студийный стиль и собственное оформление.",
+            description: "Язык и оформление субтитров.",
             isCollapsed: $subtitlesSectionCollapsed
         ) {
             SubtitleSettingsView(settings: SubtitleSettings.shared)

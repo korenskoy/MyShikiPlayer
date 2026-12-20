@@ -15,6 +15,8 @@ import SwiftUI
 
 struct PlayerView: View {
     @ObservedObject var session: PlaybackSession
+    @State private var translations: PlaybackTranslations
+    let auth: ShikimoriAuthController
     @Environment(\.dismiss) private var dismiss
     let onRequestClose: (() -> Void)?
 
@@ -27,7 +29,9 @@ struct PlayerView: View {
     @State private var subtitlesCancellable: AnyCancellable?
     @AppStorage("player.alwaysOnTop") private var alwaysOnTop: Bool = false
 
-    init(session: PlaybackSession, onRequestClose: (() -> Void)? = nil) {
+    init(session: PlaybackSession, catalog: TranslationCatalog, auth: ShikimoriAuthController, onRequestClose: (() -> Void)? = nil) {
+        self.auth = auth
+        _translations = State(initialValue: PlaybackTranslations(catalog: catalog, session: session, inPlayer: true))
         self.session = session
         self.onRequestClose = onRequestClose
     }
@@ -63,6 +67,14 @@ struct PlayerView: View {
             }
         }
         .environment(\.subtitlesAssembly, subtitlesAssembly)
+        .environment(translations)
+        .modifier(TranslationPrompts(playback: translations, auth: auth, onSignOut: requestClose))
+        .task(id: translations.catalog.includesAnime365 ? session.currentEpisode : nil) {
+            await translations.catalog.load(session.currentEpisode)
+        }
+        .onChange(of: translations.catalog.availableEpisodes, initial: true) { _, episodes in
+            session.updateAvailableEpisodes(episodes)
+        }
         .playerShortcuts(session: session) {
             requestClose()
         }
@@ -86,6 +98,9 @@ struct PlayerView: View {
             syncWindowLevel()
         }
         .onAppear {
+            session.onEpisodeFailure = { [weak translations] episode, error in
+                translations?.handleEpisodeFailure(episode, error)
+            }
             appIsActive = NSApp.isActive
             revealOverlayAndScheduleHide()
             subtitlesCancellable = subtitlesAssembly.store.attach(to: session)
@@ -130,6 +145,7 @@ struct PlayerView: View {
         .onDisappear {
             cancelAutoHide()
             subtitlesCancellable = nil
+            session.onEpisodeFailure = nil
             // Save the position BEFORE stopAndUnload: it zeroes
             // engine.currentTime, and the last seconds watched since the
             // periodic flush would be lost (persistProgress itself refuses to
@@ -137,7 +153,7 @@ struct PlayerView: View {
             session.saveProgressSnapshot()
             session.engine.stopAndUnload()
         }
-        .frame(minWidth: 1200, minHeight: 760)
+        .frame(minWidth: 960, minHeight: 620)
     }
 
     /// Background layer: video + tap for pause/play + hover trigger.

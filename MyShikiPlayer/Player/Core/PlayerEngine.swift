@@ -35,6 +35,7 @@ final class PlayerEngine: ObservableObject {
     private var noSleepAssertion: NSObjectProtocol?
     private var autoplayPending = false
     private var pendingSeekSeconds: Double?
+    private var replacement: CheckedContinuation<Bool, Never>?
     private weak var hostWindow: NSWindow?
     /// Window hosting the player sheet; used for autoplay, key-window and fullscreen logic.
     var playerHostWindow: NSWindow? { hostWindow }
@@ -81,22 +82,18 @@ final class PlayerEngine: ObservableObject {
     }
 
     func load(url: URL, autoPlay: Bool) {
-        let item = AVPlayerItem(url: url)
+        load(AVPlayerItem(url: url), autoPlay: autoPlay)
+    }
+
+    private func load(_ item: AVPlayerItem, autoPlay: Bool, resumeAt: Double? = nil) {
+        finishReplacement(false)
         player.replaceCurrentItem(with: item)
         isBuffering = true
         lastLoadError = nil
         autoplayPending = autoPlay
-        pendingSeekSeconds = nil
-        // The flag belongs to the item that just went away. Left true, a seek
-        // issued before the new item reports `.readyToPlay` would be applied
-        // straight to it instead of being queued — that is how a next episode
-        // could start at the previous one's end position.
+        pendingSeekSeconds = resumeAt
+        // A new item must not inherit the previous episode's ready flag or watched threshold.
         canStartPlayback = false
-        // Reset progress immediately: until the new item is ready and the
-        // periodic observer ticks, currentTime/duration would otherwise hold
-        // the *previous* episode's end position. Anything reading them in that
-        // window (resume, watched-threshold reporting) would act on stale data
-        // — e.g. mark a just-opened next episode as fully watched.
         currentTime = 0
         duration = 0
         if autoPlay {
@@ -151,6 +148,7 @@ final class PlayerEngine: ObservableObject {
     }
 
     func stopAndUnload() {
+        finishReplacement(false)
         autoplayPending = false
         pendingSeekSeconds = nil
         player.pause()
@@ -163,15 +161,11 @@ final class PlayerEngine: ObservableObject {
     }
 
     func playOrPause() {
-        isPlaying ? pause() : play()
+        if isPlaying { pause() } else { play() }
     }
 
-    /// Optimistic seek: requests are dispatched with infinite tolerance so
-    /// AVFoundation snaps to the nearest already-available keyframe / HLS
-    /// segment boundary. The call returns instantly even when the target
-    /// region is not yet buffered — sub-second accuracy is fine for 24 fps
-    /// anime, and the win is that scrubbing, ±N shortcuts, resume and
-    /// skip-intro never block on download.
+    /// Queue the exact resume position until a new item is ready.
+    /// Interactive seeks can snap to a buffered keyframe.
     func seek(seconds: Double) {
         let requested = max(0, seconds)
         let target = duration > 0 ? min(duration, requested) : requested
@@ -195,13 +189,9 @@ final class PlayerEngine: ObservableObject {
         NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] note in
-                guard let self else { return }
-                if let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError {
-                    self.lastLoadError = error.localizedDescription
-                } else {
-                    self.lastLoadError = "Playback failed to end"
-                }
-                self.isPlaying = false
+                guard let self, let failed = note.object as? AVPlayerItem, failed === self.player.currentItem else { return }
+
+                self.reportFailure(note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError)
             }
             .store(in: &cancellables)
 
@@ -252,6 +242,19 @@ final class PlayerEngine: ObservableObject {
             .store(in: &cancellables)
     }
 
+    // AVFoundation descriptions can include signed media URLs.
+    private func reportFailure(_ error: NSError?) {
+        isBuffering = false
+        isPlaying = false
+        if replacement != nil {
+            finishReplacement(false)
+            return
+        }
+
+        lastLoadError = error.map { "Не удалось воспроизвести видео (код \($0.code))." }
+            ?? "Не удалось воспроизвести видео."
+    }
+
     private static func loadPersistedVolume() -> Float {
         let stored = UserDefaults.standard.object(forKey: PersistedKey.volume) as? Double
         guard let stored else { return 0.8 }
@@ -268,18 +271,18 @@ final class PlayerEngine: ObservableObject {
 
     private func applySeek(seconds: Double) {
         let time = CMTime(seconds: seconds, preferredTimescale: 600)
-        player.seek(
-            to: time,
-            toleranceBefore: .positiveInfinity,
-            toleranceAfter: .positiveInfinity
-        ) { [weak self] _ in
+        let item = player.currentItem
+        // A position restored on a new stream must not snap to a distant HLS boundary.
+        let tolerance: CMTime = pendingSeekSeconds == nil ? .positiveInfinity : .zero
+        player.seek(to: time, toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] finished in
             // AVFoundation does not promise a queue for this completion, so the
             // hop is mandatory: `pendingSeekSeconds` and `isBuffering` are
             // @Published on a @MainActor type, and publishing them off-main can
             // drive a SwiftUI update from the wrong thread.
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.player.currentItem === item else { return }
                 self.pendingSeekSeconds = nil
+                self.finishReplacement(finished)
                 if self.player.timeControlStatus != .waitingToPlayAtSpecifiedRate {
                     self.isBuffering = false
                 }
@@ -300,6 +303,8 @@ final class PlayerEngine: ObservableObject {
     }
 
     private func bindCurrentItem(_ item: AVPlayerItem?) {
+        guard player.currentItem === item else { return }
+
         itemCancellables.removeAll()
         canStartPlayback = false
         // Wipe any error left over from the previous item so a delayed
@@ -320,14 +325,15 @@ final class PlayerEngine: ObservableObject {
                 guard self.player.currentItem === item else { return }
                 self.canStartPlayback = status == .readyToPlay
                 if status == .readyToPlay {
+                    let duration = item.duration.seconds
+                    self.duration = duration.isFinite ? duration : 0
                     if let pendingSeekSeconds = self.pendingSeekSeconds {
-                        self.applySeek(seconds: pendingSeekSeconds)
+                        self.seek(seconds: pendingSeekSeconds)
                     }
                     self.tryFulfillPendingAutoplay()
                 }
                 if status == .failed {
-                    self.lastLoadError = item.error?.localizedDescription ?? "Failed to load media item"
-                    self.isPlaying = false
+                    self.reportFailure(item.error as NSError?)
                 }
             }
             .store(in: &itemCancellables)
@@ -338,5 +344,49 @@ final class PlayerEngine: ObservableObject {
                 self?.isBuffering = true
             }
             .store(in: &itemCancellables)
+    }
+}
+
+extension PlayerEngine {
+    // Keep the old AVPlayerItem until the replacement proves it can play.
+    func switchStream(to url: URL) async throws {
+        guard let old = player.currentItem else { return }
+
+        let position = pendingSeekSeconds ?? currentTime
+        let resume = autoplayPending || player.rate != 0
+        let next = AVPlayerItem(url: url)
+        player.pause()
+        load(next, autoPlay: false, resumeAt: position)
+        let timeout = Task { [weak self] in
+            try await Task.sleep(for: .seconds(25))
+            self?.finishReplacement(false)
+        }
+        defer { timeout.cancel() }
+
+        let ready = await withTaskCancellationHandler {
+            await withCheckedContinuation { replacement = $0 }
+        } onCancel: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.player.currentItem === next else { return }
+                self.finishReplacement(false)
+            }
+        }
+
+        guard player.currentItem === next else { throw CancellationError() }
+        if !ready || Task.isCancelled {
+            load(old, autoPlay: resume, resumeAt: position)
+            try Task.checkCancellation()
+            throw PlayerError.streamBuildFailed("Вернули предыдущий перевод.")
+        }
+
+        if resume {
+            autoplayPending = true
+            tryFulfillPendingAutoplay()
+        }
+    }
+
+    private func finishReplacement(_ ready: Bool) {
+        replacement?.resume(returning: ready)
+        replacement = nil
     }
 }

@@ -27,13 +27,13 @@ struct SubtitleSettingsView: View {
 
   private var sourceSection: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text("ИСТОЧНИК")
+      Text("ВЫБОР СУБТИТРОВ")
         .font(.dsLabel(10, weight: .bold))
         .tracking(1.5)
         .foregroundStyle(.secondary)
 
       Picker("Язык", selection: $settings.preferredLanguage) {
-        Text("Авто (по локали системы)").tag(SubtitlePreferredLanguage.auto)
+        Text("Авто (язык системы)").tag(SubtitlePreferredLanguage.auto)
         Text("Русские").tag(SubtitlePreferredLanguage.subRu)
         Text("Английские").tag(SubtitlePreferredLanguage.subEn)
         Text("Не подбирать автоматически").tag(SubtitlePreferredLanguage.off)
@@ -58,8 +58,8 @@ struct SubtitleSettingsView: View {
 
       Text(
         settings.useStudioStyle
-          ? "Когда у трека есть студийный стиль (ASS) — он используется. Настройки ниже применяются как fallback и при выключении переключателя."
-          : "Студийные стили игнорируются. Все треки рисуются по настройкам ниже."
+          ? "Если у субтитров нет студийного стиля, плеер применит настройки ниже."
+          : "Настройте оформление субтитров ниже."
       )
       .font(.dsBody(11))
       .foregroundStyle(.secondary)
