@@ -20,23 +20,32 @@ final class MyListIndex: ObservableObject {
     /// Stays true across refreshes: once the list is known, a later reload
     /// must not switch the filter off and flash hidden titles back in.
     @Published private(set) var isReady: Bool = false
+    /// Set when a load attempt fails so screens can stop waiting and offer
+    /// a retry instead of showing a permanent spinner.
+    @Published private(set) var loadFailed: Bool = false
+    /// Bumped on every wipe so open screens can refetch the index themselves.
+    @Published private(set) var resetGeneration: Int = 0
 
-    private var loadedUserId: Int?
+    private var ownerUserId: Int?
     private var loadTask: Task<Void, Never>?
+    private var loadGeneration = 0
+    private var deletedDuringLoad: Set<Int> = []
     private let cacheObservers = CacheObserverBag()
+    private let session: URLSession
 
     /// Internal rather than private so tests can use an isolated instance.
-    init() {
+    init(session: URLSession = .shared) {
+        self.session = session
         // A status change lands right away — cards and the filter must not
         // wait for a refetch. The implicit `.didChange` that follows a removal
         // carries no payload, so it is ignored here and the removal observer
         // below handles it.
-        cacheObservers.add(CacheEvents.observeUserRateChanged { [weak self] animeId, _, payload in
+        cacheObservers.add(CacheEvents.observeUserRateChanged { [weak self] animeId, userId, payload in
             guard let raw = payload?.status, let status = MyListStatus(rawValue: raw) else { return }
-            self?.statuses[animeId] = status
+            self?.applyLocal(status, animeId: animeId, userId: userId)
         })
-        cacheObservers.add(CacheEvents.observeUserRateRemoved { [weak self] animeId, _ in
-            self?.statuses[animeId] = nil
+        cacheObservers.add(CacheEvents.observeUserRateRemoved { [weak self] animeId, userId in
+            self?.applyLocal(nil, animeId: animeId, userId: userId)
         })
         cacheObservers.add(CacheEvents.observeClearAll { [weak self] in
             self?.reset()
@@ -52,49 +61,83 @@ final class MyListIndex: ObservableObject {
     }
 
     func loadIfNeeded(configuration: ShikimoriConfiguration, userId: Int) {
-        guard !isReady || loadedUserId != userId else { return }
-        guard loadTask == nil else { return }
-        if let loadedUserId, loadedUserId != userId {
+        if let ownerUserId, ownerUserId != userId {
             // Another account's statuses must never bleed into this one.
             reset()
         }
+        guard !isReady || ownerUserId != userId else { return }
+        guard loadTask == nil else { return }
+        ownerUserId = userId
+        loadFailed = false
+        loadGeneration += 1
+        deletedDuringLoad.removeAll()
+        let generation = loadGeneration
         loadTask = Task { [weak self] in
-            await self?.load(configuration: configuration, userId: userId)
+            await self?.load(configuration: configuration, userId: userId, generation: generation)
         }
     }
 
     /// `/api/v2/user_rates` answers with the whole list in one response — it
     /// ignores `limit` and `page` — so there is nothing to paginate here.
-    private func load(configuration: ShikimoriConfiguration, userId: Int) async {
-        defer { loadTask = nil }
+    private func load(configuration: ShikimoriConfiguration, userId: Int, generation: Int) async {
+        defer {
+            if loadGeneration == generation {
+                loadTask = nil
+                deletedDuringLoad.removeAll()
+            }
+        }
         var query = UserRatesListQuery()
         query.userId = userId
         query.targetType = "Anime"
 
         do {
-            let rates = try await ShikimoriRESTClient(configuration: configuration).userRates(query: query)
+            let rates = try await ShikimoriRESTClient(configuration: configuration, session: session)
+                .userRates(query: query)
+            guard !Task.isCancelled, loadGeneration == generation else { return }
             let loaded = Dictionary(
                 rates.compactMap { rate in MyListStatus(rawValue: rate.status).map { (rate.targetId, $0) } },
                 uniquingKeysWith: { _, latest in latest }
             )
-            // A status set while the request was in flight is newer than what
-            // the response carries — keep it.
-            statuses = loaded.merging(statuses) { _, local in local }
-            loadedUserId = userId
+            // Local changes are newer than what the response carries — keep
+            // them, and drop titles removed while the request was in flight.
+            var merged = loaded.merging(statuses) { _, local in local }
+            for animeId in deletedDuringLoad {
+                merged[animeId] = nil
+            }
+            statuses = merged
             isReady = true
+            loadFailed = false
             NetworkLogStore.shared.logUIEvent("mylist_index_loaded user=\(userId) ids=\(statuses.count)")
         } catch {
+            guard !Task.isCancelled, loadGeneration == generation else { return }
+            loadFailed = true
             // Keep the previous map: stale statuses beat dropping the filter
             // and showing the user titles they already track.
             NetworkLogStore.shared.logAppError("mylist_index_failed \(error.localizedDescription)")
         }
     }
 
+    private func applyLocal(_ status: MyListStatus?, animeId: Int, userId: Int) {
+        if let ownerUserId, ownerUserId != userId { return }
+        statuses[animeId] = status
+        if loadTask != nil {
+            if status == nil {
+                deletedDuringLoad.insert(animeId)
+            } else {
+                deletedDuringLoad.remove(animeId)
+            }
+        }
+    }
+
     private func reset() {
         loadTask?.cancel()
         loadTask = nil
+        loadGeneration += 1
+        deletedDuringLoad.removeAll()
+        ownerUserId = nil
         statuses = [:]
-        loadedUserId = nil
         isReady = false
+        loadFailed = false
+        resetGeneration += 1
     }
 }

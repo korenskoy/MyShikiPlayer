@@ -4,6 +4,7 @@
 //
 //  Ongoing calendar: vertical sections per day (Today, Tomorrow, …),
 //  each containing a 6-column card grid. Time zone follows the device.
+//  Search and list filters work locally over the loaded schedule.
 //
 
 import SwiftUI
@@ -11,24 +12,23 @@ import SwiftUI
 struct ScheduleView: View {
     @Environment(\.appTheme) private var theme
     @ObservedObject var auth: ShikimoriAuthController
+    @ObservedObject private var myList = MyListIndex.shared
     @StateObject private var vm = ScheduleViewModel()
+    @State private var query = ""
+    @State private var listFilter: ScheduleListFilter = .all
+    @FocusState private var isSearchFocused: Bool
 
     let onOpenDetails: (Int) -> Void
 
     var body: some View {
+        let sections = visibleSections
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
                     .padding(.top, 24)
                     .padding(.bottom, 18)
 
-                if vm.sections.isEmpty {
-                    emptyOrLoading
-                } else {
-                    ForEach(vm.sections) { section in
-                        daySection(section)
-                    }
-                }
+                content(sections)
 
                 Spacer(minLength: 48)
             }
@@ -39,27 +39,75 @@ struct ScheduleView: View {
         .background(theme.bg)
         .task {
             guard let config = auth.configuration else { return }
+            loadMyListIfNeeded()
             await vm.reload(configuration: config)
+        }
+        .onChange(of: myList.resetGeneration) { _, _ in
+            loadMyListIfNeeded()
         }
     }
 
     // MARK: - Header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Расписание онгоингов")
-                .font(.dsTitle(28, weight: .bold))
-                .tracking(-0.4)
-                .foregroundStyle(theme.fg)
-            Text("Ближайшие 7 дней · локальное время")
-                .font(.dsBody(12))
-                .foregroundStyle(theme.fg3)
-                .padding(.top, 2)
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Расписание онгоингов")
+                    .font(.dsTitle(28, weight: .bold))
+                    .tracking(-0.4)
+                    .foregroundStyle(theme.fg)
+                Text("Ближайшие 7 дней · локальное время")
+                    .font(.dsBody(12))
+                    .foregroundStyle(theme.fg3)
+                    .padding(.top, 2)
+            }
+
+            HStack(spacing: 12) {
+                ScheduleSearchField(text: $query, focused: $isSearchFocused)
+                    .frame(maxWidth: 320)
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 6) {
+                    ForEach(ScheduleListFilter.allCases) { item in
+                        DSChip(title: item.title, isActive: listFilter == item) {
+                            listFilter = item
+                        }
+                        .accessibilityIdentifier("schedule.filter.\(item.rawValue)")
+                        .accessibilityAddTraits(listFilter == item ? .isSelected : [])
+                    }
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: - Day section
+    // MARK: - Content
+
+    @ViewBuilder
+    private func content(_ sections: [ScheduleDaySection]) -> some View {
+        if vm.isLoading && vm.sections.isEmpty {
+            loadingState("Загружаем расписание…")
+        } else if let message = vm.errorMessage, vm.sections.isEmpty {
+            scheduleErrorState(message)
+        } else if isWaitingForMyList {
+            loadingState("Загружаем ваш список…")
+        } else if didFailLoadingMyList {
+            myListErrorState
+        } else if vm.sections.isEmpty {
+            Text("На ближайшую неделю ничего не запланировано.")
+                .font(.dsBody(13))
+                .foregroundStyle(theme.fg3)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 60)
+        } else if sections.isEmpty {
+            noMatchesState
+        } else {
+            ForEach(sections) { section in
+                daySection(section)
+            }
+        }
+    }
 
     private func daySection(_ section: ScheduleDaySection) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -92,34 +140,105 @@ struct ScheduleView: View {
         }
     }
 
-    @ViewBuilder
-    private var emptyOrLoading: some View {
-        if vm.isLoading {
-            HStack {
-                Spacer()
-                ProgressView().controlSize(.small)
-                Spacer()
+    private var noMatchesState: some View {
+        VStack(spacing: 10) {
+            Text("Ничего не найдено")
+                .font(.dsTitle(16, weight: .semibold))
+                .foregroundStyle(theme.fg)
+            Text("Попробуйте изменить запрос или выбрать другой фильтр.")
+                .font(.dsBody(12))
+                .foregroundStyle(theme.fg3)
+                .multilineTextAlignment(.center)
+            DSButton("Сбросить", variant: .secondary, size: .small) {
+                query = ""
+                listFilter = .all
             }
-            .padding(.vertical, 60)
-        } else if let message = vm.errorMessage {
-            VStack(spacing: 8) {
-                Text("Не удалось загрузить расписание")
-                    .font(.dsTitle(16, weight: .semibold))
-                    .foregroundStyle(theme.fg)
-                Text(message)
-                    .font(.dsBody(12))
-                    .foregroundStyle(theme.fg3)
-                    .multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 60)
-        } else {
-            Text("На ближайшую неделю ничего не запланировано.")
+            .accessibilityIdentifier("schedule.resetFilters")
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 60)
+    }
+
+    private func loadingState(_ title: String) -> some View {
+        VStack(spacing: 10) {
+            ProgressView().controlSize(.small)
+            Text(title)
                 .font(.dsBody(13))
                 .foregroundStyle(theme.fg3)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.vertical, 60)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 60)
+    }
+
+    private func scheduleErrorState(_ message: String) -> some View {
+        VStack(spacing: 10) {
+            Text("Не удалось загрузить расписание")
+                .font(.dsTitle(16, weight: .semibold))
+                .foregroundStyle(theme.fg)
+            Text(message)
+                .font(.dsBody(12))
+                .foregroundStyle(theme.fg3)
+                .multilineTextAlignment(.center)
+            DSButton("Повторить", variant: .secondary, size: .small) {
+                retrySchedule()
+            }
+            .accessibilityIdentifier("schedule.retry")
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 60)
+    }
+
+    private var myListErrorState: some View {
+        VStack(spacing: 10) {
+            Text("Не удалось загрузить ваш список")
+                .font(.dsTitle(16, weight: .semibold))
+                .foregroundStyle(theme.fg)
+            Text("Повторите попытку или выберите «Все», чтобы смотреть расписание без фильтра.")
+                .font(.dsBody(12))
+                .foregroundStyle(theme.fg3)
+                .multilineTextAlignment(.center)
+            HStack(spacing: 8) {
+                DSButton("Повторить", variant: .secondary, size: .small) {
+                    loadMyListIfNeeded()
+                }
+                .accessibilityIdentifier("schedule.retryMyList")
+                DSButton("Показать все", variant: .ghost, size: .small) {
+                    listFilter = .all
+                }
+                .accessibilityIdentifier("schedule.showAll")
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 60)
+    }
+
+    // MARK: - Data
+
+    private var visibleSections: [ScheduleDaySection] {
+        ScheduleFiltering.apply(
+            query: query,
+            filter: listFilter,
+            statuses: myList.statuses,
+            to: vm.sections
+        )
+    }
+
+    private var isWaitingForMyList: Bool {
+        listFilter.needsMyList && !myList.isReady && !myList.loadFailed
+    }
+
+    private var didFailLoadingMyList: Bool {
+        listFilter.needsMyList && !myList.isReady && myList.loadFailed
+    }
+
+    private func loadMyListIfNeeded() {
+        guard let config = auth.configuration, let userId = auth.profile?.id else { return }
+        myList.loadIfNeeded(configuration: config, userId: userId)
+    }
+
+    private func retrySchedule() {
+        guard let config = auth.configuration else { return }
+        Task { await vm.reload(configuration: config, forceRefresh: true) }
     }
 
     // MARK: - Helpers

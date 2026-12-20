@@ -85,12 +85,14 @@ final class MyListIndexTests: XCTestCase {
             )
         )
         await waitUntil { index.contains(42) }
+        let generation = index.resetGeneration
 
         CacheEvents.postClearAllCaches()
 
         await waitUntil { index.statuses.isEmpty }
         XCTAssertTrue(index.statuses.isEmpty)
         XCTAssertFalse(index.isReady)
+        XCTAssertEqual(index.resetGeneration, generation + 1)
     }
 
     /// Observers hop through `Task { @MainActor }`, so the effect lands on a
