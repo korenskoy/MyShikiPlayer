@@ -15,8 +15,8 @@ extension MyShikiPlayerUITests {
             app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -280)
         }
         header.scroll(byDeltaX: 0, deltaY: -150)
-        XCTAssertTrue(app.staticTexts["Наруто Узумаки"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Хаято Датэ"].exists)
+        XCTAssertTrue(app.buttons["details.roles.open.character.501"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["details.roles.open.person.503"].exists)
 
         let allRoles = app.buttons["details.roles.all"]
         XCTAssertTrue(allRoles.waitForExistence(timeout: 5))
@@ -29,7 +29,7 @@ extension MyShikiPlayerUITests {
         let expand = app.buttons["details.roles.expand.501"]
         XCTAssertTrue(expand.waitForExistence(timeout: 5))
         expand.click()
-        XCTAssertTrue(app.staticTexts["Дзюнко Такэути"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["details.roles.voice.open.601"].waitForExistence(timeout: 5))
 
         let search = app.textFields["details.roles.search"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))

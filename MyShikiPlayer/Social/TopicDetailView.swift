@@ -75,6 +75,7 @@ struct TopicDetailView: View {
     /// Drives the floating "scroll to top" pill. Updated from
     /// `onScrollGeometryChange` with hysteresis (see `ScrollTopThresholds`).
     @State private var showsScrollTop = false
+    @State private var entityPresentation: ShikimoriEntityPresentation?
 
     fileprivate static let scrollTopAnchor = "topic.detail.top"
 
@@ -161,6 +162,19 @@ struct TopicDetailView: View {
             }
             await vm.loadLinkedAnimeStats(configuration: configuration)
         }
+        .sheet(item: $entityPresentation) { presentation in
+            ShikimoriEntitySheet(
+                route: presentation.route,
+                initialSeed: presentation.seed,
+                configuration: configuration,
+                onOpenAnime: { item in
+                    entityPresentation = nil
+                    onOpenAnime(item.id)
+                },
+                onClose: { entityPresentation = nil }
+            )
+            .appTheme(theme)
+        }
     }
 
     /// Main column — back-link, hero, topic body, then the flat-thread
@@ -190,6 +204,8 @@ struct TopicDetailView: View {
                     FormattedBody(
                         segments: vm.topicSegments,
                         onOpenAnimeId: onOpenAnime,
+                        onOpenCharacterId: openCharacter,
+                        onOpenPersonId: openPerson,
                         onOpenImageURL: { lightboxImageURL = $0 },
                         commentResolvers: buildTopicResolvers()
                     )
@@ -368,6 +384,8 @@ extension TopicDetailView {
                             parentRef: vm.parentRefs[comment.id],
                             isHighlighted: highlightedCommentId == comment.id,
                             onOpenAnimeId: onOpenAnime,
+                            onOpenCharacterId: openCharacter,
+                            onOpenPersonId: openPerson,
                             onOpenCommentId: { id in jumpToComment(id, proxy: proxy) },
                             onOpenImageURL: { lightboxImageURL = $0 },
                             commentResolvers: resolvers,
@@ -489,5 +507,17 @@ extension TopicDetailView {
         // the relative timestamp here so the author block stays compact.
         guard let created = topic.createdAt else { return "" }
         return SocialDateFormatters.relativeRu.localizedString(for: created, relativeTo: Date())
+    }
+}
+
+extension TopicDetailView {
+    private func openCharacter(_ id: Int) {
+        guard id > 0 else { return }
+        entityPresentation = ShikimoriEntityPresentation(route: .character(id: id), seed: nil)
+    }
+
+    private func openPerson(_ id: Int) {
+        guard id > 0 else { return }
+        entityPresentation = ShikimoriEntityPresentation(route: .person(id: id), seed: nil)
     }
 }

@@ -129,6 +129,14 @@ struct InlineFlow: View {
                 onOpenAnimeId(id)
                 return .handled
             }
+            if kind == "character", id > 0, let onOpenCharacterId = ctx.onOpenCharacterId {
+                onOpenCharacterId(id)
+                return .handled
+            }
+            if kind == "person", id > 0, let onOpenPersonId = ctx.onOpenPersonId {
+                onOpenPersonId(id)
+                return .handled
+            }
             if kind == "comment", let onOpenCommentId = ctx.onOpenCommentId {
                 onOpenCommentId(id)
                 return .handled

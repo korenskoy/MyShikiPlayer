@@ -33,6 +33,8 @@ struct CommentResolvers {
 /// through every layer.
 struct FormattedBodyContext {
     var onOpenAnimeId: ((Int) -> Void)? = nil
+    var onOpenCharacterId: ((Int) -> Void)? = nil
+    var onOpenPersonId: ((Int) -> Void)? = nil
     var onOpenCommentId: ((Int) -> Void)? = nil
     /// When set, inline `ImageBlock`s become tappable and forward the image
     /// URL to the host view (which presents a full-screen lightbox).
@@ -75,6 +77,8 @@ struct FormattedBody: View {
         lineSpacing: CGFloat = 5,
         segmentSpacing: CGFloat = 10,
         onOpenAnimeId: ((Int) -> Void)? = nil,
+        onOpenCharacterId: ((Int) -> Void)? = nil,
+        onOpenPersonId: ((Int) -> Void)? = nil,
         onOpenCommentId: ((Int) -> Void)? = nil,
         onOpenImageURL: ((URL) -> Void)? = nil,
         commentResolvers: CommentResolvers = .empty
@@ -85,6 +89,8 @@ struct FormattedBody: View {
         self.segmentSpacing = segmentSpacing
         self.installedContext = FormattedBodyContext(
             onOpenAnimeId: onOpenAnimeId,
+            onOpenCharacterId: onOpenCharacterId,
+            onOpenPersonId: onOpenPersonId,
             onOpenCommentId: onOpenCommentId,
             onOpenImageURL: onOpenImageURL,
             resolvers: commentResolvers
@@ -158,6 +164,7 @@ struct FormattedBody: View {
     static let appScheme = "myshiki"
 
     static func shikimoriWebURL(kind: String, id: Int) -> URL? {
+        guard id > 0 else { return nil }
         // Shikimori web: /animes, /mangas, /ranobe, /characters, /people, /users.
         let path: String
         switch kind {

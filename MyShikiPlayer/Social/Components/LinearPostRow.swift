@@ -30,6 +30,8 @@ struct LinearPostRow: View {
     let isHighlighted: Bool
 
     var onOpenAnimeId: ((Int) -> Void)? = nil
+    var onOpenCharacterId: ((Int) -> Void)? = nil
+    var onOpenPersonId: ((Int) -> Void)? = nil
     var onOpenCommentId: ((Int) -> Void)? = nil
     var onOpenImageURL: ((URL) -> Void)? = nil
     var commentResolvers: CommentResolvers = .empty
@@ -188,6 +190,8 @@ struct LinearPostRow: View {
                 font: .dsBody(13.5),
                 lineSpacing: 4,
                 onOpenAnimeId: onOpenAnimeId,
+                onOpenCharacterId: onOpenCharacterId,
+                onOpenPersonId: onOpenPersonId,
                 onOpenCommentId: onOpenCommentId,
                 onOpenImageURL: onOpenImageURL,
                 commentResolvers: commentResolvers

@@ -370,8 +370,12 @@ extension AnimeDetailsView {
                 action: nil,
                 titleAccessibilityIdentifier: "details.roles.header"
             )
-            AnimeRolesSection(animeId: vm.shikimoriId, configuration: configuration)
-                .id(vm.shikimoriId)
+            AnimeRolesSection(
+                animeId: vm.shikimoriId,
+                configuration: configuration,
+                onOpenAnime: onOpenAnime
+            )
+            .id(vm.shikimoriId)
 
             if !vm.allScreenshots.isEmpty {
                 DetailsSectionHeader(

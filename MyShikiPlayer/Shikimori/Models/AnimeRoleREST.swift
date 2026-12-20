@@ -29,6 +29,8 @@ struct AnimeCharacterREST: Codable, Sendable, Equatable {
     let image: AnimeImageURLs?
     let url: String?
     let seyu: [AnimeRolePersonREST]?
+    /// Works where the character appears (returned by `/api/characters/{id}`).
+    var animes: [AnimeListItem]? = nil
 }
 
 extension AnimeRoleREST {

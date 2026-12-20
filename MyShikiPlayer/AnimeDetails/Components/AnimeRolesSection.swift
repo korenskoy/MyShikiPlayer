@@ -12,9 +12,11 @@ struct AnimeRolesSection: View {
     @Environment(\.appTheme) private var theme
     let animeId: Int
     let configuration: ShikimoriConfiguration
+    let onOpenAnime: (AnimeListItem) -> Void
     @StateObject private var loader = AnimeRolesLoader()
     @State private var showingAll = false
     @State private var hasAppeared = false
+    @State private var entityPresentation: ShikimoriEntityPresentation?
 
     var body: some View {
         content
@@ -26,8 +28,28 @@ struct AnimeRolesSection: View {
                 await loader.load(animeId: animeId, configuration: configuration)
             }
             .sheet(isPresented: $showingAll) {
-                AnimeRolesListSheet(loader: loader, configuration: configuration)
-                    .appTheme(theme)
+                AnimeRolesListSheet(
+                    loader: loader,
+                    configuration: configuration,
+                    onOpenAnime: { item in
+                        showingAll = false
+                        onOpenAnime(item)
+                    }
+                )
+                .appTheme(theme)
+            }
+            .sheet(item: $entityPresentation) { presentation in
+                ShikimoriEntitySheet(
+                    route: presentation.route,
+                    initialSeed: presentation.seed,
+                    configuration: configuration,
+                    onOpenAnime: { item in
+                        entityPresentation = nil
+                        onOpenAnime(item)
+                    },
+                    onClose: { entityPresentation = nil }
+                )
+                .appTheme(theme)
             }
     }
 
@@ -88,23 +110,35 @@ struct AnimeRolesSection: View {
                 FlowLayout(spacing: 10, runSpacing: 10) {
                     ForEach(loader.mainCharacters.prefix(6), id: \.stableID) { role in
                         if let person = role.displayPerson {
-                            HStack(spacing: 8) {
-                                AnimeRoleAvatar(person: person, size: 32)
-                                Text(role.displayName)
-                                    .font(.dsBody(12, weight: .semibold))
-                                    .foregroundStyle(theme.fg)
-                                    .lineLimit(1)
+                            Button {
+                                if let character = role.character {
+                                    entityPresentation = ShikimoriEntityPresentation(
+                                        route: .character(id: character.id), seed: character
+                                    )
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    AnimeRoleAvatar(person: person, size: 32)
+                                    Text(role.displayName)
+                                        .font(.dsBody(12, weight: .semibold))
+                                        .foregroundStyle(theme.fg)
+                                        .lineLimit(1)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(theme.chipBg)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .stroke(theme.line, lineWidth: 1)
+                                )
+                                .contentShape(Rectangle())
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(theme.chipBg)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .stroke(theme.line, lineWidth: 1)
-                            )
+                            .buttonStyle(.plain)
+                            .disabled(role.character == nil)
+                            .accessibilityIdentifier("details.roles.open.character.\(person.id)")
                         }
                     }
                 }
@@ -117,19 +151,29 @@ struct AnimeRolesSection: View {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(loader.directors, id: \.stableID) { role in
                         if let person = role.person {
-                            HStack(spacing: 8) {
-                                AnimeRoleAvatar(person: person, size: 28)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(role.displayName)
-                                        .font(.dsBody(12, weight: .semibold))
-                                        .foregroundStyle(theme.fg)
-                                    if !role.originalName.isEmpty, role.originalName != role.displayName {
-                                        Text(role.originalName)
-                                            .font(.dsMono(10))
-                                            .foregroundStyle(theme.fg3)
+                            Button {
+                                entityPresentation = ShikimoriEntityPresentation(
+                                    route: .person(id: person.id), seed: person
+                                )
+                            } label: {
+                                HStack(spacing: 8) {
+                                    AnimeRoleAvatar(person: person, size: 28)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(role.displayName)
+                                            .font(.dsBody(12, weight: .semibold))
+                                            .foregroundStyle(theme.fg)
+                                        if !role.originalName.isEmpty, role.originalName != role.displayName {
+                                            Text(role.originalName)
+                                                .font(.dsMono(10))
+                                                .foregroundStyle(theme.fg3)
+                                        }
                                     }
+                                    Spacer(minLength: 0)
                                 }
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("details.roles.open.person.\(person.id)")
                         }
                     }
                 }
@@ -169,8 +213,10 @@ struct AnimeRolesListSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var loader: AnimeRolesLoader
     let configuration: ShikimoriConfiguration
+    let onOpenAnime: (AnimeListItem) -> Void
     @State private var query = ""
     @State private var expanded: Set<Int> = []
+    @State private var entityPresentation: ShikimoriEntityPresentation?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -214,30 +260,52 @@ struct AnimeRolesListSheet: View {
         }
         .frame(minWidth: 620, minHeight: 520)
         .background(theme.bg)
+        .sheet(item: $entityPresentation) { presentation in
+            ShikimoriEntitySheet(
+                route: presentation.route,
+                initialSeed: presentation.seed,
+                configuration: configuration,
+                onOpenAnime: { item in
+                    entityPresentation = nil
+                    onOpenAnime(item)
+                },
+                onClose: { entityPresentation = nil }
+            )
+            .appTheme(theme)
+        }
     }
 
     private func roleRow(_ entry: AnimeRoleREST) -> some View {
         let characterId = entry.character?.id
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 10) {
-                if let person = entry.displayPerson {
-                    AnimeRoleAvatar(person: person, size: 36)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.displayName)
-                        .font(.dsBody(13, weight: .semibold))
-                        .foregroundStyle(theme.fg)
-                    if !entry.originalName.isEmpty, entry.originalName != entry.displayName {
-                        Text(entry.originalName)
-                            .font(.dsMono(10))
-                            .foregroundStyle(theme.fg3)
+                Button {
+                    openRoleEntry(entry)
+                } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        if let person = entry.displayPerson {
+                            AnimeRoleAvatar(person: person, size: 36)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.displayName)
+                                .font(.dsBody(13, weight: .semibold))
+                                .foregroundStyle(theme.fg)
+                            if !entry.originalName.isEmpty, entry.originalName != entry.displayName {
+                                Text(entry.originalName)
+                                    .font(.dsMono(10))
+                                    .foregroundStyle(theme.fg3)
+                            }
+                            if !entry.roleLabelsText.isEmpty {
+                                Text(entry.roleLabelsText)
+                                    .font(.dsMono(10))
+                                    .foregroundStyle(theme.accent)
+                            }
+                        }
                     }
-                    if !entry.roleLabelsText.isEmpty {
-                        Text(entry.roleLabelsText)
-                            .font(.dsMono(10))
-                            .foregroundStyle(theme.accent)
-                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("details.roles.list.open.\(entry.stableID)")
                 Spacer(minLength: 8)
                 if let characterId, characterId > 0 {
                     Button {
@@ -276,6 +344,18 @@ struct AnimeRolesListSheet: View {
         )
     }
 
+    private func openRoleEntry(_ entry: AnimeRoleREST) {
+        if let character = entry.character {
+            entityPresentation = ShikimoriEntityPresentation(
+                route: .character(id: character.id), seed: character
+            )
+        } else if let person = entry.person {
+            entityPresentation = ShikimoriEntityPresentation(
+                route: .person(id: person.id), seed: person
+            )
+        }
+    }
+
     private func toggleCharacter(_ characterId: Int) {
         if expanded.contains(characterId) {
             expanded.remove(characterId)
@@ -312,25 +392,34 @@ struct AnimeRolesListSheet: View {
                         .foregroundStyle(theme.fg3)
                     FlowLayout(spacing: 8, runSpacing: 8) {
                         ForEach(actors, id: \.id) { actor in
-                            HStack(spacing: 6) {
-                                AnimeRoleAvatar(person: actor, size: 24)
-                                VStack(alignment: .leading, spacing: 0) {
-                                    Text(actor.displayName)
-                                        .font(.dsBody(12, weight: .semibold))
-                                        .foregroundStyle(theme.fg)
-                                    if actor.name != actor.displayName {
-                                        Text(actor.name)
-                                            .font(.dsMono(9))
-                                            .foregroundStyle(theme.fg3)
+                            Button {
+                                entityPresentation = ShikimoriEntityPresentation(
+                                    route: .person(id: actor.id), seed: actor
+                                )
+                            } label: {
+                                HStack(spacing: 6) {
+                                    AnimeRoleAvatar(person: actor, size: 24)
+                                    VStack(alignment: .leading, spacing: 0) {
+                                        Text(actor.displayName)
+                                            .font(.dsBody(12, weight: .semibold))
+                                            .foregroundStyle(theme.fg)
+                                        if actor.name != actor.displayName {
+                                            Text(actor.name)
+                                                .font(.dsMono(9))
+                                                .foregroundStyle(theme.fg3)
+                                        }
                                     }
                                 }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(theme.chipBg)
+                                )
+                                .contentShape(Rectangle())
                             }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(theme.chipBg)
-                            )
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("details.roles.voice.open.\(actor.id)")
                         }
                     }
                 }
@@ -356,7 +445,7 @@ struct AnimeRolesListSheet: View {
     }
 }
 
-private struct AnimeRoleAvatar: View {
+struct AnimeRoleAvatar: View {
     @Environment(\.appTheme) private var theme
     let person: AnimeRolePersonREST
     let size: CGFloat

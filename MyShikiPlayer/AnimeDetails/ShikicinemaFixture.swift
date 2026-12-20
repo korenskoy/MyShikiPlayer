@@ -144,26 +144,6 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     ]
   }
 
-  @MainActor static func loadCharacter(characterId: Int) async throws -> AnimeCharacterREST? {
-    let arguments = ProcessInfo.processInfo.arguments
-    if arguments.contains("-character-error-ui-test") {
-      throw URLError(.notConnectedToInternet)
-    }
-    guard arguments.contains("-roles-ui-test") else { return nil }
-    let seyu: [AnimeRolePersonREST]
-    switch characterId {
-    case 501:
-      seyu = [AnimeRolePersonREST(
-        id: 601, name: "Junko Takeuchi", russian: "Дзюнко Такэути", image: nil, url: nil
-      )]
-    default:
-      seyu = []
-    }
-    return AnimeCharacterREST(
-      id: characterId, name: nil, russian: nil, image: nil, url: nil, seyu: seyu
-    )
-  }
-
   @MainActor static func validate(_ option: TranslationOption) async throws {
     guard option.provider == .anime365 else { return }
     guard let token = anime365Access.load(), try await anime365Access.hasSubscription(token) else {
@@ -353,6 +333,103 @@ extension ShikicinemaFixture {
     )
   }
 
+  fileprivate static let actor601 = AnimeRolePersonREST(
+    id: 601, name: "Junko Takeuchi", russian: "Дзюнко Такэути", image: nil, url: nil
+  )
+
+  fileprivate static let actor602 = AnimeRolePersonREST(
+    id: 602, name: "Chie Nakamura", russian: "Тиэ Накамура", image: nil, url: nil
+  )
+
+  @MainActor static func loadCharacter(characterId: Int) async throws -> AnimeCharacterREST? {
+    let arguments = ProcessInfo.processInfo.arguments
+    if arguments.contains("-character-error-ui-test") {
+      throw URLError(.notConnectedToInternet)
+    }
+    guard arguments.contains("-roles-ui-test") || arguments.contains("-entity-ui-test") else {
+      return nil
+    }
+    let name: String?
+    let russian: String?
+    let seyu: [AnimeRolePersonREST]
+    let animes: [AnimeListItem]
+    switch characterId {
+    case 501:
+      name = "Naruto Uzumaki"
+      russian = "Наруто Узумаки"
+      seyu = [Self.actor601]
+      animes = [Self.franchisePart2]
+    case 502:
+      name = "Sasuke Uchiha"
+      russian = "Саске Учиха"
+      seyu = []
+      animes = [Self.franchisePart3]
+    case 503:
+      name = "Hayato Date"
+      russian = "Хаято Датэ"
+      seyu = []
+      animes = [Self.franchisePart2]
+    case 504:
+      name = "Sakura Haruno"
+      russian = "Сакура Харуно"
+      seyu = [Self.actor602]
+      animes = []
+    default:
+      name = nil
+      russian = nil
+      seyu = []
+      animes = []
+    }
+    return AnimeCharacterREST(
+      id: characterId, name: name, russian: russian, image: nil, url: nil,
+      seyu: seyu, animes: animes
+    )
+  }
+
+  @MainActor static func loadPerson(personId: Int) async throws -> AnimePersonREST? {
+    let arguments = ProcessInfo.processInfo.arguments
+    if arguments.contains("-person-error-ui-test") {
+      throw URLError(.notConnectedToInternet)
+    }
+    guard arguments.contains("-roles-ui-test") || arguments.contains("-entity-ui-test") else {
+      return nil
+    }
+    switch personId {
+    case 601:
+      let character = AnimeRolePersonREST(
+        id: 501, name: "Naruto Uzumaki", russian: "Наруто Узумаки", image: nil, url: nil
+      )
+      return AnimePersonREST(
+        id: 601, name: "Junko Takeuchi", russian: "Дзюнко Такэути", image: nil, url: nil,
+        roles: [AnimePersonRoleREST(
+          characters: [character],
+          animes: [Self.franchisePart2, Self.franchisePart3]
+        )],
+        works: [
+          AnimePersonWorkREST(anime: Self.franchisePart3, role: "Сэйю", manga: nil),
+          AnimePersonWorkREST(
+            anime: nil,
+            role: "Автор",
+            manga: AnimePersonWorkMangaREST(
+              id: 70, name: "Manga Offline", russian: "Манга офлайн", kind: "manga"
+            )
+          ),
+        ]
+      )
+    case 503:
+      return AnimePersonREST(
+        id: 503, name: "Hayato Date", russian: "Хаято Датэ", image: nil, url: nil,
+        roles: [AnimePersonRoleREST(characters: [], animes: [Self.franchisePart2])],
+        works: [AnimePersonWorkREST(anime: Self.franchisePart2, role: "Режиссёр", manga: nil)]
+      )
+    default:
+      return AnimePersonREST(
+        id: personId, name: "Person \(personId)", russian: nil, image: nil, url: nil,
+        roles: [], works: []
+      )
+    }
+  }
+
   fileprivate static let franchisePart2 = AnimeListItem(
     id: 201, name: "Main Line 2", russian: "Основная линия 2", image: nil, url: nil,
     kind: "tv", score: "8.0", status: "released", episodes: 12, episodesAired: 12,
@@ -376,11 +453,12 @@ struct ShikicinemaFixtureHost: View {
   let auth: ShikimoriAuthController
   @State private var openedTopicId: Int?
   @State private var openedTopicTitle: String?
+  @State private var openedAnimeId: Int?
 
   var body: some View {
     AnimeDetailsView(
       auth: auth, configuration: .testing(), shikimoriId: 1,
-      repository: ShikicinemaFixture(), onClose: {}, onOpenAnime: { _ in },
+      repository: ShikicinemaFixture(), onClose: {}, onOpenAnime: { openedAnimeId = $0.id },
       onOpenTopic: { id, title in
         openedTopicId = id
         openedTopicTitle = title
@@ -391,6 +469,12 @@ struct ShikicinemaFixtureHost: View {
         Text("\(openedTopicId)|\(openedTopicTitle ?? "")")
           .accessibilityIdentifier("episodeDiscussion.fixtureOpenedTopic")
           .accessibilityLabel("\(openedTopicId)|\(openedTopicTitle ?? "")")
+      }
+    }
+    .overlay(alignment: .bottomTrailing) {
+      if let openedAnimeId {
+        Text("ANIME \(openedAnimeId)")
+          .accessibilityIdentifier("details.fixtureOpenedAnime.\(openedAnimeId)")
       }
     }
   }
