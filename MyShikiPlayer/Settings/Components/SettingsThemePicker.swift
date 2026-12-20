@@ -3,14 +3,14 @@
 //  MyShikiPlayer
 //
 //  Two-mode theme picker:
-//      • "Системная тема" toggle ON  — pick a family (Otaku / Plum); the
-//        active palette flips between dark/light with the system appearance.
-//        Stored as `auto.otaku` / `auto.plum`.
+//      • "Системная тема" toggle ON — choose light and dark palettes
+//        independently; the active palette follows macOS ColorScheme.
+//        Stored as a pair id under `app.theme`.
 //      • Toggle OFF — pick one of the four fixed palettes via radio rows.
 //        Stored as the palette id directly.
 //
 //  ContentView / AppShellView read the same `app.theme` key and resolve
-//  `auto.*` ids via AppTheme.resolve(id:systemScheme:).
+//  ids via AppTheme.resolve(id:systemScheme:).
 //
 
 import SwiftUI
@@ -20,13 +20,13 @@ struct SettingsThemePicker: View {
     @Environment(\.colorScheme) private var systemScheme
     @AppStorage("app.theme") private var themeId: String = AppTheme.autoOtakuId
 
-    private var followsSystem: Bool { themeId.hasPrefix("auto.") }
+    private var effectiveId: String { AppTheme.normalizedId(themeId) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             systemToggleRow
-            if followsSystem {
-                familyPicker
+            if let pair = AppTheme.autoPair(for: effectiveId) {
+                autoPairPickers(pair)
             } else {
                 fixedRadioGroup
             }
@@ -37,59 +37,95 @@ struct SettingsThemePicker: View {
 
     private var systemToggleRow: some View {
         Toggle(isOn: Binding(
-            get: { followsSystem },
+            get: { AppTheme.autoPair(for: effectiveId) != nil },
             set: { newValue in
                 themeId = newValue
-                    ? autoIdFor(currentFixed: themeId)
-                    : fixedIdFor(currentAuto: themeId)
+                    ? autoIdFor(currentFixed: effectiveId)
+                    : AppTheme.resolve(id: effectiveId, systemScheme: systemScheme).id
             }
         )) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Системная тема")
                     .font(.dsBody(13, weight: .medium))
                     .foregroundStyle(theme.fg)
-                Text(followsSystem
-                     ? "Светлая или тёмная — по системе. Сейчас: \(AppTheme.resolve(id: themeId, systemScheme: systemScheme).name)."
-                     : "Тема не зависит от системного оформления.")
+                Text(systemStatus)
                     .font(.dsLabel(10))
                     .foregroundStyle(theme.fg3)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .toggleStyle(.switch)
+        .tint(theme.accent)
+        .accessibilityIdentifier("settings.theme.system")
     }
 
-    // MARK: - Family picker (toggle ON)
+    private var systemStatus: String {
+        if AppTheme.autoPair(for: effectiveId) != nil {
+            let current = AppTheme.resolve(id: effectiveId, systemScheme: systemScheme).name
+            return "Как в macOS. Сейчас выбрана \(current)."
+        }
+        return "Тема не зависит от системного оформления."
+    }
 
-    private var familyPicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(AppTheme.autoIds, id: \.self) { id in
-                familyRow(id: id)
-            }
+    // MARK: - Custom auto pair (toggle ON)
+
+    private func autoPairPickers(_ pair: AppTheme.AutoPair) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            autoPicker(
+                title: "Дневная тема",
+                themes: AppTheme.allLight,
+                selection: Binding(
+                    get: { pair.light.id },
+                    set: { newValue in
+                        themeId = AppTheme.autoId(darkId: pair.dark.id, lightId: newValue)
+                    }
+                ),
+                identifier: "settings.theme.light"
+            )
+            autoPicker(
+                title: "Ночная тема",
+                themes: AppTheme.allDark,
+                selection: Binding(
+                    get: { pair.dark.id },
+                    set: { newValue in
+                        themeId = AppTheme.autoId(darkId: newValue, lightId: pair.light.id)
+                    }
+                ),
+                identifier: "settings.theme.dark"
+            )
         }
     }
 
-    private func familyRow(id: String) -> some View {
-        let isSelected = themeId == id
-        let pair = autoPair(for: id)
-        return rowShell(
-            isSelected: isSelected,
-            onTap: { themeId = id },
-            content: {
-                HStack(spacing: 12) {
-                    autoSwatch(pair: pair)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(familyDisplayName(for: id))
-                            .font(.dsBody(13, weight: .medium))
-                            .foregroundStyle(theme.fg)
-                        Text(familySubtitle(for: id))
-                            .font(.dsLabel(10))
-                            .foregroundStyle(theme.fg3)
-                    }
-                    Spacer()
-                    selectionDot(isSelected: isSelected)
+    private func autoPicker(
+        title: String,
+        themes: [AppTheme],
+        selection: Binding<String>,
+        identifier: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.dsBody(13, weight: .medium))
+                .foregroundStyle(theme.fg)
+            HStack(spacing: 8) {
+                ForEach(themes, id: \.id) { candidate in
+                    let selected = selection.wrappedValue == candidate.id
+                    rowShell(isSelected: selected, onTap: { selection.wrappedValue = candidate.id }, content: {
+                        HStack(spacing: 8) {
+                            swatch(for: candidate)
+                            Text(candidate.name)
+                                .font(.dsBody(13, weight: .medium))
+                                .foregroundStyle(theme.fg)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            selectionDot(isSelected: selected)
+                        }
+                    })
+                    .accessibilityLabel(candidate.name)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("\(identifier).\(candidate.id)")
                 }
             }
-        )
+        }
     }
 
     // MARK: - Fixed radio group (toggle OFF)
@@ -103,7 +139,7 @@ struct SettingsThemePicker: View {
     }
 
     private func fixedRow(for candidate: AppTheme) -> some View {
-        let isSelected = themeId == candidate.id
+        let isSelected = effectiveId == candidate.id
         return rowShell(
             isSelected: isSelected,
             onTap: { themeId = candidate.id },
@@ -174,60 +210,14 @@ struct SettingsThemePicker: View {
         )
     }
 
-    private func autoSwatch(pair: (dark: AppTheme, light: AppTheme)) -> some View {
-        HStack(spacing: 0) {
-            pair.dark.bg.frame(width: 12, height: 28)
-            pair.dark.accent.frame(width: 12, height: 28)
-            pair.light.accent.frame(width: 12, height: 28)
-            pair.light.bg.frame(width: 12, height: 28)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .stroke(theme.line, lineWidth: 1)
-        )
-    }
-
     // MARK: - Mode transitions
 
-    /// When the user switches the system-toggle ON: pick the auto-family that
+    /// When the user switches the system-toggle ON: pick the auto-pair that
     /// matches the currently-selected fixed palette.
     private func autoIdFor(currentFixed id: String) -> String {
         switch id {
-        case "plum", "slate": return AppTheme.autoPlumId
-        default:              return AppTheme.autoOtakuId
-        }
-    }
-
-    /// When the user switches the system-toggle OFF: pick a fixed palette that
-    /// matches the currently-active resolved palette under the auto family.
-    private func fixedIdFor(currentAuto id: String) -> String {
-        AppTheme.resolve(id: id, systemScheme: systemScheme).id
-    }
-
-    // MARK: - Names / subtitles
-
-    private func autoPair(for id: String) -> (dark: AppTheme, light: AppTheme) {
-        switch id {
-        case AppTheme.autoOtakuId: return (.midnight, .paper)
-        case AppTheme.autoPlumId:  return (.plum, .slate)
-        default:                   return (.midnight, .paper)
-        }
-    }
-
-    private func familyDisplayName(for id: String) -> String {
-        switch id {
-        case AppTheme.autoOtakuId: return "Otaku"
-        case AppTheme.autoPlumId:  return "Plum"
-        default:                   return id
-        }
-    }
-
-    private func familySubtitle(for id: String) -> String {
-        switch id {
-        case AppTheme.autoOtakuId: return "Красный акцент · Midnight ↔ Daylight"
-        case AppTheme.autoPlumId:  return "Циановый акцент · Neon Plum ↔ Daylight Plum"
-        default:                   return ""
+        case AppTheme.plum.id, AppTheme.slate.id: return AppTheme.autoPlumId
+        default: return AppTheme.autoOtakuId
         }
     }
 

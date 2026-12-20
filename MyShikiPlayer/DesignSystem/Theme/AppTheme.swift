@@ -8,8 +8,9 @@
 //      Otaku  — midnight (dark) ↔ paper (light)   — red/coral accent
 //      Plum   — plum (dark) ↔ slate (light)       — cyan accent
 //
-//  Auto themes (`auto.otaku`, `auto.plum`) follow the system appearance and
-//  switch between the dark and light family member.
+//  Auto themes follow the system appearance and switch between their chosen
+//  dark and light palettes. Legacy pairs (`auto.otaku`, `auto.plum`) remain
+//  valid alongside custom dark/light combinations.
 //
 //  The player always uses .midnight regardless of the selected app theme.
 //
@@ -18,6 +19,12 @@ import SwiftUI
 
 struct AppTheme: Equatable {
     enum Mode { case light, dark }
+
+    struct AutoPair: Equatable {
+        let id: String
+        let dark: AppTheme
+        let light: AppTheme
+    }
 
     let id: String
     let name: String
@@ -152,34 +159,59 @@ extension AppTheme {
     /// Concrete palettes available for direct selection (and for resolving
     /// auto-pair ids into a real theme).
     static let allFixed: [AppTheme] = [.midnight, .plum, .paper, .slate]
+    static let allLight: [AppTheme] = allFixed.filter { $0.mode == .light }
+    static let allDark: [AppTheme] = allFixed.filter { $0.mode == .dark }
 
     /// Auto-pair ids — virtual themes whose actual palette depends on the
     /// system appearance.
     static let autoOtakuId = "auto.otaku"
     static let autoPlumId = "auto.plum"
-    static let autoIds: [String] = [autoOtakuId, autoPlumId]
+    static let autoMidnightSlateId = "auto.midnight-slate"
+    static let autoPlumPaperId = "auto.plum-paper"
+
+    static let autoPairs: [AutoPair] = [
+        AutoPair(id: autoOtakuId, dark: .midnight, light: .paper),
+        AutoPair(id: autoPlumId, dark: .plum, light: .slate),
+        AutoPair(id: autoMidnightSlateId, dark: .midnight, light: .slate),
+        AutoPair(id: autoPlumPaperId, dark: .plum, light: .paper),
+    ]
+    static let autoIds: [String] = autoPairs.map(\.id)
+    static let validIds: [String] = allFixed.map(\.id) + autoIds
 
     static func byId(_ id: String) -> AppTheme {
         allFixed.first { $0.id == id } ?? .midnight
     }
 
+    /// Invalid stored values fall back to the default auto pair.
+    static func normalizedId(_ id: String) -> String {
+        validIds.contains(id) ? id : autoOtakuId
+    }
+
+    static func autoPair(for id: String) -> AutoPair? {
+        autoPairs.first { $0.id == id }
+    }
+
+    static func autoId(darkId: String, lightId: String) -> String {
+        autoPairs.first { $0.dark.id == darkId && $0.light.id == lightId }?.id ?? autoOtakuId
+    }
+
     /// Resolve a stored theme id to a concrete palette, honouring the active
     /// system color scheme for `auto.*` ids.
     static func resolve(id: String, systemScheme: ColorScheme) -> AppTheme {
-        switch id {
-        case autoOtakuId: return systemScheme == .dark ? .midnight : .paper
-        case autoPlumId:  return systemScheme == .dark ? .plum : .slate
-        default:          return byId(id)
+        let id = normalizedId(id)
+        if let pair = autoPair(for: id) {
+            return systemScheme == .dark ? pair.dark : pair.light
         }
+        return byId(id)
     }
 
     /// Human-readable name for any selectable id (including `auto.*`).
     static func displayName(for id: String) -> String {
-        switch id {
-        case autoOtakuId: return "Авто · Otaku"
-        case autoPlumId:  return "Авто · Plum"
-        default:          return byId(id).name
+        let id = normalizedId(id)
+        if let pair = autoPair(for: id) {
+            return "Авто · \(pair.dark.name) ↔ \(pair.light.name)"
         }
+        return byId(id).name
     }
 }
 
