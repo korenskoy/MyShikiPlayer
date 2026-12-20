@@ -17,6 +17,7 @@ import SwiftUI
 struct EpisodeGrid: View {
     @Environment(\.appTheme) private var theme
 
+    @Binding var jump: EpisodeJump?
     let episodeCount: Int
     let watchedUpTo: Int
     let availability: EpisodeAvailability
@@ -60,7 +61,7 @@ struct EpisodeGrid: View {
     }
 
     private var expandedChunk: Int {
-        expandedChunkOverride ?? defaultExpandedChunk
+        jump?.chunk(size: chunkSize) ?? expandedChunkOverride ?? defaultExpandedChunk
     }
 
     private func chunkRange(_ index: Int) -> ClosedRange<Int> {
@@ -92,6 +93,7 @@ struct EpisodeGrid: View {
                 hasCurrent: hasCurrent
             ) {
                 withAnimation(.easeInOut(duration: 0.18)) {
+                    jump = nil
                     expandedChunkOverride = isExpanded ? -1 : index
                 }
             }
@@ -177,6 +179,7 @@ struct EpisodeGrid: View {
         LazyVGrid(columns: compactColumns, alignment: .leading, spacing: 8) {
             ForEach(range, id: \.self) { ep in
                 compactTile(for: ep)
+                    .episodeTarget(ep, jump: jump, color: theme.accent)
             }
         }
     }
@@ -262,6 +265,7 @@ private extension EpisodeGrid {
         LazyVGrid(columns: Self.cardColumns, alignment: .leading, spacing: 10) {
             ForEach(range, id: \.self) { ep in
                 card(for: ep)
+                    .episodeTarget(ep, jump: jump, color: theme.accent)
             }
         }
     }

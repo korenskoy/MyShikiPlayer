@@ -19,6 +19,7 @@ struct AnimeDetailsView: View {
     @State private var linkCopiedFlash: Bool = false
     @State private var lightboxIndex: Int? = nil
     @State private var episodesCollapsed: Bool
+    @State private var episodeJump: EpisodeJump?
     @State private var showTranslations = false
     @State private var pendingMarkEpisode: (from: Int, to: Int)?
 
@@ -71,6 +72,19 @@ struct AnimeDetailsView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            content.task(id: episodeJump) {
+                guard let target = episodeJump else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+
+                proxy.scrollTo("episode.target.\(target.episode)", anchor: .center)
+            }
+        }
+        .onChange(of: vm.episodeCount) { episodeJump = nil }
+    }
+
+    private var content: some View {
         ZStack(alignment: .topLeading) {
             theme.bg.ignoresSafeArea()
 
@@ -205,6 +219,7 @@ struct AnimeDetailsView: View {
                 episodeHeader
                 if !episodesCollapsed {
                     EpisodeGrid(
+                        jump: $episodeJump,
                         episodeCount: vm.episodeCount,
                         watchedUpTo: vm.userEpisodesWatched,
                         availability: vm.episodeAvailability,
@@ -335,10 +350,15 @@ struct AnimeDetailsView: View {
                     get: { episodesCollapsed },
                     set: { newValue in
                         episodesCollapsed = newValue
+                        episodeJump = nil
                         UserDefaults.standard.set(newValue, forKey: Self.episodesCollapsedKey(shikimoriId: vm.shikimoriId))
                     }
                 )
             )
+
+            if vm.episodeCount > 1, !episodesCollapsed {
+                EpisodeJumpField(count: vm.episodeCount, jump: $episodeJump)
+            }
 
             if vm.canWatch {
                 OtherTranslationsButton(isPrimary: false) { showTranslations = true }

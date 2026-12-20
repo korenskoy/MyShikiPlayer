@@ -38,11 +38,12 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
   ) async throws -> AnimeDetailRepo.Snapshot {
     let arguments = ProcessInfo.processInfo.arguments
     let grouped = arguments.contains("-grouped-episode-previews")
+    let count = arguments.contains("-long-series") ? 120 : (grouped ? 60 : 3)
     let rate = LibraryFixture.detailsEnabled
       ? #", "userRate":{"id":1,"score":7,"status":"watching","episodes":1,"rewatches":2}"#
       : ""
     let json = """
-    {"id":\(id),"name":"Offline","russian":"Тестовый сериал","status":"released","episodes":\(grouped ? 60 : 3)\(rate)}
+    {"id":\(id),"name":"Offline","russian":"Тестовый сериал","status":"released","episodes":\(count)\(rate)}
     """
     let detail = try JSONDecoder().decode(AnimeDetail.self, from: Data(json.utf8))
 
