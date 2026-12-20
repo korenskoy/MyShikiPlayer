@@ -163,6 +163,9 @@ struct AnimeDetailsView: View {
                 ))
             }
             #endif
+        }
+        .task(id: vm.primaryResolved ? watchRequest?.id : nil) {
+            guard vm.primaryResolved else { return }
             await handleWatchRequestIfNeeded()
         }
         .alert(

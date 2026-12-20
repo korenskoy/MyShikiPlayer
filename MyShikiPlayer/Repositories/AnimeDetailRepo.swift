@@ -26,7 +26,34 @@ protocol AnimeDetailsRepository: AnyObject {
         kodikClient: KodikClient,
         forceRefresh: Bool
     ) async throws -> AnimeDetailRepo.Snapshot
+    /// Call onPrimary once before returning a successful snapshot.
+    func loadSnapshot(
+        id: Int,
+        configuration: ShikimoriConfiguration,
+        kodikClient: KodikClient,
+        forceRefresh: Bool,
+        onPrimary: @escaping (AnimeDetailRepo.Snapshot) -> Void
+    ) async throws -> AnimeDetailRepo.Snapshot
     func reloadKodikCatalog(id: Int, kodikClient: KodikClient) async -> KodikCatalogResult
+}
+
+extension AnimeDetailsRepository {
+    /// Progressive counterpart to `snapshot(...)`. Conformers without an early
+    /// primary part fall back to one full snapshot call.
+    @MainActor
+    func loadSnapshot(
+        id: Int,
+        configuration: ShikimoriConfiguration,
+        kodikClient: KodikClient,
+        forceRefresh: Bool,
+        onPrimary: @escaping (AnimeDetailRepo.Snapshot) -> Void
+    ) async throws -> AnimeDetailRepo.Snapshot {
+        let snapshot = try await snapshot(
+            id: id, configuration: configuration, kodikClient: kodikClient, forceRefresh: forceRefresh
+        )
+        if !Task.isCancelled { onPrimary(snapshot) }
+        return snapshot
+    }
 }
 
 @MainActor
@@ -135,7 +162,7 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
     // franchise items, so it is by far the heaviest thing we persist — hence
     // a tighter bound than the TTLCache default.
     private let cache = TTLCache<Int, Snapshot>(ttl: 30 * 60, maxEntries: 80)
-    private var pending: [Int: Task<Snapshot, Error>] = [:]
+    private var pending: [Int: PendingLoad] = [:]
 
     /// Instant synchronous access to the cache — no network.
     /// `allowStale: true` also returns expired values (for SWR rendering of
@@ -169,97 +196,58 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
         kodikClient: KodikClient = KodikClient(),
         forceRefresh: Bool = false
     ) async throws -> Snapshot {
+        try await load(
+            id: id, configuration: configuration, kodikClient: kodikClient,
+            forceRefresh: forceRefresh, onPrimary: nil
+        )
+    }
+
+    func loadSnapshot(
+        id: Int,
+        configuration: ShikimoriConfiguration,
+        kodikClient: KodikClient,
+        forceRefresh: Bool,
+        onPrimary: @escaping (Snapshot) -> Void
+    ) async throws -> Snapshot {
+        try await load(
+            id: id, configuration: configuration, kodikClient: kodikClient,
+            forceRefresh: forceRefresh, onPrimary: onPrimary
+        )
+    }
+
+    private func load(
+        id: Int,
+        configuration: ShikimoriConfiguration,
+        kodikClient: KodikClient,
+        forceRefresh: Bool,
+        onPrimary: ((Snapshot) -> Void)?
+    ) async throws -> Snapshot {
         if !forceRefresh, let cached = cachedSnapshot(id: id) {
             NetworkLogStore.shared.logUIEvent(
                 "anime_detail_repo_hit id=\(id) kodik_count=\(cached.kodikCatalog.count)"
             )
+            if let onPrimary, !Task.isCancelled { onPrimary(cached) }
             return cached
         }
+
+        let pendingLoad: PendingLoad
         if let existing = pending[id] {
             NetworkLogStore.shared.logUIEvent("anime_detail_repo_join_pending id=\(id)")
-            return try await existing.value
-        }
-        NetworkLogStore.shared.logUIEvent(
-            "anime_detail_repo_fetch_start id=\(id) force_refresh=\(forceRefresh)"
-        )
-
-        let session = self.session
-        let task = Task<Snapshot, Error> { [weak self, kodikRepo, kodikToken] in
-            defer { self?.pending.removeValue(forKey: id) }
-
-            let rest = ShikimoriRESTClient(configuration: configuration, session: session)
-            let gql = ShikimoriGraphQLClient(configuration: configuration, session: session)
-
-            async let detailAsync: AnimeDetail = rest.anime(id: id)
-            async let statsAsync: GraphQLAnimeStatsEntry? = try? await gql.animeStats(id: id)
-            let token = kodikToken()
-            async let kodikAsync = Self.loadKodikCatalog(
-                id: id, client: kodikClient, token: token, catalogRepo: kodikRepo
-            )
-            async let screenshotsAsync: [AnimeScreenshotREST] = (
-                try? await rest.animeScreenshots(id: id)
-            ) ?? []
-            async let videosAsync: [AnimeVideoREST] = (
-                try? await rest.animeVideos(id: id)
-            ) ?? []
-
-            let detail = try await detailAsync
-            let stats = await statsAsync
-            let kodik = await kodikAsync
-            let shots = await screenshotsAsync
-            let videos = await videosAsync
-
-            let statsLabel = stats == nil ? "nil" : "ok"
+            pendingLoad = existing
+        } else {
             NetworkLogStore.shared.logUIEvent(
-                "anime_detail_repo_fetch_pieces id=\(id)"
-                + " kodik=\(kodik.entries.count) failed=\(kodik.failed)"
-                + " shots=\(shots.count) videos=\(videos.count) stats=\(statsLabel)"
+                "anime_detail_repo_fetch_start id=\(id) force_refresh=\(forceRefresh)"
             )
-
-            let previous = self?.cache.getStale(id)
-            let franchise = await Self.franchiseLinks(detail: detail, rest: rest, previous: previous)
-            let relatedResult = await Self.loadRelated(
-                detail: detail, rest: rest, excluding: Set(franchise.items.map(\.id))
-            )
-            let related = await PosterEnricher.shared.enriched(
-                configuration: configuration,
-                items: relatedResult.items
-            )
-            let franchiseItems = await PosterEnricher.shared.enriched(
-                configuration: configuration,
-                items: franchise.items
-            )
-
-            // A failed Kodik refresh must not wipe working data from an older
-            // snapshot when KodikCatalogRepo has no stale copy either.
-            let kodikEntries = kodik.failed && kodik.entries.isEmpty
-                ? previous?.kodikCatalog ?? []
-                : kodik.entries
-
-            let snapshot = Snapshot(
-                detail: detail,
-                stats: stats,
-                kodikCatalog: kodikEntries,
-                screenshots: shots,
-                videos: videos,
-                related: related,
-                franchiseItems: franchiseItems,
-                relatedSource: relatedResult.source,
-                kodikFailed: kodik.failed,
-                franchiseRelations: franchise.labels,
-                relatedManga: franchise.manga
-            )
-            self?.cache.set(snapshot, for: id)
-            if let strongSelf = self {
-                DiskBackup.save(cache: strongSelf.cache, filename: strongSelf.diskFilename)
-            }
-            NetworkLogStore.shared.logUIEvent(
-                "anime_detail_repo_cached id=\(id) shots=\(shots.count) videos=\(videos.count)"
-            )
-            return snapshot
+            pendingLoad = startLoad(id: id, configuration: configuration, kodikClient: kodikClient)
+            pending[id] = pendingLoad
         }
-        pending[id] = task
-        return try await task.value
+
+        let primary = try await pendingLoad.primary.value
+        if let onPrimary {
+            try Task.checkCancellation()
+            onPrimary(primary)
+        }
+        return try await pendingLoad.full.value
     }
 
     func reloadKodikCatalog(id: Int, kodikClient: KodikClient) async -> KodikCatalogResult {
@@ -281,8 +269,9 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
     /// userRate.episodes).
     func invalidate(id: Int) {
         cache.invalidate(id)
-        if let task = pending[id] {
-            task.cancel()
+        if let load = pending[id] {
+            load.primary.cancel()
+            load.full.cancel()
             pending.removeValue(forKey: id)
         }
         DiskBackup.save(cache: cache, filename: diskFilename)
@@ -290,7 +279,10 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
 
     func invalidateAll() {
         cache.invalidateAll()
-        pending.values.forEach { $0.cancel() }
+        pending.values.forEach {
+            $0.primary.cancel()
+            $0.full.cancel()
+        }
         pending.removeAll()
         DiskBackup.remove(filename: diskFilename)
     }
@@ -513,5 +505,117 @@ extension AnimeDetailRepo {
         if let s = item.airedOn, !s.isEmpty { return s }
         if let s = item.releasedOn, !s.isEmpty { return s }
         return nil
+    }
+}
+
+private struct PendingLoad {
+    let token: UUID
+    let primary: Task<AnimeDetailRepo.Snapshot, Error>
+    let full: Task<AnimeDetailRepo.Snapshot, Error>
+}
+
+extension AnimeDetailRepo {
+    private func startLoad(
+        id: Int,
+        configuration: ShikimoriConfiguration,
+        kodikClient: KodikClient
+    ) -> PendingLoad {
+        let token = UUID()
+        let session = self.session
+        let kodikRepo = self.kodikRepo
+        let kodikToken = self.kodikToken
+
+        let primaryTask = Task<Snapshot, Error> { [weak self, kodikRepo, kodikToken] in
+            let rest = ShikimoriRESTClient(configuration: configuration, session: session)
+            async let detailAsync: AnimeDetail = rest.anime(id: id)
+            let token = kodikToken()
+            async let kodikAsync = Self.loadKodikCatalog(
+                id: id, client: kodikClient, token: token, catalogRepo: kodikRepo
+            )
+            let detail = try await detailAsync
+            let kodik = await kodikAsync
+            try Task.checkCancellation()
+
+            let previous = self?.cache.getStale(id)
+            let kodikEntries = kodik.failed && kodik.entries.isEmpty
+                ? previous?.kodikCatalog ?? []
+                : kodik.entries
+            return Snapshot(
+                detail: detail, stats: nil, kodikCatalog: kodikEntries,
+                screenshots: [], videos: [], related: [], franchiseItems: [],
+                kodikFailed: kodik.failed
+            )
+        }
+
+        let fullTask = Task<Snapshot, Error> { [weak self] in
+            defer {
+                if let self, self.pending[id]?.token == token {
+                    self.pending.removeValue(forKey: id)
+                }
+            }
+
+            let rest = ShikimoriRESTClient(configuration: configuration, session: session)
+            let gql = ShikimoriGraphQLClient(configuration: configuration, session: session)
+            async let statsAsync: GraphQLAnimeStatsEntry? = try? await gql.animeStats(id: id)
+            async let screenshotsAsync: [AnimeScreenshotREST] = (
+                try? await rest.animeScreenshots(id: id)
+            ) ?? []
+            async let videosAsync: [AnimeVideoREST] = (
+                try? await rest.animeVideos(id: id)
+            ) ?? []
+
+            let primary = try await primaryTask.value
+            let detail = primary.detail
+            let stats = await statsAsync
+            let shots = await screenshotsAsync
+            let videos = await videosAsync
+            try Task.checkCancellation()
+
+            let statsLabel = stats == nil ? "nil" : "ok"
+            NetworkLogStore.shared.logUIEvent(
+                "anime_detail_repo_fetch_pieces id=\(id)"
+                + " kodik=\(primary.kodikCatalog.count) failed=\(primary.kodikFailed)"
+                + " shots=\(shots.count) videos=\(videos.count) stats=\(statsLabel)"
+            )
+
+            let previous = self?.cache.getStale(id)
+            let franchise = await Self.franchiseLinks(detail: detail, rest: rest, previous: previous)
+            let relatedResult = await Self.loadRelated(
+                detail: detail, rest: rest, excluding: Set(franchise.items.map(\.id))
+            )
+            let related = await PosterEnricher.shared.enriched(
+                configuration: configuration,
+                items: relatedResult.items
+            )
+            let franchiseItems = await PosterEnricher.shared.enriched(
+                configuration: configuration,
+                items: franchise.items
+            )
+            try Task.checkCancellation()
+
+            let snapshot = Snapshot(
+                detail: detail,
+                stats: stats,
+                kodikCatalog: primary.kodikCatalog,
+                screenshots: shots,
+                videos: videos,
+                related: related,
+                franchiseItems: franchiseItems,
+                relatedSource: relatedResult.source,
+                kodikFailed: primary.kodikFailed,
+                franchiseRelations: franchise.labels,
+                relatedManga: franchise.manga
+            )
+            self?.cache.set(snapshot, for: id)
+            if let strongSelf = self {
+                DiskBackup.save(cache: strongSelf.cache, filename: strongSelf.diskFilename)
+            }
+            NetworkLogStore.shared.logUIEvent(
+                "anime_detail_repo_cached id=\(id) shots=\(shots.count) videos=\(videos.count)"
+            )
+            return snapshot
+        }
+
+        return PendingLoad(token: token, primary: primaryTask, full: fullTask)
     }
 }

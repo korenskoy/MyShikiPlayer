@@ -362,7 +362,7 @@ extension AnimeDetailsViewModelTests {
 
     // MARK: - Helpers
 
-    private func makeViewModel(
+    func makeViewModel(
         repository: AnimeDetailsRepository,
         shikimoriId: Int = 1,
         currentUserId: Int? = nil,
@@ -400,7 +400,7 @@ extension AnimeDetailsViewModelTests {
         return viewModel
     }
 
-    private func makeSnapshot(
+    func makeSnapshot(
         detail: AnimeDetail,
         catalog: [KodikCatalogEntry] = [],
         related: [AnimeListItem] = []
@@ -416,7 +416,7 @@ extension AnimeDetailsViewModelTests {
         )
     }
 
-    private func makeCatalogEntry(translationId: Int, episodes: [Int]) -> KodikCatalogEntry {
+    func makeCatalogEntry(translationId: Int, episodes: [Int]) -> KodikCatalogEntry {
         let map = Dictionary(uniqueKeysWithValues: episodes.map { ($0, "https://kodik/\($0)") })
         return KodikCatalogEntry(
             translation: KodikTranslation(id: translationId, title: "Studio \(translationId)", kind: .voice),
@@ -425,7 +425,7 @@ extension AnimeDetailsViewModelTests {
         )
     }
 
-    private func makeListItem(id: Int, name: String) -> AnimeListItem {
+    func makeListItem(id: Int, name: String) -> AnimeListItem {
         AnimeListItem(
             id: id,
             name: name,

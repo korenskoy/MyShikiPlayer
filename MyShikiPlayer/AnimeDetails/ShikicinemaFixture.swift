@@ -176,6 +176,30 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     )
   }
 
+  func loadSnapshot(
+    id: Int,
+    configuration: ShikimoriConfiguration,
+    kodikClient: KodikClient,
+    forceRefresh: Bool,
+    onPrimary: @escaping (AnimeDetailRepo.Snapshot) -> Void
+  ) async throws -> AnimeDetailRepo.Snapshot {
+    let full = try await snapshot(
+      id: id, configuration: configuration, kodikClient: kodikClient, forceRefresh: forceRefresh
+    )
+    guard !Task.isCancelled else { return full }
+    if ProcessInfo.processInfo.arguments.contains("-details-primary-fast-ui-test") {
+      onPrimary(AnimeDetailRepo.Snapshot(
+        detail: full.detail, stats: nil, kodikCatalog: full.kodikCatalog,
+        screenshots: [], videos: [], related: [], franchiseItems: [],
+        kodikFailed: full.kodikFailed
+      ))
+      try? await Task.sleep(nanoseconds: 3_000_000_000)
+    } else {
+      onPrimary(full)
+    }
+    return full
+  }
+
   func reloadKodikCatalog(id: Int, kodikClient: KodikClient) async -> KodikCatalogResult {
     let arguments = ProcessInfo.processInfo.arguments
     let entries = arguments.contains("-kodik-failed") || arguments.contains("-with-kodik") ? [Self.kodik] : []

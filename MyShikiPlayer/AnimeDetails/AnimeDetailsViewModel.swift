@@ -19,6 +19,7 @@ import Combine
 @MainActor
 final class AnimeDetailsViewModel: ObservableObject {
     @Published private(set) var state: AnimeDetailsLoadState = .idle
+    @Published private(set) var primaryResolved = false
     @Published private(set) var detail: AnimeDetail?
     @Published private(set) var stats: GraphQLAnimeStatsEntry?
     var catalogEntries: [KodikCatalogEntry] { translations.kodik }
@@ -58,11 +59,12 @@ final class AnimeDetailsViewModel: ObservableObject {
     let settingsDefaults: UserDefaults
 
     /// Timestamp of the last successful local user_rate mutation. Used by
-    /// `apply(snapshot:)` to detect a stale-GET-after-PATCH race: when the
+    /// `applyPrimary` to detect a stale-GET-after-PATCH race: when the
     /// snapshot's `user_rate` was fetched before our PATCH applied
     /// server-side, blindly overwriting would visibly revert status / score /
     /// episodes. Within the guard window we trust local state.
     private var lastLocalUserRateMutationAt: Date?
+    private var loadGeneration = 0
     private var episodeDiscussionGeneration = 0
     private static let localUserRateGuardWindow: TimeInterval = 5
 
@@ -240,34 +242,59 @@ final class AnimeDetailsViewModel: ObservableObject {
     // MARK: - Load
 
     func load(forceRefresh: Bool = false) async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        let loadStartedAt = Date()
+        primaryResolved = false
         state = .loading
         do {
             // SWR: render any saved snapshot (even stale) immediately, then
-            // refresh in the background through `snapshot()` and replace the UI.
+            // refresh in the background through `loadSnapshot()` and replace the UI.
             if !forceRefresh, let cached = repository.cachedSnapshot(id: shikimoriId, allowStale: true) {
-                apply(snapshot: cached)
+                applyPrimary(cached, loadStartedAt: loadStartedAt)
+                applySecondary(cached)
                 state = .content
             }
 
-            let snapshot = try await repository.snapshot(
+            let snapshot = try await repository.loadSnapshot(
                 id: shikimoriId,
                 configuration: configuration,
                 kodikClient: kodikClient,
                 forceRefresh: forceRefresh
-            )
-            apply(snapshot: snapshot)
+            ) { [weak self] primary in
+                guard let self, !Task.isCancelled, generation == self.loadGeneration else { return }
+                self.applyPrimary(primary, loadStartedAt: loadStartedAt)
+                self.state = .content
+                self.primaryResolved = true
+            }
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            applySecondary(snapshot)
             state = .content
         } catch {
+            guard !Task.isCancelled, generation == loadGeneration else { return }
             // If we already rendered a cached snapshot, keep it on screen
             // instead of flipping into error — we only surface an error when
             // there is nothing to show.
             if detail == nil {
                 state = .error(error.localizedDescription)
             }
+            primaryResolved = true
         }
     }
 
-    private func apply(snapshot: AnimeDetailRepo.Snapshot) {
+    // A late response must preserve changes to the rating, favourites and translation.
+    private func applySecondary(_ snapshot: AnimeDetailRepo.Snapshot) {
+        stats = snapshot.stats
+        allScreenshots = snapshot.screenshots
+        allVideos = snapshot.videos
+        related = snapshot.related
+        relatedSource = snapshot.relatedSource
+        franchiseItems = snapshot.franchiseItems
+        franchiseRelations = snapshot.franchiseRelations
+        relatedManga = snapshot.relatedManga
+    }
+
+    private func applyPrimary(_ snapshot: AnimeDetailRepo.Snapshot, loadStartedAt: Date) {
         let prevCount = catalogEntries.count
         let nextCount = snapshot.kodikCatalog.count
         let overwriteEmpty = prevCount > 0 && nextCount == 0
@@ -278,17 +305,10 @@ final class AnimeDetailsViewModel: ObservableObject {
         )
 
         detail = snapshot.detail
-        stats = snapshot.stats
-        allScreenshots = snapshot.screenshots
-        allVideos = snapshot.videos
-        related = snapshot.related
-        relatedSource = snapshot.relatedSource
-        franchiseItems = snapshot.franchiseItems
-        franchiseRelations = snapshot.franchiseRelations
-        relatedManga = snapshot.relatedManga
 
-        let recentLocalMutation = lastLocalUserRateMutationAt.map {
-            Date().timeIntervalSince($0) < Self.localUserRateGuardWindow
+        let recentLocalMutation = lastLocalUserRateMutationAt.map { mutatedAt in
+            Date().timeIntervalSince(mutatedAt) < Self.localUserRateGuardWindow
+                || mutatedAt >= loadStartedAt
         } ?? false
 
         if recentLocalMutation {
@@ -297,7 +317,8 @@ final class AnimeDetailsViewModel: ObservableObject {
             // server (the 85%-threshold PATCH and player-close
             // `load(forceRefresh:)` fire as concurrent Tasks), so taking the
             // snapshot's user_rate verbatim would visibly revert status /
-            // score / episodes. Within the guard window we trust local state.
+            // score / episodes. Within the guard window, or when the fetch
+            // started before the mutation, we trust local state.
             NetworkLogStore.shared.logUIEvent(
                 "details_vm_snapshot_userrate_skipped id=\(shikimoriId) reason=fresh_local_mutation"
             )

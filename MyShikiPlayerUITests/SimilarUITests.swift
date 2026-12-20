@@ -22,6 +22,23 @@ extension MyShikiPlayerUITests {
     }
 
     @MainActor
+    func testDetailsShowsWatchBeforeRelatedOnLocalData() throws {
+        let app = XCUIApplication()
+        app.launchArguments += [
+            "-shikicinema-ui-test", "-with-kodik", "-similar-ui-test",
+            "-details-primary-fast-ui-test", "-AppleLanguages", "(ru)"
+        ]
+        app.launch()
+
+        let watch = app.buttons["translation.watch"]
+        XCTAssertTrue(watch.waitForExistence(timeout: 8))
+        let relatedCard = app.descendants(matching: .any)["details.related.card.201"]
+        XCTAssertFalse(relatedCard.exists)
+        XCTAssertTrue(relatedCard.waitForExistence(timeout: 8))
+        XCTAssertTrue(watch.exists)
+    }
+
+    @MainActor
     func testDetailsShowsFranchiseRelationAndMangaLink() throws {
         let app = launchSimilarFixture(extra: "-related-ui-test")
 
