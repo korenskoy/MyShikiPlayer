@@ -45,6 +45,8 @@ final class ShikicinemaSelection {
   private var attemptedLength = false
   private var hasUnsupported = false
   private var preferred: ShikicinemaPreference?
+  @ObservationIgnored private let hostDefaults: UserDefaults
+  private(set) var hiddenHosts: Set<String>
   var kind = ""
 
   var episodeCount: Int? {
@@ -57,14 +59,53 @@ final class ShikicinemaSelection {
     initialEpisode: Int,
     episodeCount: Int?,
     client: ShikicinemaServing,
-    preferred: ShikicinemaPreference? = nil
+    preferred: ShikicinemaPreference? = nil,
+    defaults: UserDefaults = .standard
   ) {
     self.animeId = animeId
     self.client = client
     self.preferred = preferred
+    hostDefaults = defaults
+    hiddenHosts = ShikicinemaHostFilter.load(from: defaults)
     let knownCount = episodeCount.flatMap { $0 > 0 ? $0 : nil }
     archiveCount = knownCount
     episode = max(1, min(initialEpisode, knownCount ?? Int.max))
+  }
+
+  func isHostHidden(_ host: String) -> Bool {
+    hiddenHosts.contains(host.lowercased())
+  }
+
+  func setHostHidden(_ host: String, _ hidden: Bool) {
+    let normalized = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard !normalized.isEmpty else { return }
+    if hidden {
+      guard hiddenHosts.insert(normalized).inserted else { return }
+    } else {
+      guard hiddenHosts.remove(normalized) != nil else { return }
+    }
+    ShikicinemaHostFilter.save(hiddenHosts, to: hostDefaults)
+  }
+
+  func showAllHosts() {
+    guard !hiddenHosts.isEmpty else { return }
+    hiddenHosts = []
+    ShikicinemaHostFilter.save(hiddenHosts, to: hostDefaults)
+  }
+
+  var hostOptions: [String] {
+    let current = entries
+      .filter { $0.anime365TranslationId == nil }
+      .map { $0.host.lowercased() }
+      .filter { !$0.isEmpty }
+    return Set(current).union(hiddenHosts).sorted()
+  }
+
+  var hiddenByHostFilter: Bool {
+    let matching = entries.filter {
+      $0.anime365TranslationId == nil && (kind.isEmpty || $0.kind == kind)
+    }
+    return !matching.isEmpty && matching.allSatisfy { isHostHidden($0.host) }
   }
 
   func selectEpisode(_ number: Int) {
@@ -149,12 +190,14 @@ final class ShikicinemaSelection {
   var emptyMessage: String {
     if episodeCount == 0 { return "В архиве пока нет серий" }
     if let episodeCount, episode > episodeCount { return "Выберите серию от 1 до \(episodeCount)" }
+    if hiddenByHostFilter { return "Все подходящие ссылки на хостинги скрыты." }
     if !entries.isEmpty { return "Нет переводов выбранного вида" }
     return hasUnsupported ? "Нет поддерживаемых ссылок" : "Нет переводов этой серии"
   }
 
   func open(_ entry: ShikicinemaEntry, using action: (ShikicinemaEntry) -> Bool) -> Bool {
-    guard action(entry) else { return false }
+    guard entry.anime365TranslationId != nil || !isHostHidden(entry.host),
+          action(entry) else { return false }
     preferred = ShikicinemaPreference(entry)
     return true
   }
@@ -185,7 +228,11 @@ final class ShikicinemaSelection {
   }
 
   var groups: [(key: Group, value: [ShikicinemaEntry])] {
-    var visible = entries.filter { $0.anime365TranslationId == nil && (kind.isEmpty || $0.kind == kind) }
+    var visible = entries.filter {
+      $0.anime365TranslationId == nil
+        && (kind.isEmpty || $0.kind == kind)
+        && !isHostHidden($0.host)
+    }
 
     if let preferred {
       visible.sort { preferred.matches($0) && !preferred.matches($1) }
@@ -204,5 +251,21 @@ extension ShikicinemaEntry {
   var videoLabel: String {
     let name = author ?? "Автор не указан · №\(id)"
     return [name, kind, edition].compactMap { $0 }.joined(separator: " · ")
+  }
+}
+
+private enum ShikicinemaHostFilter {
+  private static let key = "shikicinema.hiddenHosts"
+
+  static func load(from defaults: UserDefaults) -> Set<String> {
+    Set((defaults.stringArray(forKey: key) ?? []).map { $0.lowercased() }.filter { !$0.isEmpty })
+  }
+
+  static func save(_ hosts: Set<String>, to defaults: UserDefaults) {
+    if hosts.isEmpty {
+      defaults.removeObject(forKey: key)
+    } else {
+      defaults.set(hosts.sorted(), forKey: key)
+    }
   }
 }

@@ -6,6 +6,7 @@ struct ShikicinemaSheet: View {
   @State private var model: ShikicinemaSelection
   @State private var draft: String?
   @State private var openFailed = false
+  @State private var showingHosts = false
   @State private var playback: PlaybackTranslations
   let auth: ShikimoriAuthController
   let onStarted: () -> Void
@@ -20,9 +21,16 @@ struct ShikicinemaSheet: View {
     onStarted: @escaping () -> Void,
     open: @escaping (ShikicinemaEntry) -> Bool
   ) {
+    #if DEBUG
+    let defaults = ShikicinemaFixture.enabled ? ShikicinemaFixture.hostDefaults : UserDefaults.standard
+    #else
+    let defaults = UserDefaults.standard
+    #endif
+
     _model = State(initialValue: ShikicinemaSelection(
       animeId: catalog.animeId, initialEpisode: initialEpisode, episodeCount: episodeCount, client: catalog.client,
-      preferred: ShikicinemaPreference.load(userId: auth.profile?.id, animeId: catalog.animeId)
+      preferred: ShikicinemaPreference.load(userId: auth.profile?.id, animeId: catalog.animeId),
+      defaults: defaults
     ))
     _playback = State(initialValue: PlaybackTranslations(catalog: catalog, session: session, inPlayer: false))
     self.auth = auth
@@ -33,16 +41,20 @@ struct ShikicinemaSheet: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       header
-      Picker("Вид перевода", selection: $model.kind) {
-        Text("Все").tag("")
-        Text("Озвучка").tag("озвучка")
-        Text("Субтитры").tag("субтитры")
-        Text("Оригинал").tag("оригинал")
+      HStack(spacing: 8) {
+        Picker("Вид перевода", selection: $model.kind) {
+          Text("Все").tag("")
+          Text("Озвучка").tag("озвучка")
+          Text("Субтитры").tag("субтитры")
+          Text("Оригинал").tag("оригинал")
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .disabled(playback.switching)
+        .accessibilityIdentifier("shikicinema.kind")
+        hostsButton
+          .disabled(playback.switching)
       }
-      .pickerStyle(.segmented)
-      .labelsHidden()
-      .disabled(playback.switching)
-      .accessibilityIdentifier("shikicinema.kind")
 
       VStack(spacing: 16) {
         content
@@ -179,9 +191,15 @@ struct ShikicinemaSheet: View {
     VStack(spacing: 10) {
       if model.phase == .loading || model.videoPhase == .loading {
         ProgressView("Загрузка переводов…")
+      }
+
+      if model.hiddenByHostFilter && model.phase != .loading {
+        Text(model.emptyMessage)
+          .accessibilityIdentifier("shikicinema.hiddenFilter")
+        DSButton("Показать все", variant: .secondary) { model.showAllHosts() }
+          .accessibilityIdentifier("shikicinema.hosts.showAll")
       } else if isEmpty && model.phase == .ready && model.videoPhase == .ready {
         Text(model.emptyMessage)
-
         if !model.entries.isEmpty {
           DSButton("Сбросить фильтр", variant: .secondary) { model.kind = "" }
         }
@@ -245,6 +263,82 @@ struct ShikicinemaSheet: View {
 
   private func openInBrowser(_ entry: ShikicinemaEntry) {
     openFailed = !model.open(entry, using: open)
+  }
+}
+
+private extension ShikicinemaSheet {
+  var hostsButton: some View {
+    Button { showingHosts.toggle() } label: {
+      Label("Хостинги", systemImage: "line.3.horizontal.decrease.circle")
+        .font(.dsBody(12, weight: .semibold))
+        .foregroundStyle(model.hiddenHosts.isEmpty ? theme.fg2 : theme.accent)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(theme.chipBg, in: RoundedRectangle(cornerRadius: 8))
+    }
+    .buttonStyle(.plain)
+    .help("Скрыть или вернуть хостинги переводов")
+    .accessibilityLabel("Хостинги")
+    .accessibilityValue(model.hiddenHosts.isEmpty ? "Все показаны" : "Скрыто: \(model.hiddenHosts.count)")
+    .accessibilityIdentifier("shikicinema.hosts")
+    .popover(isPresented: $showingHosts, arrowEdge: .bottom) { hostFilterPopover }
+  }
+
+  var hostFilterPopover: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text("Хостинги")
+        .font(.dsBody(13, weight: .semibold))
+        .foregroundStyle(theme.fg)
+      if model.hostOptions.isEmpty {
+        Text("Пока нет доступных хостингов.")
+          .font(.dsBody(12))
+          .foregroundStyle(theme.fg2)
+      } else {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 6) {
+            ForEach(model.hostOptions, id: \.self) { host in
+              hostRow(host)
+            }
+          }
+        }
+        .frame(height: min(180, CGFloat(model.hostOptions.count) * 25))
+        HStack(spacing: 8) {
+          if !model.hiddenHosts.isEmpty {
+            DSButton("Показать все", variant: .secondary, size: .small) { model.showAllHosts() }
+              .accessibilityIdentifier("shikicinema.hosts.reset")
+          }
+          Spacer(minLength: 0)
+          DSButton("Готово", variant: .ghost, size: .small) { showingHosts = false }
+            .accessibilityIdentifier("shikicinema.hosts.done")
+        }
+      }
+    }
+    .padding(12)
+    .frame(width: 260)
+    .foregroundStyle(theme.fg)
+    .background(theme.bg)
+  }
+
+  func hostRow(_ host: String) -> some View {
+    let hidden = model.isHostHidden(host)
+    return Button { model.setHostHidden(host, !hidden) } label: {
+      HStack(spacing: 8) {
+        Image(systemName: hidden ? "square" : "checkmark.square.fill")
+          .font(.system(size: 12, weight: .semibold))
+          .foregroundStyle(hidden ? theme.fg3 : theme.accent)
+        Text(host)
+          .font(.dsMono(11))
+          .foregroundStyle(hidden ? theme.fg3 : theme.fg)
+          .lineLimit(1)
+          .truncationMode(.middle)
+        Spacer(minLength: 0)
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("\(host), \(hidden ? "скрыт" : "показан")")
+    .accessibilityAddTraits(hidden ? [] : .isSelected)
+    .accessibilityIdentifier("shikicinema.host.\(host)")
   }
 }
 

@@ -6,6 +6,7 @@ import SwiftUI
 /// Local UI test with no signed-in user, Kodik episodes or external browser.
 final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
   static let enabled = ProcessInfo.processInfo.arguments.contains("-shikicinema-ui-test")
+  static let hostDefaults = UserDefaults(suiteName: "ShikicinemaUITests.\(UUID().uuidString)")!
 
   static let quickCatalogPageLoader: ((AnimeListQuery, ShikimoriConfiguration) async throws -> [AnimeListItem])? = {
     guard ProcessInfo.processInfo.arguments.contains("-quick-catalog-ui-test") else { return nil }
@@ -284,6 +285,17 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
   func length(animeId: Int) async throws -> Int { 3 }
 
   func page(animeId: Int, episode: Int, offset: Int) async throws -> ShikicinemaPage {
+    if ProcessInfo.processInfo.arguments.contains("-hosts-filter-ui-test") {
+      let hosts = ["alpha.example", "beta.example"]
+      let entries = hosts.enumerated().compactMap { index, host in
+        URL(string: "https://\(host)/videoembed/\(episode)").map {
+          ShikicinemaEntry(
+            id: episode * 100 + index + 1, url: $0, kind: "озвучка", language: "ru", author: "Студия"
+          )
+        }
+      }
+      return ShikicinemaPage(entries: entries, nextOffset: nil, unsupportedCount: 0)
+    }
     guard let url = URL(string: "https://ok.ru/videoembed/\(episode)") else { throw URLError(.badURL) }
     let entry = ShikicinemaEntry(id: episode, url: url, kind: "озвучка", language: "ru", author: episode == 1 ? nil : "Студия")
 
