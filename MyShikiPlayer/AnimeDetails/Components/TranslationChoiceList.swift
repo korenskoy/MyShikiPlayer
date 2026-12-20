@@ -28,6 +28,8 @@ struct TranslationChoiceList: View {
   @FocusState private var listFocused: Bool
   @State private var highlight: TranslationOption.ID?
   @State private var tab: SourceProvider?
+  @State private var studio = ""
+  @State private var kind = ""
 
   let options: [TranslationOption]
   let selected: TranslationOption?
@@ -76,6 +78,10 @@ struct TranslationChoiceList: View {
       .padding(.vertical, 12)
 
       if let active {
+        let currentOptions = options.filter { $0.provider == active }
+        if currentOptions.count > 1 || !studio.isEmpty || !kind.isEmpty {
+          filters(for: currentOptions)
+        }
         Divider()
         choices(for: active)
           .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
@@ -111,6 +117,7 @@ struct TranslationChoiceList: View {
       }
     }
     .frame(width: inPlayer ? 330 : 360)
+    .onChange(of: active) { resetFilters() }
     .background(inPlayer ? theme.bg2 : theme.card)
     .appTheme(theme)
     .task { await Anime365Subscription.shared.refresh() }
@@ -132,39 +139,82 @@ struct TranslationChoiceList: View {
     .padding(.vertical, 8)
   }
 
+  private func resetFilters() {
+    studio = ""
+    kind = ""
+    highlight = nil
+  }
+
+  private func filters(for entries: [TranslationOption]) -> some View {
+    let kinds = Set(entries.map(\.kind)).sorted()
+    return HStack(spacing: 8) {
+      TextField("Поиск по студии", text: $studio)
+        .textFieldStyle(.roundedBorder)
+        .accessibilityIdentifier("translation.search")
+        .onSubmit { listFocused = true }
+      if kinds.count > 1 || !kind.isEmpty {
+        Picker("Вид перевода", selection: $kind) {
+          Text("Все типы").tag("")
+          ForEach(kinds, id: \.self) { Text($0.capitalized).tag($0) }
+        }
+        .labelsHidden()
+        .fixedSize()
+        .accessibilityIdentifier("translation.kind")
+      }
+    }
+    .padding(.horizontal, 14)
+    .padding(.bottom, 10)
+  }
+
+  private var emptyFilter: some View {
+    VStack(spacing: 6) {
+      Text("Переводы не найдены").font(.dsBody(13)).foregroundStyle(theme.fg2)
+      DSButton("Сбросить", variant: .ghost, size: .small, action: resetFilters)
+        .accessibilityIdentifier("translation.reset")
+    }
+  }
+
+  @ViewBuilder
+  private func section(_ group: TranslationGroup<TranslationOption>) -> some View {
+    let variants = Dictionary(grouping: group.entries, by: \.variantKey)
+    Section {
+      ForEach(group.entries) { option in
+        row(option, repeated: (variants[option.variantKey]?.count ?? 0) > 1)
+          .id(option.id)
+      }
+    } header: {
+      Text(group.title)
+        .font(.dsBody(12, weight: .semibold))
+        .foregroundStyle(theme.fg2)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+        .background(inPlayer ? theme.bg2 : theme.card)
+        .accessibilityAddTraits(.isHeader)
+    }
+  }
+
   private func choices(for provider: SourceProvider) -> some View {
-    let groups = TranslationGroup.grouped(options, provider: provider, locale: .translationMenu)
+    let groups = TranslationGroup.grouped(options, provider: provider, locale: .translationMenu, studio: studio, kind: kind)
     let visible = groups.flatMap(\.entries)
     let initialFocus = visible.first { $0.id == selected?.id }?.id ?? visible.first?.id
 
     return ScrollViewReader { proxy in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 2, pinnedViews: .sectionHeaders) {
-          ForEach(groups) { group in
-            let variants = Dictionary(grouping: group.entries, by: \.variantKey)
-            Section {
-              ForEach(group.entries) { option in
-                row(option, repeated: (variants[option.variantKey]?.count ?? 0) > 1)
-                  .id(option.id)
-              }
-            } header: {
-              Text(group.title)
-                .font(.dsBody(12, weight: .semibold))
-                .foregroundStyle(theme.fg2)
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
-                .background(inPlayer ? theme.bg2 : theme.card)
-                .accessibilityAddTraits(.isHeader)
-            }
-          }
+          ForEach(groups) { group in section(group) }
         }
         .padding(.horizontal, 6)
         .padding(.bottom, 6)
       }
-      .frame(height: min(330, CGFloat(groups.count * 28 + visible.count * 50 + 6)))
+      .frame(height: visible.isEmpty ? 76 : min(330, CGFloat(groups.count * 28 + visible.count * 50 + 6)))
+      .overlay { if visible.isEmpty { emptyFilter } }
       .focusable()
       .focusEffectDisabled()
       .focused($listFocused)
+      .onChange(of: visible.map(\.id)) {
+        highlight = nil
+        if let initialFocus { proxy.scrollTo(initialFocus, anchor: .center) }
+      }
       .onChange(of: provider, initial: true) {
         highlight = nil
         listFocused = true

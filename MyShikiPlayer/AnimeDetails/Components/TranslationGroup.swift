@@ -41,8 +41,16 @@ struct TranslationGroup<Entry>: Identifiable {
 }
 
 extension TranslationGroup where Entry == TranslationOption {
-  static func grouped(_ options: [TranslationOption], provider: SourceProvider, locale: Locale) -> [Self] {
-    grouped(options.filter { $0.provider == provider }, by: \.language, locale: locale) { lhs, rhs in
+  static func grouped(
+    _ options: [TranslationOption], provider: SourceProvider, locale: Locale, studio: String = "", kind: String = ""
+  ) -> [Self] {
+    let query = studio.trimmingCharacters(in: .whitespacesAndNewlines)
+    let matches = options.filter {
+      $0.provider == provider && (kind.isEmpty || $0.kind == kind)
+        && (query.isEmpty || $0.title.localizedStandardContains(query))
+    }
+
+    return grouped(matches, by: \.language, locale: locale) { lhs, rhs in
       if (lhs.author == nil) != (rhs.author == nil) { return lhs.author != nil }
 
       let order = lhs.title.compare(rhs.title, options: [.caseInsensitive, .numeric], locale: locale)

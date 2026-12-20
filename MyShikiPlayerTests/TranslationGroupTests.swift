@@ -3,6 +3,18 @@ import XCTest
 
 @MainActor
 final class TranslationGroupTests: XCTestCase {
+  func testStudioAndKindFilterOnlyTheSelectedService() {
+    let voice = TranslationOption(provider: .anime365, studioId: 7, author: "Студия 7", language: "ru", kind: "озвучка")
+    let subs = TranslationOption(provider: .anime365, studioId: 8, author: "Студия 7", language: "en", kind: "субтитры")
+    let other = TranslationOption(provider: .kodik, studioId: 7, author: "Студия 7", language: "ru", kind: "озвучка")
+    let options = [voice, subs, other]
+    let locale = Locale(identifier: "ru")
+    let matches = TranslationGroup.grouped(options, provider: .anime365, locale: locale, studio: " студИЯ ", kind: "озвучка")
+    XCTAssertEqual(matches.flatMap(\.entries), [voice])
+    XCTAssertTrue(TranslationGroup.grouped(options, provider: .anime365, locale: locale, studio: "нет").isEmpty)
+    XCTAssertEqual(TranslationGroup.grouped(options, provider: .anime365, locale: locale).flatMap(\.entries), [voice, subs])
+  }
+
   func testLanguageOrderFollowsInterfaceAndKeepsUnknownLast() {
     let options = [
       TranslationOption(provider: .anime365, studioId: 1, author: nil, language: "unknown", kind: "озвучка"),

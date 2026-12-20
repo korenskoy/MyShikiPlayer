@@ -59,7 +59,7 @@ final class MyShikiPlayerUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchShikicinema(_ arguments: String...) -> XCUIApplication {
+    func launchShikicinema(_ arguments: String...) -> XCUIApplication {
       let app = XCUIApplication()
       app.launchArguments += ["-shikicinema-ui-test", "-AppleLanguages", "(ru)"] + arguments
       app.launch()
