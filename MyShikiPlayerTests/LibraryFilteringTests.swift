@@ -221,19 +221,19 @@ final class LibraryFilteringTests: XCTestCase {
         let items = [olderLowScore, unscored, newerHighScore]
 
         XCTAssertEqual(
-            LibraryFiltering.sort(items, order: .ranked, ascending: false).map(\.id),
+            LibraryFiltering.sort(items, by: .ranked, ascending: false).map(\.id),
             [2, 1, 3]
         )
         XCTAssertEqual(
-            LibraryFiltering.sort(items, order: .ranked, ascending: true).map(\.id),
+            LibraryFiltering.sort(items, by: .ranked, ascending: true).map(\.id),
             [1, 2, 3]
         )
         XCTAssertEqual(
-            LibraryFiltering.sort(items, order: .airedOn, ascending: false).map(\.id),
+            LibraryFiltering.sort(items, by: .airedOn, ascending: false).map(\.id),
             [2, 1, 3]
         )
         XCTAssertEqual(
-            LibraryFiltering.sort(items, order: nil, ascending: false).map(\.id),
+            LibraryFiltering.sort(items, by: .updated, ascending: false).map(\.id),
             [1, 3, 2]
         )
     }

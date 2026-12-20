@@ -3,8 +3,8 @@
 //  MyShikiPlayer
 //
 //  "Мои списки" screen. Left filter column (shared with Catalog), main area
-//  with kicker + heading + the same sort chips Catalog has + variant toggle
-//  + status tab bar + card grid (A/B/C).
+//  with kicker + heading + compact sort menu + variant toggle + status tab
+//  bar + card grid (A/B/C).
 //
 
 import SwiftUI
@@ -28,7 +28,7 @@ struct LibraryView: View {
         #if DEBUG
         if LibraryFixture.enabled {
             _model = StateObject(wrappedValue: LibraryFixture.makeModel())
-            _filter = StateObject(wrappedValue: AnimeFilterViewModel(scope: "library-ui-test"))
+            _filter = StateObject(wrappedValue: LibraryFixture.makeFilter())
             return
         }
         #endif
@@ -46,27 +46,8 @@ struct LibraryView: View {
         return (config, userId)
     }
 
-    /// Sort options Library supports. `.popularity` is intentionally absent —
-    /// Shikimori GraphQL does not expose a per-item popularity field, so the
-    /// chip would have no data to act on.
-    private let sortOptions: [AnimeOrder] = [.ranked, .airedOn]
-
     private var variant: Binding<CatalogVariant> {
         CatalogVariant.binding(raw: $variantRaw)
-    }
-
-    private var order: Binding<AnimeOrder?> {
-        Binding(
-            get: { filter.selectedOrder },
-            set: { filter.selectedOrder = $0 }
-        )
-    }
-
-    private var ascending: Binding<Bool> {
-        Binding(
-            get: { filter.selectedAscending },
-            set: { filter.selectedAscending = $0 }
-        )
     }
 
     private var selectedTab: Binding<AnimeListViewModel.StatusTab> {
@@ -131,6 +112,7 @@ struct LibraryView: View {
 
             await model.reload(configuration: account.configuration, currentUserId: account.userId)
         }
+        .onDisappear { filter.flushPersistence() }
     }
 
     // MARK: - Header
@@ -151,11 +133,7 @@ struct LibraryView: View {
                 if model.isLoading {
                     ProgressView().controlSize(.small)
                 }
-                CatalogSortChips(
-                    order: order,
-                    ascending: ascending,
-                    options: sortOptions
-                )
+                LibrarySortMenu(sort: $filter.selectedLibrarySort, ascending: $filter.selectedAscending)
 
                 Rectangle()
                     .fill(theme.line)
@@ -198,7 +176,7 @@ struct LibraryView: View {
         LibraryFiltering.displayedItems(
             from: model.allItems,
             criteria: criteria,
-            order: filter.selectedOrder,
+            sort: filter.selectedLibrarySort,
             ascending: filter.selectedAscending
         )
     }

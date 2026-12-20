@@ -6,8 +6,14 @@ import Foundation
 /// to check the error banner and retry.
 enum LibraryFixture {
     static let enabled = ProcessInfo.processInfo.arguments.contains("-library-ui-test")
-
     static let userId = 42
+
+    @MainActor
+    static func makeFilter() -> AnimeFilterViewModel {
+        let filter = AnimeFilterViewModel(scope: "library-ui-test")
+        filter.reset()
+        return filter
+    }
 
     @MainActor
     static func makeModel() -> AnimeListViewModel {
@@ -27,28 +33,64 @@ enum LibraryFixture {
                     episodesWatched: change.episodesWatched ?? change.item.episodesWatched
                 )
             },
-            items: [item],
+            items: items,
             userId: userId,
             defaults: UserDefaults(suiteName: "LibraryFixture." + UUID().uuidString)!
         )
     }
 
-    private static let item = AnimeListViewModel.Item(
-        id: 1,
-        shikimoriId: 100,
-        title: "Тестовый сериал",
-        kind: "TV",
-        year: "2026",
-        status: "watching",
-        score: 7,
-        episodesWatched: 1,
-        posterURL: nil,
-        updatedAt: Date(),
-        animeStatus: "released",
-        animeSeason: "2026",
-        animeScore: 8.5,
-        animeEpisodes: 3,
-        animeEpisodesAired: 3
-    )
+    private static let items = [
+        AnimeListViewModel.Item(
+            id: 1,
+            shikimoriId: 100,
+            title: "Тестовый сериал",
+            kind: "TV",
+            year: "2026",
+            status: "watching",
+            score: 7,
+            episodesWatched: 1,
+            posterURL: nil,
+            updatedAt: Date(timeIntervalSince1970: 3000),
+            animeStatus: "released",
+            animeSeason: "2026",
+            animeScore: 8.5,
+            animeEpisodes: 3,
+            animeEpisodesAired: 3
+        ),
+        AnimeListViewModel.Item(
+            id: 2,
+            shikimoriId: 101,
+            title: "Десять серий",
+            kind: "TV",
+            year: "2026",
+            status: "planned",
+            score: 0,
+            episodesWatched: 0,
+            posterURL: nil,
+            updatedAt: Date(timeIntervalSince1970: 2000),
+            animeStatus: "released",
+            animeSeason: "2026",
+            animeScore: 7.0,
+            animeEpisodes: 10,
+            animeEpisodesAired: 0
+        ),
+        AnimeListViewModel.Item(
+            id: 3,
+            shikimoriId: 102,
+            title: "Онгоинг",
+            kind: "TV",
+            year: "2026",
+            status: "watching",
+            score: 9,
+            episodesWatched: 4,
+            posterURL: nil,
+            updatedAt: Date(timeIntervalSince1970: 1000),
+            animeStatus: "ongoing",
+            animeSeason: "2026",
+            animeScore: 8.0,
+            animeEpisodes: 12,
+            animeEpisodesAired: 5
+        )
+    ]
 }
 #endif

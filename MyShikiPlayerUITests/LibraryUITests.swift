@@ -94,6 +94,57 @@ extension MyShikiPlayerUITests {
     }
 
     @MainActor
+    func testLibrarySortMenuReordersAfterIncrementOnLocalData() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-library-ui-test", "-library.variant", "rows"]
+        app.launch()
+
+        let card100 = app.buttons["library.card.100"]
+        let card101 = app.buttons["library.card.101"]
+        let card102 = app.buttons["library.card.102"]
+        XCTAssertTrue(card100.waitForExistence(timeout: 10))
+
+        let sortMenu = app.descendants(matching: .any)["library.sortMenu"]
+        XCTAssertTrue(sortMenu.waitForExistence(timeout: 5))
+        sortMenu.click()
+        XCTAssertTrue(app.menuItems["Моя оценка"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.menuItems["Просмотрено"].exists)
+        XCTAssertTrue(app.menuItems["Название"].exists)
+        let remaining = app.menuItems["Осталось"]
+        XCTAssertTrue(remaining.exists)
+        remaining.click()
+
+        XCTAssertTrue(card101.waitForExistence(timeout: 5))
+        XCTAssertTrue(card102.exists)
+        XCTAssertLessThan(card101.frame.minY, card100.frame.minY)
+        XCTAssertLessThan(card100.frame.minY, card102.frame.minY)
+
+        card100.rightClick()
+        XCTAssertTrue(app.menuItems["+1 серия"].waitForExistence(timeout: 5))
+        app.menuItems["+1 серия"].click()
+
+        let updatedValue = NSPredicate(format: "value == %@", "2 / 3")
+        wait(for: [XCTNSPredicateExpectation(predicate: updatedValue, object: card100)], timeout: 5)
+        XCTAssertTrue(waitUntil(timeout: 5) { card102.frame.minY < card100.frame.minY })
+        XCTAssertLessThan(card101.frame.minY, card102.frame.minY)
+
+        sortMenu.click()
+        remaining.click()
+        XCTAssertTrue(waitUntil(timeout: 5) { card100.frame.minY < card101.frame.minY })
+        XCTAssertLessThan(card102.frame.minY, card100.frame.minY)
+    }
+
+    @MainActor
+    private func waitUntil(timeout: TimeInterval, condition: @escaping () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        return condition()
+    }
+
+    @MainActor
     func testLibraryShowsOnlyWorkingFilterSections() throws {
         let app = XCUIApplication()
         app.launch()

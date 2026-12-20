@@ -9,6 +9,30 @@
 
 import Foundation
 
+/// Local sort options for "Мои списки". Shared legacy options keep their
+/// persisted AnimeOrder meaning; the rest are computed from the loaded list.
+enum LibrarySort: String, CaseIterable {
+    case updated
+    case ranked
+    case airedOn = "aired_on"
+    case myScore = "my_score"
+    case watched
+    case remaining
+    case title
+
+    var title: String {
+        switch self {
+        case .updated: return "По обновлению"
+        case .ranked: return "По рейтингу"
+        case .airedOn: return "По году"
+        case .myScore: return "Моя оценка"
+        case .watched: return "Просмотрено"
+        case .remaining: return "Осталось"
+        case .title: return "Название"
+        }
+    }
+}
+
 enum LibraryFiltering {
     struct Criteria: Equatable {
         var years: Set<Int> = []
@@ -66,52 +90,50 @@ enum LibraryFiltering {
 
     static func sort(
         _ items: [AnimeListViewModel.Item],
-        order: AnimeOrder?,
+        by order: LibrarySort,
         ascending: Bool
     ) -> [AnimeListViewModel.Item] {
-        func compare<T: Comparable>(_ l: T, _ r: T) -> Bool {
-            ascending ? l < r : l > r
+        func byTitle(_ lhs: AnimeListViewModel.Item, _ rhs: AnimeListViewModel.Item) -> Bool {
+            let comparison = lhs.title.localizedStandardCompare(rhs.title)
+            if comparison == .orderedSame { return lhs.id < rhs.id }
+
+            // Titles used as a tie-breaker always run from A to Z.
+            return comparison == (order == .title && !ascending ? .orderedDescending : .orderedAscending)
+        }
+
+        func sortedBy<Value: Comparable>(_ value: (AnimeListViewModel.Item) -> Value?) -> [AnimeListViewModel.Item] {
+            items.sorted { lhs, rhs in
+                switch (value(lhs), value(rhs)) {
+                case let (left?, right?):
+                    if left != right { return ascending ? left < right : left > right }
+                case (.some, .none): return true
+                case (.none, .some): return false
+                case (.none, .none): break
+                }
+
+                return order == .ranked ? lhs.updatedAt > rhs.updatedAt : byTitle(lhs, rhs)
+            }
         }
 
         switch order {
-        case .ranked:
-            return items.sorted { lhs, rhs in
-                switch (lhs.animeScore, rhs.animeScore) {
-                case let (l?, r?):
-                    if l != r { return compare(l, r) }
-                    return lhs.updatedAt > rhs.updatedAt
-                case (.some, .none): return true
-                case (.none, .some): return false
-                case (.none, .none): return lhs.updatedAt > rhs.updatedAt
-                }
-            }
-        case .airedOn:
-            return items.sorted { lhs, rhs in
-                let l = Int(lhs.year)
-                let r = Int(rhs.year)
-                switch (l, r) {
-                case let (l?, r?):
-                    if l != r { return compare(l, r) }
-                    return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
-                case (.some, .none): return true
-                case (.none, .some): return false
-                case (.none, .none):
-                    return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
-                }
-            }
-        default:
-            return items.sorted { compare($0.updatedAt, $1.updatedAt) }
+        case .updated: return items.sorted { ascending ? $0.updatedAt < $1.updatedAt : $0.updatedAt > $1.updatedAt }
+        case .ranked: return sortedBy { $0.animeScore }
+        case .airedOn: return sortedBy { Int($0.year) }
+        case .myScore: return sortedBy { $0.score > 0 ? $0.score : nil }
+        case .watched: return sortedBy { max(0, $0.episodesWatched) }
+        case .remaining: return sortedBy { $0.sortRemainingEpisodes }
+        case .title: return items.sorted(by: byTitle)
         }
     }
 
     static func displayedItems(
         from items: [AnimeListViewModel.Item],
         criteria: Criteria,
-        order: AnimeOrder?,
+        sort: LibrarySort,
         ascending: Bool
     ) -> [AnimeListViewModel.Item] {
         let filtered = filter(items, criteria: criteria)
-        return sort(filtered, order: order, ascending: ascending)
+        return Self.sort(filtered, by: sort, ascending: ascending)
     }
 
     /// Per-tab counts that respect the sidebar's (non-list) filters, so each

@@ -33,7 +33,7 @@ final class AnimeFilterViewModel: ObservableObject {
     /// "Not in my list". Client-side only — `mylist` selects statuses and has
     /// no way to ask for titles the user never touched.
     @Published var excludeMyList: Bool
-    @Published var selectedOrder: AnimeOrder?
+    @Published private var orderRawValue: String?
     /// Sort direction. `false` — descending (default; matches Shikimori
     /// REST/GraphQL natural order for ranked/popularity/aired_on); `true` —
     /// client-side reversed view. Persists per scope.
@@ -61,7 +61,7 @@ final class AnimeFilterViewModel: ObservableObject {
         selectedStudioIds = persisted.studioIds
         selectedMyListStatuses = persisted.mylistStatuses
         excludeMyList = persisted.excludeMyList
-        selectedOrder = persisted.order
+        orderRawValue = persisted.order
         selectedAscending = persisted.ascending
         licensedOnly = persisted.licensedOnly
         excludeCensored = persisted.excludeCensored
@@ -72,6 +72,17 @@ final class AnimeFilterViewModel: ObservableObject {
     }
 
     // MARK: - Public API
+
+    // Each screen stores one order. Only API orders can reach buildQuery.
+    var selectedOrder: AnimeOrder? {
+        get { orderRawValue.flatMap(AnimeOrder.init(rawValue:)) }
+        set { orderRawValue = newValue?.rawValue }
+    }
+
+    var selectedLibrarySort: LibrarySort {
+        get { orderRawValue.flatMap(LibrarySort.init(rawValue:)) ?? .updated }
+        set { orderRawValue = newValue == .updated ? nil : newValue.rawValue }
+    }
 
     /// Builds an `AnimeListQuery` suitable for `GET /api/animes`.
     /// Multi-selection is comma-joined; Shikimori supports that for kind/status/rating/season/duration/genre/studio/mylist/origin.
@@ -140,7 +151,7 @@ final class AnimeFilterViewModel: ObservableObject {
         selectedStudioIds.isEmpty &&
         selectedMyListStatuses.isEmpty &&
         !excludeMyList &&
-        selectedOrder == nil &&
+        orderRawValue == nil &&
         !licensedOnly &&
         !excludeCensored &&
         (minScore ?? 0) == 0 &&
@@ -161,7 +172,7 @@ final class AnimeFilterViewModel: ObservableObject {
         count += selectedStudioIds.count
         count += selectedMyListStatuses.count
         if excludeMyList { count += 1 }
-        if selectedOrder != nil { count += 1 }
+        if orderRawValue != nil { count += 1 }
         if licensedOnly { count += 1 }
         if excludeCensored { count += 1 }
         if (minScore ?? 0) > 0 { count += 1 }
@@ -254,9 +265,11 @@ final class AnimeFilterViewModel: ObservableObject {
         }
         return true
     }
+}
 
-    // MARK: - Persistence
+// MARK: - Persistence
 
+extension AnimeFilterViewModel {
     private func observeChanges() {
         objectWillChange
             .sink { [weak self] _ in
@@ -287,7 +300,7 @@ final class AnimeFilterViewModel: ObservableObject {
             studioIds: Array(selectedStudioIds),
             mylistStatuses: selectedMyListStatuses.map(\.rawValue),
             excludeMyList: excludeMyList,
-            order: selectedOrder?.rawValue,
+            order: orderRawValue,
             ascending: selectedAscending,
             licensedOnly: licensedOnly,
             excludeCensored: excludeCensored,
@@ -315,7 +328,9 @@ final class AnimeFilterViewModel: ObservableObject {
             studioIds: Set(snap.studioIds),
             mylistStatuses: Set(snap.mylistStatuses.compactMap(MyListStatus.init(rawValue:))),
             excludeMyList: snap.excludeMyList ?? false,
-            order: snap.order.flatMap(AnimeOrder.init(rawValue:)),
+            order: snap.order.flatMap { raw in
+                AnimeOrder(rawValue: raw) != nil || LibrarySort(rawValue: raw) != nil ? raw : nil
+            },
             ascending: snap.ascending ?? false,
             licensedOnly: snap.licensedOnly,
             excludeCensored: snap.excludeCensored,
@@ -336,7 +351,7 @@ final class AnimeFilterViewModel: ObservableObject {
         var studioIds: Set<Int> = []
         var mylistStatuses: Set<MyListStatus> = []
         var excludeMyList: Bool = false
-        var order: AnimeOrder? = nil
+        var order: String? = nil
         var ascending: Bool = false
         var licensedOnly: Bool = false
         var excludeCensored: Bool = false

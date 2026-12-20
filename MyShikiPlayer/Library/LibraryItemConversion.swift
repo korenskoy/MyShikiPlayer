@@ -112,6 +112,26 @@ extension AnimeListViewModel.Item {
         animeStatus?.lowercased() == "released" && episodes > 0 && episodes == animeEpisodes
     }
 
+    /// Episode count available for local progress sorting. Reuses
+    /// `episodeLimit` (announcements 0, ongoing capped by aired, released using
+    /// the planned total when `animeEpisodesAired` is 0), except that unknown
+    /// counts stay `nil` instead of falling back to the planned total or a
+    /// placeholder zero.
+    var sortableEpisodeCount: Int? {
+        let status = animeStatus?.lowercased()
+        if status == "ongoing", animeEpisodesAired == nil { return nil }
+        if status == "released", (animeEpisodes ?? 0) <= 0, (animeEpisodesAired ?? 0) <= 0 {
+            return nil
+        }
+        return episodeLimit
+    }
+
+    /// Episodes left to the known available length. Zero is a real value;
+    /// nil only when the length is unknown.
+    var sortRemainingEpisodes: Int? {
+        sortableEpisodeCount.map { max(0, $0 - max(0, episodesWatched)) }
+    }
+
     /// "watched / out so far" for the poster chip, flagged when episodes the
     /// user hasn't seen are already out. Nil when nothing is out yet.
     var progressBadge: PosterProgressBadge? {
