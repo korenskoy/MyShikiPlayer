@@ -66,7 +66,9 @@ struct TranslationPrompts: ViewModifier {
       TranslationChoiceList(
         options: catalog.options(for: episode), selected: nil,
         loading: catalog.loading.contains(episode), failed: catalog.failed.contains(episode),
+        kodikLoading: catalog.kodikLoading, kodikFailed: catalog.kodikFailed,
         onRetry: { Task { await catalog.load(episode) } },
+        onRetryKodik: { Task { await catalog.retryKodik() } },
         onSelect: { playback.choose($0, episode: episode) }
       )
     }

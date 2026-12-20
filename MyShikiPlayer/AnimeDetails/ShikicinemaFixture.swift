@@ -39,16 +39,26 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     let json = #"{"id":1,"name":"Offline","russian":"Тестовый сериал","status":"released","episodes":3}"#
     let detail = try JSONDecoder().decode(AnimeDetail.self, from: Data(json.utf8))
 
-    let kodik = KodikCatalogEntry(
-      translation: KodikTranslation(id: 7, title: "Студия", kind: .voice),
-      episodes: [1: "one", 3: "three"], fallbackLink: nil
-    )
-    let catalog = ProcessInfo.processInfo.arguments.contains("-with-kodik") ? [kodik] : []
+    let arguments = ProcessInfo.processInfo.arguments
+    let failed = arguments.contains("-kodik-failed")
+    let catalog = !failed && arguments.contains("-with-kodik") ? [Self.kodik] : []
 
     return AnimeDetailRepo.Snapshot(
-      detail: detail, stats: nil, kodikCatalog: catalog, screenshots: [], videos: [], related: [], franchiseItems: []
+      detail: detail, stats: nil, kodikCatalog: catalog, screenshots: [], videos: [], related: [],
+      franchiseItems: [], kodikFailed: failed
     )
   }
+
+  func reloadKodikCatalog(id: Int, kodikClient: KodikClient) async -> KodikCatalogResult {
+    let arguments = ProcessInfo.processInfo.arguments
+    let entries = arguments.contains("-kodik-failed") || arguments.contains("-with-kodik") ? [Self.kodik] : []
+    return KodikCatalogResult(entries: entries, failed: false)
+  }
+
+  private static let kodik = KodikCatalogEntry(
+    translation: KodikTranslation(id: 7, title: "Студия", kind: .voice),
+    episodes: [1: "one", 3: "three"], fallbackLink: nil
+  )
 
   func length(animeId: Int) async throws -> Int { 3 }
 

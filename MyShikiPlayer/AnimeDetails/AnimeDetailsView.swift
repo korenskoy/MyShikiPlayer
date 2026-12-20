@@ -142,7 +142,10 @@ struct AnimeDetailsView: View {
             selected: catalog.selected(for: episode),
             loading: catalog.loading.contains(target),
             failed: catalog.failed.contains(target),
+            kodikLoading: catalog.kodikLoading,
+            kodikFailed: catalog.kodikFailed,
             onRetry: { Task { await catalog.load(target) } },
+            onRetryKodik: { Task { await catalog.retryKodik() } },
             onSelect: catalog.choose
         )
         .disabled(vm.isPreparingPlayback)

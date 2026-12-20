@@ -60,6 +60,7 @@ final class AnimeDetailsViewModel: ObservableObject {
         currentUserId: Int?,
         session: PlaybackSession? = nil,
         translationClient: ShikicinemaServing? = nil,
+        subscription: Anime365Subscription? = nil,
         kodikClient: KodikClient = .init(),
         repository: AnimeDetailsRepository = AnimeDetailRepo.shared,
         mutations: UserRateMutating = UserRateMutationService.shared
@@ -70,8 +71,13 @@ final class AnimeDetailsViewModel: ObservableObject {
         let session = session ?? PlaybackSession()
         self.session = session
         let catalog = TranslationCatalog(
-            animeId: shikimoriId, userId: currentUserId, client: translationClient ?? session.videoClient
+            animeId: shikimoriId, userId: currentUserId, client: translationClient ?? session.videoClient,
+            subscription: subscription
         )
+        catalog.setKodikReloader {
+            await repository.reloadKodikCatalog(id: shikimoriId, kodikClient: kodikClient)
+        }
+
         self.translations = catalog
         self.playback = PlaybackTranslations(catalog: catalog, session: session, inPlayer: false)
         session.onTranslationChange = { [weak catalog] option in catalog?.remember(option) }
@@ -108,6 +114,7 @@ final class AnimeDetailsViewModel: ObservableObject {
 
     var hasTranslationPicker: Bool {
         canWatch || !translations.failed.isEmpty || !translations.loading.isEmpty
+            || translations.kodikFailed
     }
 
     var canWatch: Bool { episodeAvailability.hasPlayable }
@@ -234,7 +241,8 @@ final class AnimeDetailsViewModel: ObservableObject {
         translations.update(
             title: title, kodik: snapshot.kodikCatalog,
             fallbackCount: snapshot.detail.episodeCountForPickerFallback ?? max(12, userEpisodesWatched + 4),
-            episode: catalogEpisode ?? 1
+            episode: catalogEpisode ?? 1,
+            kodikFailed: snapshot.kodikFailed
         )
     }
 

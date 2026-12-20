@@ -499,10 +499,12 @@ extension AnimeDetailsViewModelTests {
 // MARK: - Test doubles
 
 @MainActor
-private final class StubAnimeDetailsRepository: AnimeDetailsRepository {
+final class StubAnimeDetailsRepository: AnimeDetailsRepository {
     var cached: AnimeDetailRepo.Snapshot?
     var snapshotResult: Result<AnimeDetailRepo.Snapshot, Error> = .failure(StubError.notSet)
+    var reloadKodikResult = KodikCatalogResult(entries: [], failed: true)
     private(set) var snapshotCallCount = 0
+    private(set) var reloadKodikCallCount = 0
 
     func cachedSnapshot(id: Int, allowStale: Bool) -> AnimeDetailRepo.Snapshot? {
         cached
@@ -516,6 +518,11 @@ private final class StubAnimeDetailsRepository: AnimeDetailsRepository {
     ) async throws -> AnimeDetailRepo.Snapshot {
         snapshotCallCount += 1
         return try snapshotResult.get()
+    }
+
+    func reloadKodikCatalog(id: Int, kodikClient: KodikClient) async -> KodikCatalogResult {
+        reloadKodikCallCount += 1
+        return reloadKodikResult
     }
 }
 

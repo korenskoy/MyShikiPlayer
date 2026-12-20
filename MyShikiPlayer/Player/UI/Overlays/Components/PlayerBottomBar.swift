@@ -230,7 +230,9 @@ private struct PlayerTranslationPill: View {
         .popover(isPresented: $showing, arrowEdge: .top) {
             TranslationChoiceList(
                 options: translations.options, selected: selected,
-                loading: translations.loading, failed: translations.failed, onRetry: translations.retry,
+                loading: translations.loading, failed: translations.failed,
+                kodikLoading: translations.kodikLoading, kodikFailed: translations.kodikFailed,
+                onRetry: translations.retry, onRetryKodik: translations.retryKodik,
                 onSelect: { option in
                     showing = false
                     translations.select(option)

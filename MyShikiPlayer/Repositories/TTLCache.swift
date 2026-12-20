@@ -17,7 +17,7 @@ import Foundation
 @MainActor
 final class TTLCache<Key: Hashable, Value> {
     private struct Entry {
-        let value: Value
+        var value: Value
         let storedAt: Date
     }
 
@@ -57,6 +57,11 @@ final class TTLCache<Key: Hashable, Value> {
     func set(_ value: Value, for key: Key) {
         storage[key] = Entry(value: value, storedAt: Date())
         evictOverflow()
+    }
+
+    /// A partial refresh must not extend the lifetime of the rest of the entry.
+    func replaceKeepingTimestamp(_ value: Value, for key: Key) {
+        storage[key]?.value = value
     }
 
     func invalidate(_ key: Key) {

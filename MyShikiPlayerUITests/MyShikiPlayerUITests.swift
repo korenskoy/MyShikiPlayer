@@ -340,6 +340,46 @@ extension MyShikiPlayerUITests {
     }
 
     @MainActor
+    func testKodikFailureShowsFriendlyErrorAndRetries() throws {
+      let app = launchShikicinema("-kodik-failed")
+      let picker = app.buttons["translation.picker"]
+      XCTAssertTrue(picker.waitForExistence(timeout: 10))
+      XCTAssertEqual(picker.value as? String, "Kodik недоступен")
+      picker.click()
+
+      XCTAssertTrue(app.staticTexts["Не удалось загрузить переводы Kodik"].waitForExistence(timeout: 5))
+      XCTAssertFalse(app.buttons["translation.retry"].exists)
+      let retry = app.buttons["translation.kodikRetry"]
+      XCTAssertTrue(retry.waitForExistence(timeout: 5))
+      retry.click()
+
+      XCTAssertTrue(app.buttons["translation.option.kodik.7"].waitForExistence(timeout: 5))
+      XCTAssertFalse(app.staticTexts["Не удалось загрузить переводы Kodik"].exists)
+      XCTAssertFalse(retry.exists)
+    }
+
+    @MainActor
+    func testRetryKeepsCurrentAnime365Translation() throws {
+      let app = launchShikicinema("-kodik-failed", "-anime365-saved", "-anime365-active")
+      let picker = app.buttons["translation.picker"]
+      XCTAssertTrue(picker.waitForExistence(timeout: 10))
+      picker.click()
+
+      let video = app.buttons["translation.option.anime365.7"]
+      XCTAssertTrue(video.waitForExistence(timeout: 5))
+      let selected = try XCTUnwrap(picker.value as? String)
+      XCTAssertTrue(selected.contains("Anime365"))
+      app.buttons["translation.kodikRetry"].click()
+
+      let services = app.descendants(matching: .any)["translation.service"]
+      XCTAssertTrue(services.waitForExistence(timeout: 5))
+      XCTAssertTrue(video.exists)
+      XCTAssertEqual(picker.value as? String, selected)
+      services.radioButtons["Kodik"].click()
+      XCTAssertTrue(app.buttons["translation.option.kodik.7"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testExpiredSubscriptionLeavesAnime365OnlyInShikicinema() throws {
       let app = launchShikicinema("-with-kodik", "-anime365-saved")
       let picker = app.buttons["translation.picker"]

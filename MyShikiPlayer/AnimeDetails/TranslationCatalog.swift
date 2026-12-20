@@ -28,6 +28,10 @@ final class TranslationCatalog {
 
   private(set) var title = ""
   private(set) var kodik: [KodikCatalogEntry] = []
+  private(set) var kodikFailed = false
+  private(set) var kodikLoading = false
+  @ObservationIgnored private var kodikReloader: (@MainActor () async -> KodikCatalogResult)?
+  @ObservationIgnored private var kodikRequest = 0
   private(set) var loading = Set<Int>()
   private(set) var failed = Set<Int>()
 
@@ -65,11 +69,26 @@ final class TranslationCatalog {
     return preference
   }
 
-  func update(title: String, kodik: [KodikCatalogEntry], fallbackCount: Int, episode: Int = 1) {
+  func setKodikReloader(_ loader: @escaping @MainActor () async -> KodikCatalogResult) {
+    kodikReloader = loader
+  }
+
+  func update(
+    title: String, kodik: [KodikCatalogEntry], fallbackCount: Int, episode: Int = 1,
+    kodikFailed: Bool = false
+  ) {
     catalogEpisode = episode
     self.title = title
-    self.kodik = kodik
     self.fallbackCount = fallbackCount
+    kodikRequest += 1
+    kodikLoading = false
+    applyKodik(kodik, failed: kodikFailed)
+  }
+
+  private func applyKodik(_ entries: [KodikCatalogEntry], failed: Bool) {
+    kodikFailed = failed
+    if !failed || !entries.isEmpty { kodik = entries }
+
     kodikDefault = studioPicker.resolvePreferredTranslationId(
       catalogEntries: kodik, sessionPreferred: nil, currentlySelected: kodikDefault
     )
@@ -77,6 +96,25 @@ final class TranslationCatalog {
       numbers.formUnion(Self.numbers(for: entry))
     }
     updateEpisodes()
+  }
+
+  func retryKodik() async {
+    guard kodikFailed, !kodikLoading, !Task.isCancelled, let loader = kodikReloader else { return }
+
+    kodikLoading = true
+    let generation = kodikRequest
+    let result = await loader()
+    guard kodikRequest == generation else { return }
+
+    kodikLoading = false
+    guard !Task.isCancelled else { return }
+
+    // Keep an automatically selected Anime365 translation when Kodik becomes available.
+    if picked == nil, !result.entries.isEmpty, let current = selected(for: nextEpisode), current.provider == .anime365 {
+      picked = current
+    }
+
+    applyKodik(result.entries, failed: result.failed)
   }
 
   private func updateEpisodes() {

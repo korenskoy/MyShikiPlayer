@@ -44,6 +44,8 @@ final class PlaybackTranslations {
   var options: [TranslationOption] { catalog.options(for: session.currentEpisode) }
   var loading: Bool { catalog.loading.contains(session.currentEpisode) }
   var failed: Bool { catalog.failed.contains(session.currentEpisode) }
+  var kodikLoading: Bool { catalog.kodikLoading }
+  var kodikFailed: Bool { catalog.kodikFailed }
 
   var selected: TranslationOption? {
     guard let source = session.selectedSource, let id = source.studioId else { return nil }
@@ -55,6 +57,10 @@ final class PlaybackTranslations {
   func retry() {
     let episode = session.currentEpisode
     Task { await catalog.load(episode) }
+  }
+
+  func retryKodik() {
+    Task { await catalog.retryKodik() }
   }
 
   func select(_ option: TranslationOption) {

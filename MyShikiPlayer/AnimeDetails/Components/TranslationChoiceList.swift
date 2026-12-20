@@ -33,7 +33,10 @@ struct TranslationChoiceList: View {
   let selected: TranslationOption?
   let loading: Bool
   let failed: Bool
+  let kodikLoading: Bool
+  let kodikFailed: Bool
   let onRetry: () -> Void
+  let onRetryKodik: () -> Void
   let onSelect: (TranslationOption) -> Void
   var inPlayer = false
 
@@ -62,7 +65,7 @@ struct TranslationChoiceList: View {
           Text(active.sourceTitle)
             .font(.dsBody(12, weight: .medium))
         }
-        if loading {
+        if loading || kodikLoading {
           ProgressView()
             .controlSize(.mini)
             .accessibilityLabel("Поиск переводов")
@@ -83,31 +86,50 @@ struct TranslationChoiceList: View {
             tab = providers[next]
             return .handled
           }
-      } else if !failed {
-        Text(loading ? "Поиск переводов…" : "Переводов этой серии пока нет")
+      } else if !failed && !kodikFailed {
+        Text(loading || kodikLoading ? "Поиск переводов…" : "Переводов этой серии пока нет")
           .font(.dsBody(13))
           .foregroundStyle(theme.fg2)
           .padding([.horizontal, .bottom], 16)
       }
 
+      if kodikFailed {
+        retryRow(
+          "Не удалось загрузить переводы Kodik",
+          loading: kodikLoading,
+          identifier: "translation.kodikRetry",
+          action: onRetryKodik
+        )
+      }
       if failed {
-        HStack {
-          Text("Не все переводы загрузились")
-            .font(.dsBody(12))
-            .foregroundStyle(theme.fg2)
-          Spacer()
-          DSButton("Повторить", variant: .secondary, size: .small, action: onRetry)
-            .disabled(loading)
-            .accessibilityIdentifier("translation.retry")
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        retryRow(
+          "Не удалось загрузить переводы Anime365",
+          loading: loading,
+          identifier: "translation.retry",
+          action: onRetry
+        )
       }
     }
     .frame(width: inPlayer ? 330 : 360)
     .background(inPlayer ? theme.bg2 : theme.card)
     .appTheme(theme)
     .task { await Anime365Subscription.shared.refresh() }
+  }
+
+  private func retryRow(
+    _ title: String, loading: Bool, identifier: String, action: @escaping () -> Void
+  ) -> some View {
+    HStack {
+      Text(title)
+        .font(.dsBody(12))
+        .foregroundStyle(theme.fg2)
+      Spacer()
+      DSButton("Повторить", variant: .secondary, size: .small, action: action)
+        .disabled(loading)
+        .accessibilityIdentifier(identifier)
+    }
+    .padding(.horizontal, 14)
+    .padding(.vertical, 8)
   }
 
   private func choices(for provider: SourceProvider) -> some View {

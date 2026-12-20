@@ -10,6 +10,11 @@
 
 import Foundation
 
+struct KodikCatalogResult {
+    let entries: [KodikCatalogEntry]
+    let failed: Bool
+}
+
 /// Abstraction over the per-anime snapshot store. Lets `AnimeDetailsViewModel`
 /// be tested without touching the live singleton, network, or disk cache.
 @MainActor
@@ -21,6 +26,7 @@ protocol AnimeDetailsRepository: AnyObject {
         kodikClient: KodikClient,
         forceRefresh: Bool
     ) async throws -> AnimeDetailRepo.Snapshot
+    func reloadKodikCatalog(id: Int, kodikClient: KodikClient) async -> KodikCatalogResult
 }
 
 @MainActor
@@ -29,6 +35,8 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
 
     private let session: URLSession
     private let diskFilename: String
+    private let kodikRepo: KodikCatalogRepository
+    private let kodikToken: () -> String?
     /// Instances other than `shared` are short-lived (tests), so the
     /// cache-event subscriptions have to go away with them.
     private let cacheObservers = CacheObserverBag()
@@ -36,7 +44,14 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
     /// `session` and `diskFilename` are injectable so a test can drive the repo
     /// through a stubbed `URLProtocol` and its own throwaway backup file.
     /// Production keeps using `shared`.
-    init(session: URLSession = .shared, diskFilename: String = "anime-detail.json") {
+    init(
+        session: URLSession = .shared,
+        diskFilename: String = "anime-detail.json",
+        kodikRepo: KodikCatalogRepository? = nil,
+        kodikToken: @escaping () -> String? = { KodikTokenManager.resolveToken() }
+    ) {
+        self.kodikRepo = kodikRepo ?? KodikCatalogRepo.shared
+        self.kodikToken = kodikToken
         self.session = session
         self.diskFilename = diskFilename
         let loaded = DiskBackup.load(into: cache, filename: diskFilename)
@@ -49,7 +64,7 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
     struct Snapshot: Codable {
         let detail: AnimeDetail
         let stats: GraphQLAnimeStatsEntry?
-        let kodikCatalog: [KodikCatalogEntry]
+        fileprivate(set) var kodikCatalog: [KodikCatalogEntry]
         let screenshots: [AnimeScreenshotREST]
         let videos: [AnimeVideoREST]
         let related: [AnimeListItem]
@@ -57,6 +72,9 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
         /// Distinct from `related` (which mixes genre + franchise) and rendered
         /// as its own section in the details view.
         let franchiseItems: [AnimeListItem]
+        /// True when the last Kodik catalog load failed (network, token, etc.)
+        /// as opposed to a successful response with zero entries.
+        fileprivate(set) var kodikFailed: Bool
 
         init(
             detail: AnimeDetail,
@@ -65,7 +83,8 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
             screenshots: [AnimeScreenshotREST],
             videos: [AnimeVideoREST],
             related: [AnimeListItem],
-            franchiseItems: [AnimeListItem]
+            franchiseItems: [AnimeListItem],
+            kodikFailed: Bool = false
         ) {
             self.detail = detail
             self.stats = stats
@@ -74,10 +93,12 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
             self.videos = videos
             self.related = related
             self.franchiseItems = franchiseItems
+            self.kodikFailed = kodikFailed
         }
 
-        // Older on-disk snapshots predate `franchiseItems` — decode it as empty
-        // when missing instead of failing the whole snapshot.
+        // Older on-disk snapshots predate `franchiseItems` and `kodikFailed` —
+        // decode them as empty/false when missing instead of failing the whole
+        // snapshot.
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             detail = try c.decode(AnimeDetail.self, forKey: .detail)
@@ -87,6 +108,7 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
             videos = try c.decode([AnimeVideoREST].self, forKey: .videos)
             related = try c.decode([AnimeListItem].self, forKey: .related)
             franchiseItems = try c.decodeIfPresent([AnimeListItem].self, forKey: .franchiseItems) ?? []
+            kodikFailed = try c.decodeIfPresent(Bool.self, forKey: .kodikFailed) ?? false
         }
     }
 
@@ -104,24 +126,20 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
     /// when KodikCatalogRepo already has data.
     func cachedSnapshot(id: Int, allowStale: Bool = false) -> Snapshot? {
         let raw = allowStale ? cache.getStale(id) : cache.get(id)
-        guard let cached = raw else { return nil }
+        guard var cached = raw else { return nil }
         guard cached.kodikCatalog.isEmpty,
-              let fresh = KodikCatalogRepo.shared.cachedCatalog(shikimoriId: id, allowStale: true),
-              !fresh.isEmpty
-        else {
-            return cached
+              let entries = kodikRepo.cachedCatalog(shikimoriId: id, allowStale: true),
+              !entries.isEmpty else { return cached }
+
+        cached.kodikCatalog = entries
+        if kodikRepo.cachedCatalog(shikimoriId: id, allowStale: false) != nil {
+            cached.kodikFailed = false
         }
-        let merged = Snapshot(
-            detail: cached.detail,
-            stats: cached.stats,
-            kodikCatalog: fresh,
-            screenshots: cached.screenshots,
-            videos: cached.videos,
-            related: cached.related,
-            franchiseItems: cached.franchiseItems
-        )
-        cache.set(merged, for: id)
-        return merged
+
+        cache.replaceKeepingTimestamp(cached, for: id)
+        DiskBackup.save(cache: cache, filename: diskFilename)
+
+        return cached
     }
 
     /// Main entry point: returns cached value (if TTL is valid) or makes a
@@ -132,34 +150,7 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
         kodikClient: KodikClient = KodikClient(),
         forceRefresh: Bool = false
     ) async throws -> Snapshot {
-        if !forceRefresh, let cached = cache.get(id) {
-            // SWR for kodikCatalog: AnimeDetailRepo and KodikCatalogRepo cache
-            // independently. If our snapshot was first stored when the Kodik
-            // call returned empty (transient ban / token glitch / network),
-            // we would otherwise serve a stale-empty catalog for 30 minutes
-            // while KodikCatalogRepo already has fresh data populated by
-            // another flow (e.g. KodikAdapter on "Watch episode"). Adopt that
-            // data on hit so the user sees dub options instead of an empty
-            // list.
-            if cached.kodikCatalog.isEmpty,
-               let fresh = KodikCatalogRepo.shared.cachedCatalog(shikimoriId: id, allowStale: true),
-               !fresh.isEmpty {
-                let updated = Snapshot(
-                    detail: cached.detail,
-                    stats: cached.stats,
-                    kodikCatalog: fresh,
-                    screenshots: cached.screenshots,
-                    videos: cached.videos,
-                    related: cached.related,
-                    franchiseItems: cached.franchiseItems
-                )
-                cache.set(updated, for: id)
-                DiskBackup.save(cache: cache, filename: diskFilename)
-                NetworkLogStore.shared.logUIEvent(
-                    "anime_detail_repo_kodik_resync id=\(id) entries=\(fresh.count)"
-                )
-                return updated
-            }
+        if !forceRefresh, let cached = cachedSnapshot(id: id) {
             NetworkLogStore.shared.logUIEvent(
                 "anime_detail_repo_hit id=\(id) kodik_count=\(cached.kodikCatalog.count)"
             )
@@ -174,7 +165,7 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
         )
 
         let session = self.session
-        let task = Task<Snapshot, Error> { [weak self] in
+        let task = Task<Snapshot, Error> { [weak self, kodikRepo, kodikToken] in
             defer { self?.pending.removeValue(forKey: id) }
 
             let rest = ShikimoriRESTClient(configuration: configuration, session: session)
@@ -182,9 +173,9 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
 
             async let detailAsync: AnimeDetail = rest.anime(id: id)
             async let statsAsync: GraphQLAnimeStatsEntry? = try? await gql.animeStats(id: id)
-            async let kodikAsync: [KodikCatalogEntry] = Self.loadKodikCatalog(
-                id: id,
-                client: kodikClient
+            let token = kodikToken()
+            async let kodikAsync = Self.loadKodikCatalog(
+                id: id, client: kodikClient, token: token, catalogRepo: kodikRepo
             )
             async let screenshotsAsync: [AnimeScreenshotREST] = (
                 try? await rest.animeScreenshots(id: id)
@@ -202,8 +193,8 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
             let statsLabel = stats == nil ? "nil" : "ok"
             NetworkLogStore.shared.logUIEvent(
                 "anime_detail_repo_fetch_pieces id=\(id)"
-                + " kodik=\(kodik.count) shots=\(shots.count)"
-                + " videos=\(videos.count) stats=\(statsLabel)"
+                + " kodik=\(kodik.entries.count) failed=\(kodik.failed)"
+                + " shots=\(shots.count) videos=\(videos.count) stats=\(statsLabel)"
             )
 
             let relatedRaw = await Self.loadRelated(detail: detail, rest: rest)
@@ -218,14 +209,22 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
                 items: franchiseRaw
             )
 
+            // A failed Kodik refresh must not wipe working data from an older
+            // snapshot when KodikCatalogRepo has no stale copy either.
+            let previous = self?.cache.getStale(id)
+            let kodikEntries = kodik.failed && kodik.entries.isEmpty
+                ? previous?.kodikCatalog ?? []
+                : kodik.entries
+
             let snapshot = Snapshot(
                 detail: detail,
                 stats: stats,
-                kodikCatalog: kodik,
+                kodikCatalog: kodikEntries,
                 screenshots: shots,
                 videos: videos,
                 related: related,
-                franchiseItems: franchiseItems
+                franchiseItems: franchiseItems,
+                kodikFailed: kodik.failed
             )
             self?.cache.set(snapshot, for: id)
             if let strongSelf = self {
@@ -238,6 +237,20 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
         }
         pending[id] = task
         return try await task.value
+    }
+
+    func reloadKodikCatalog(id: Int, kodikClient: KodikClient) async -> KodikCatalogResult {
+        let result = await Self.loadKodikCatalog(
+            id: id, client: kodikClient, token: kodikToken(), catalogRepo: kodikRepo, forceRefresh: true
+        )
+        guard !Task.isCancelled, var cached = cache.getStale(id), cached.kodikFailed else { return result }
+
+        if !result.failed || !result.entries.isEmpty { cached.kodikCatalog = result.entries }
+        cached.kodikFailed = result.failed
+        cache.replaceKeepingTimestamp(cached, for: id)
+        DiskBackup.save(cache: cache, filename: diskFilename)
+
+        return KodikCatalogResult(entries: cached.kodikCatalog, failed: result.failed)
     }
 
     /// Drop the cache for a specific title. Call after user-rate / favorite
@@ -275,55 +288,48 @@ final class AnimeDetailRepo: AnimeDetailsRepository {
 
     private static func loadKodikCatalog(
         id: Int,
-        client: KodikClient
-    ) async -> [KodikCatalogEntry] {
+        client: KodikClient,
+        token: String?,
+        catalogRepo: KodikCatalogRepository,
+        forceRefresh: Bool = false
+    ) async -> KodikCatalogResult {
         NetworkLogStore.shared.logUIEvent("anime_detail_repo_kodik_load_start id=\(id)")
 
-        guard let token = KodikTokenManager.resolveToken() else {
+        guard let token else {
             NetworkLogStore.shared.logUIEvent("anime_detail_repo_kodik_skip id=\(id) reason=no_token")
-            return await staleKodikFallback(id: id, reason: "no_token") ?? []
+            let stale = staleKodikFallback(id: id, reason: "no_token", catalogRepo: catalogRepo)
+            return KodikCatalogResult(entries: stale ?? [], failed: true)
         }
 
         do {
-            let result = try await KodikCatalogRepo.shared.catalog(
+            let result = try await catalogRepo.catalog(
                 shikimoriId: id,
                 token: token,
-                client: client
+                client: client,
+                forceRefresh: forceRefresh
             )
-            // Per `feedback_player_resilience.md`: never drop a previously
-            // valid catalog because of a transient empty/banned response.
-            // If the network call returned 0 entries but a stale catalog
-            // exists in KodikCatalogRepo, prefer the stale one over `[]`.
-            if result.isEmpty {
-                if let stale = await staleKodikFallback(id: id, reason: "empty_response"),
-                   !stale.isEmpty {
-                    return stale
-                }
-                NetworkLogStore.shared.logUIEvent(
-                    "anime_detail_repo_kodik_load_ok id=\(id) entries=0"
-                )
-                return []
-            }
             NetworkLogStore.shared.logUIEvent(
                 "anime_detail_repo_kodik_load_ok id=\(id) entries=\(result.count)"
             )
-            return result
+            return KodikCatalogResult(entries: result, failed: false)
         } catch {
             NetworkLogStore.shared.logAppError(
                 "anime_detail_repo_kodik_failed id=\(id) \(error.localizedDescription)"
             )
-            return await staleKodikFallback(id: id, reason: "load_error") ?? []
+            let stale = staleKodikFallback(id: id, reason: "load_error", catalogRepo: catalogRepo)
+            return KodikCatalogResult(entries: stale ?? [], failed: true)
         }
     }
 
     /// Returns the stale Kodik catalog if KodikCatalogRepo still has data for
     /// the given id, otherwise nil. Used as a last-resort fallback so a
-    /// transient empty/banned response does not wipe the dub picker.
+    /// failed load does not wipe the dub picker.
     private static func staleKodikFallback(
         id: Int,
-        reason: String
-    ) async -> [KodikCatalogEntry]? {
-        let stale = await KodikCatalogRepo.shared.cachedCatalog(shikimoriId: id, allowStale: true)
+        reason: String,
+        catalogRepo: KodikCatalogRepository
+    ) -> [KodikCatalogEntry]? {
+        let stale = catalogRepo.cachedCatalog(shikimoriId: id, allowStale: true)
         guard let stale, !stale.isEmpty else { return nil }
         NetworkLogStore.shared.logUIEvent(
             "anime_detail_repo_kodik_fallback_stale id=\(id) entries=\(stale.count) reason=\(reason)"

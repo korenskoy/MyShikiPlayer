@@ -8,12 +8,17 @@ struct StudioPickerButton: View {
   let selected: TranslationOption?
   let loading: Bool
   let failed: Bool
+  let kodikLoading: Bool
+  let kodikFailed: Bool
   let onRetry: () -> Void
+  let onRetryKodik: () -> Void
   let onSelect: (TranslationOption) -> Void
 
   private var title: String {
     if let selected { return selected.title }
-    return loading && options.isEmpty ? "Поиск…" : "Выбрать перевод"
+    if (loading || kodikLoading) && options.isEmpty { return "Поиск…" }
+    if kodikFailed && options.isEmpty { return "Kodik недоступен" }
+    return "Выбрать перевод"
   }
 
   private var summary: String { selected?.fullTitle ?? title }
@@ -43,7 +48,7 @@ struct StudioPickerButton: View {
         }
         .frame(width: 188, alignment: .leading)
 
-        if loading {
+        if loading || kodikLoading {
           ProgressView().controlSize(.mini)
         } else {
           DSIcon(name: .chevD, size: 11, weight: .regular)
@@ -62,7 +67,9 @@ struct StudioPickerButton: View {
     .help(summary)
     .popover(isPresented: $showing, arrowEdge: .top) {
       TranslationChoiceList(
-        options: options, selected: selected, loading: loading, failed: failed, onRetry: onRetry,
+        options: options, selected: selected, loading: loading, failed: failed,
+        kodikLoading: kodikLoading, kodikFailed: kodikFailed,
+        onRetry: onRetry, onRetryKodik: onRetryKodik,
         onSelect: { option in
           showing = false
           onSelect(option)
