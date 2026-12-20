@@ -19,19 +19,29 @@ final class PlayerWindowCoordinator: NSObject {
     /// covers picking another episode / title while the window is still up
     /// (the SwiftUI root view is swapped in place, so PlayerView is updated,
     /// not re-created).
-    func open(session: PlaybackSession, catalog: TranslationCatalog, auth: ShikimoriAuthController, onClose: @escaping () -> Void) {
+    func open(
+        session: PlaybackSession,
+        catalog: TranslationCatalog,
+        auth: ShikimoriAuthController,
+        autoWatchStatus: AutoWatchSyncStatus,
+        onRetryAutoWatch: @escaping () -> Void,
+        onClose: @escaping () -> Void
+    ) {
         if let currentSession, currentSession !== session {
             closeWindow()
         }
 
         self.onClose = onClose
+        let rootView = PlayerView(
+            session: session, catalog: catalog, auth: auth,
+            autoWatchStatus: autoWatchStatus, onRetryAutoWatch: onRetryAutoWatch,
+            onRequestClose: { [weak self] in self?.closeWindow() }
+        )
 
         if let playerWindow {
             currentSession = session
             if let hosting = playerWindow.contentViewController as? NSHostingController<PlayerView> {
-                hosting.rootView = PlayerView(session: session, catalog: catalog, auth: auth) { [weak self] in
-                    self?.closeWindow()
-                }
+                hosting.rootView = rootView
             }
             bindWindowTitle(to: session)
             playerWindow.title = makeWindowTitle(for: session)
@@ -41,9 +51,6 @@ final class PlayerWindowCoordinator: NSObject {
         }
 
         currentSession = session
-        let rootView = PlayerView(session: session, catalog: catalog, auth: auth) { [weak self] in
-            self?.closeWindow()
-        }
         let hosting = NSHostingController(rootView: rootView)
 
         let window = NSWindow(contentViewController: hosting)

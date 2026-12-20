@@ -4,7 +4,7 @@ import XCTest
 
 @MainActor
 final class LibraryContextMutationTests: XCTestCase {
-    private func makeItem(
+    func makeItem(
         id: Int = 1,
         shikimoriId: Int = 100,
         status: String = "watching",
@@ -33,7 +33,7 @@ final class LibraryContextMutationTests: XCTestCase {
         )
     }
 
-    private lazy var defaults: UserDefaults = {
+    lazy var defaults: UserDefaults = {
         let suite = "LibraryContextMutationTests." + UUID().uuidString
         let store = UserDefaults(suiteName: suite)!
         addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
@@ -50,6 +50,7 @@ final class LibraryContextMutationTests: XCTestCase {
         )
 
         await model.incrementEpisode(for: model.allItems[0], configuration: .testing(), userId: userId)
+        await model.flushPendingEpisodeChangesAndWait()
 
         XCTAssertEqual(mutations.calls.count, 1)
         XCTAssertEqual(mutations.calls[0].episodesWatched, 2)
@@ -61,6 +62,7 @@ final class LibraryContextMutationTests: XCTestCase {
         XCTAssertEqual(model.allItems[0].progressBadge?.text, "2 / 3")
 
         await model.incrementEpisode(for: model.allItems[0], configuration: .testing(), userId: userId)
+        await model.flushPendingEpisodeChangesAndWait()
 
         XCTAssertEqual(mutations.calls.count, 2)
         XCTAssertEqual(mutations.calls[1].episodesWatched, 3)
@@ -76,6 +78,7 @@ final class LibraryContextMutationTests: XCTestCase {
         let model = AnimeListViewModel(saveRate: mutations.save, items: [item], userId: 42, defaults: defaults)
 
         await model.incrementEpisode(for: item, configuration: .testing(), userId: 42)
+        await model.flushPendingEpisodeChangesAndWait()
 
         XCTAssertEqual(mutations.calls.count, 1)
         XCTAssertEqual(mutations.calls[0].episodesWatched, 5)
@@ -117,6 +120,7 @@ final class LibraryContextMutationTests: XCTestCase {
 
         await model.incrementEpisode(for: ongoing, configuration: .testing(), userId: 42)
         await model.incrementEpisode(for: model.allItems[1], configuration: .testing(), userId: 42)
+        await model.flushPendingEpisodeChangesAndWait()
 
         XCTAssertEqual(mutations.calls.map(\.episodesWatched), [5, 12])
         XCTAssertEqual(mutations.calls.map(\.status), [nil, "completed"])
@@ -147,37 +151,44 @@ final class LibraryContextMutationTests: XCTestCase {
 }
 
 extension LibraryContextMutationTests {
-    func testRepeatedClickIsIgnoredWhileRequestIsInFlight() async {
+    func testIncrementDuringInFlightRequestKeepsFinalTarget() async {
         let started = expectation(description: "started")
         let mutations = LibraryRateMock()
         var continuation: CheckedContinuation<UserRateMutationResult, Error>?
-        mutations.onUpdate = { _ in
-            try await withCheckedThrowingContinuation { pending in
-                continuation = pending
-                started.fulfill()
+        mutations.onUpdate = { change in
+            if change.episodesWatched == 2 {
+                return try await withCheckedThrowingContinuation { pending in
+                    continuation = pending
+                    started.fulfill()
+                }
             }
+            return UserRateMutationResult(
+                rateId: 1, status: "completed", score: nil, episodesWatched: 3
+            )
         }
         let item = makeItem(watched: 1)
         let model = AnimeListViewModel(saveRate: mutations.save, items: [item], userId: 42, defaults: defaults)
+        model.episodeSync.delayNanoseconds = 60_000_000_000
 
-        let first = Task {
-            await model.incrementEpisode(for: item, configuration: .testing(), userId: 42)
-        }
+        await model.incrementEpisode(for: item, configuration: .testing(), userId: 42)
+        let flush = Task { await model.flushPendingEpisodeChangesAndWait() }
         await fulfillment(of: [started], timeout: 2)
         XCTAssertTrue(model.isUpdating)
         await model.incrementEpisode(for: item, configuration: .testing(), userId: 42)
-        XCTAssertEqual(mutations.calls.count, 1)
+        XCTAssertEqual(model.allItems[0].episodesWatched, 3)
 
         continuation?.resume(returning: UserRateMutationResult(
             rateId: 1, status: "watching", score: nil, episodesWatched: 2
         ))
-        await first.value
-        XCTAssertEqual(mutations.calls.count, 1)
+        await flush.value
+        XCTAssertEqual(mutations.calls.map(\.episodesWatched), [2, 3])
+        XCTAssertEqual(mutations.calls.last?.status, "completed")
         XCTAssertFalse(model.isUpdating)
-        XCTAssertEqual(model.allItems[0].episodesWatched, 2)
+        XCTAssertEqual(model.allItems[0].episodesWatched, 3)
+        XCTAssertEqual(model.allItems[0].status, "completed")
     }
 
-    func testAccountChangeIgnoresOldMenuAndInFlightResponse() async {
+    func testAccountChangeCancelsPendingAndIgnoresInFlightResponse() async {
         let started = expectation(description: "started")
         let mutations = LibraryRateMock()
         var continuation: CheckedContinuation<UserRateMutationResult, Error>?
@@ -189,14 +200,14 @@ extension LibraryContextMutationTests {
         }
         let item = makeItem()
         let model = AnimeListViewModel(saveRate: mutations.save, items: [item], userId: 1, defaults: defaults)
-        let staleTask = Task {
-            await model.incrementEpisode(for: item, configuration: .testing(), userId: 1)
-        }
+        model.episodeSync.delayNanoseconds = 60_000_000_000
+        await model.incrementEpisode(for: item, configuration: .testing(), userId: 1)
+        let flush = Task { await model.flushPendingEpisodeChangesAndWait() }
 
         await fulfillment(of: [started], timeout: 2)
         model.switchAccount(to: 2)
         continuation?.resume(throwing: URLError(.timedOut))
-        await staleTask.value
+        await flush.value
         await model.incrementEpisode(for: item, configuration: .testing(), userId: 1)
         XCTAssertEqual(mutations.calls.count, 1)
         XCTAssertTrue(model.allItems.isEmpty)
@@ -209,7 +220,9 @@ extension LibraryContextMutationTests {
         mutations.onUpdate = { _ in throw URLError(.timedOut) }
         let item = makeItem()
         let model = AnimeListViewModel(saveRate: mutations.save, items: [item], userId: 42, defaults: defaults)
+        model.episodeSync.delayNanoseconds = 60_000_000_000
         await model.incrementEpisode(for: item, configuration: .testing(), userId: 42)
+        await model.flushPendingEpisodeChangesAndWait()
         XCTAssertNotNil(model.mutationError)
 
         let changed = expectation(description: "Progress from details")
@@ -230,6 +243,7 @@ extension LibraryContextMutationTests {
         let mutations = LibraryRateMock()
         let item = makeItem()
         let model = AnimeListViewModel(saveRate: mutations.save, items: [item], userId: 1, defaults: defaults)
+        model.episodeSync.delayNanoseconds = 60_000_000_000
         let previous = "animeList.cache.v5.u=1|k=all|r=all|s=|q="
         let current = "animeList.cache.v5.u=10|k=all|r=all|s=|q="
         defaults.set(Data([1]), forKey: previous)
@@ -241,6 +255,7 @@ extension LibraryContextMutationTests {
         }
 
         await model.incrementEpisode(for: item, configuration: .testing(), userId: 1)
+        await model.flushPendingEpisodeChangesAndWait()
 
         XCTAssertNil(defaults.data(forKey: previous))
         XCTAssertEqual(defaults.data(forKey: current), Data([2]))
@@ -252,9 +267,11 @@ extension LibraryContextMutationTests {
         let first = makeItem()
         let second = makeItem(id: 2, shikimoriId: 200)
         let model = AnimeListViewModel(saveRate: mutations.save, items: [first, second], userId: 42, defaults: defaults)
+        model.episodeSync.delayNanoseconds = 60_000_000_000
 
         mutations.onUpdate = { _ in throw URLError(.timedOut) }
         await model.incrementEpisode(for: first, configuration: .testing(), userId: 42)
+        await model.flushPendingEpisodeChangesAndWait()
         mutations.onUpdate = nil
         await model.setScore(for: second, score: 10, configuration: .testing(), userId: 42)
         XCTAssertNotNil(model.mutationError)
@@ -280,8 +297,10 @@ extension LibraryContextMutationTests {
         }
         let item = makeItem(watched: 1)
         let model = AnimeListViewModel(saveRate: mutations.save, items: [item], userId: 42, defaults: defaults)
+        model.episodeSync.delayNanoseconds = 60_000_000_000
 
         await model.incrementEpisode(for: item, configuration: .testing(), userId: 42)
+        await model.flushPendingEpisodeChangesAndWait()
 
         XCTAssertNotNil(model.mutationError)
         XCTAssertFalse(model.mutationError?.contains("notConnectedToInternet") ?? true)
@@ -363,7 +382,7 @@ extension LibraryContextMutationTests {
 }
 
 @MainActor
-private final class LibraryRateMock {
+final class LibraryRateMock {
     private(set) var calls: [LibraryRateChange] = []
     var onUpdate: ((LibraryRateChange) async throws -> UserRateMutationResult)?
 

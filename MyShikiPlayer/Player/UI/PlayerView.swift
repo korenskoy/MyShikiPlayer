@@ -17,6 +17,8 @@ struct PlayerView: View {
     @ObservedObject var session: PlaybackSession
     @State private var translations: PlaybackTranslations
     let auth: ShikimoriAuthController
+    @ObservedObject var autoWatchStatus: AutoWatchSyncStatus
+    let onRetryAutoWatch: () -> Void
     @Environment(\.dismiss) private var dismiss
     let onRequestClose: (() -> Void)?
 
@@ -29,10 +31,19 @@ struct PlayerView: View {
     @State private var subtitlesCancellable: AnyCancellable?
     @AppStorage("player.alwaysOnTop") private var alwaysOnTop: Bool = false
 
-    init(session: PlaybackSession, catalog: TranslationCatalog, auth: ShikimoriAuthController, onRequestClose: (() -> Void)? = nil) {
+    init(
+        session: PlaybackSession,
+        catalog: TranslationCatalog,
+        auth: ShikimoriAuthController,
+        autoWatchStatus: AutoWatchSyncStatus,
+        onRetryAutoWatch: @escaping () -> Void,
+        onRequestClose: (() -> Void)? = nil
+    ) {
         self.auth = auth
         _translations = State(initialValue: PlaybackTranslations(catalog: catalog, session: session, inPlayer: true))
         self.session = session
+        self.autoWatchStatus = autoWatchStatus
+        self.onRetryAutoWatch = onRetryAutoWatch
         self.onRequestClose = onRequestClose
     }
 
@@ -154,6 +165,22 @@ struct PlayerView: View {
             session.engine.stopAndUnload()
         }
         .frame(minWidth: 960, minHeight: 620)
+        .onChange(of: autoWatchStatus.failure) { _, failure in
+            if failure != nil { revealOverlayAndScheduleHide() }
+        }
+        .overlay(alignment: .top) {
+            if isOverlayVisible, let failure = autoWatchStatus.failure {
+                AutoWatchSyncBanner(
+                    failure: failure,
+                    accessibilityPrefix: "player.autoWatch",
+                    onRetry: onRetryAutoWatch
+                )
+                .frame(maxWidth: 560)
+                .padding(.top, 56)
+                .padding(.horizontal, 20)
+                .appTheme(.midnight)
+            }
+        }
     }
 
     /// Background layer: video + tap for pause/play + hover trigger.

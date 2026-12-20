@@ -39,6 +39,8 @@ final class AnimeDetailsViewModel: ObservableObject {
     var isPreparingPlayback: Bool { playback.switching || session.isPreparing }
     let translations: TranslationCatalog
     let playback: PlaybackTranslations
+    let autoWatchStatus = AutoWatchSyncStatus()
+    var autoWatchFailure: AutoWatchSyncFailure? { autoWatchStatus.failure }
 
     let shikimoriId: Int
     let session: PlaybackSession
@@ -47,7 +49,7 @@ final class AnimeDetailsViewModel: ObservableObject {
     private let kodikClient: KodikClient
     private let repository: AnimeDetailsRepository
     private let mutations: UserRateMutating
-    private let settingsDefaults: UserDefaults
+    let settingsDefaults: UserDefaults
 
     /// Timestamp of the last successful local user_rate mutation. Used by
     /// `apply(snapshot:)` to detect a stale-GET-after-PATCH race: when the
@@ -304,6 +306,7 @@ final class AnimeDetailsViewModel: ObservableObject {
         }
 
         isFavorite = snapshot.detail.favoured ?? false
+        clearAutoWatchFailureIfStateChanged()
 
         translations.update(
             title: title, kodik: snapshot.kodikCatalog,
@@ -400,6 +403,7 @@ final class AnimeDetailsViewModel: ObservableObject {
             userEpisodesWatched = 0
         }
         translations.updateAvailability(for: catalogEpisode ?? 1)
+        clearAutoWatchFailureIfStateChanged()
         lastLocalUserRateMutationAt = Date()
     }
 }
@@ -409,25 +413,65 @@ extension AnimeDetailsViewModel {
     /// and settings again before sending a second write.
     @discardableResult
     func markEpisodeWatched(_ episode: Int, activeUserId: () -> Int?) async -> Bool {
-        guard let userId = currentUserId, activeUserId() == userId, episode > userEpisodesWatched,
-              AutoWatchSyncMode.load(from: settingsDefaults) != .manual else { return false }
+        let currentActiveUser = activeUserId()
+        guard let userId = currentUserId, currentActiveUser == userId,
+              episode > userEpisodesWatched else {
+            clearStaleAutoWatchFailure(activeUserId: currentActiveUser)
+            return false
+        }
+        guard AutoWatchSyncMode.load(from: settingsDefaults) != .manual else {
+            autoWatchStatus.clear()
+            return false
+        }
 
         let rateIdBeforeEdit = userRateId
         while isUpdatingList {
             guard await $isUpdatingList.values.first(where: { !$0 }) != nil,
                   rateIdBeforeEdit == nil || rateIdBeforeEdit == userRateId,
-                  episode > userEpisodesWatched else { return false }
+                  episode > userEpisodesWatched else {
+                clearStaleAutoWatchFailure(activeUserId: activeUserId())
+                return false
+            }
         }
 
         let mode = AutoWatchSyncMode.load(from: settingsDefaults)
         guard !Task.isCancelled, activeUserId() == userId,
-              mode.allowsAutoMark(hasExistingRate: userRateId != nil) else { return false }
+              mode.allowsAutoMark(hasExistingRate: userRateId != nil) else {
+            if !Task.isCancelled { clearStaleAutoWatchFailure(activeUserId: activeUserId()) }
+            return false
+        }
 
-        return await saveWatchedEpisode(episode)
+        let failure = AutoWatchSyncFailure(
+            userId: userId, animeId: shikimoriId, rateId: userRateId,
+            episode: episode, previousEpisodesWatched: userEpisodesWatched
+        )
+        switch await persistWatchedEpisode(episode) {
+        case .saved:
+            autoWatchStatus.clear()
+            return true
+        case .skipped:
+            return false
+        case .failed:
+            guard !Task.isCancelled, autoWatchFailureIsCurrent(failure, activeUserId: activeUserId()) else { return false }
+
+            autoWatchStatus.report(failure)
+            return false
+        }
+    }
+
+    private enum EpisodeSaveOutcome {
+        case saved
+        case skipped
+        case failed
     }
 
     private func saveWatchedEpisode(_ episode: Int) async -> Bool {
-        guard let userId = currentUserId, !isUpdatingList, episode > userEpisodesWatched else { return false }
+        await persistWatchedEpisode(episode) == .saved
+    }
+
+    private func persistWatchedEpisode(_ episode: Int) async -> EpisodeSaveOutcome {
+        guard let userId = currentUserId, !isUpdatingList,
+              episode > userEpisodesWatched else { return .skipped }
 
         isUpdatingList = true
         defer { isUpdatingList = false }
@@ -463,12 +507,12 @@ extension AnimeDetailsViewModel {
                 "details_episode_synced shikimori_id=\(shikimoriId) episodes=\(episode) " +
                 "auto_completed=\(reachesFinal && updateStatus == "completed")"
             )
-            return true
+            return .saved
         } catch {
             NetworkLogStore.shared.logAppError(
                 "details_episode_sync_failed id=\(shikimoriId) ep=\(episode) err=\(error.localizedDescription)"
             )
-            return false
+            return .failed
         }
     }
 

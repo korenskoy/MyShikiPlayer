@@ -34,7 +34,9 @@ struct LibraryView: View {
         }
         #endif
 
-        _model = StateObject(wrappedValue: AnimeListViewModel())
+        _model = StateObject(wrappedValue: AnimeListViewModel(isCurrentAccount: { [weak auth] userId in
+            auth?.profile?.id == userId
+        }))
         _filter = StateObject(wrappedValue: AnimeFilterViewModel(scope: "library"))
     }
 
@@ -116,7 +118,14 @@ struct LibraryView: View {
 
             await model.reload(configuration: account.configuration, currentUserId: account.userId)
         }
-        .onDisappear { filter.flushPersistence() }
+        .onDisappear {
+            if account?.userId != model.activeUserId {
+                model.switchAccount(to: nil)
+            } else {
+                model.flushPendingEpisodeChanges()
+            }
+            filter.flushPersistence()
+        }
     }
 
     // MARK: - Header
@@ -311,7 +320,7 @@ private extension LibraryView {
 
                 Task { await model.retryLastMutation(configuration: account.configuration, userId: account.userId) }
             }
-            .disabled(model.isUpdating)
+            .disabled(model.isUpdating || model.hasPendingEpisodes)
             .accessibilityIdentifier("library.mutationRetry")
         }
         .padding(.horizontal, 12)

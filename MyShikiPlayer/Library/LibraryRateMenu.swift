@@ -16,7 +16,7 @@ struct LibraryRateMenu: View {
     }
 
     var body: some View {
-        let busy = model.isLoading || model.isUpdating
+        let busy = model.isLoading || model.isUpdating || model.hasPendingEpisodes
 
         Button("Редактировать запись") {
             editor = UserRateEditorViewModel(
@@ -37,7 +37,7 @@ struct LibraryRateMenu: View {
         Button("+1 серия") {
             Task { await model.incrementEpisode(for: item, configuration: configuration, userId: userId) }
         }
-        .disabled(busy || item.nextWatchedEpisode == nil)
+        .disabled(!model.canQueueEpisode || item.nextWatchedEpisode == nil)
 
         Menu("Изменить статус") {
             ForEach(AnimeListViewModel.StatusTab.allCases, id: \.self) { status in

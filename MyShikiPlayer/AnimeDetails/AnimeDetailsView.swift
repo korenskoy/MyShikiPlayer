@@ -126,6 +126,14 @@ struct AnimeDetailsView: View {
         }
         .task {
             await vm.load()
+            #if DEBUG
+            if LibraryFixture.detailsEnabled, ProcessInfo.processInfo.arguments.contains("-auto-watch-error-ui-test") {
+                vm.autoWatchStatus.report(AutoWatchSyncFailure(
+                    userId: LibraryFixture.userId, animeId: vm.shikimoriId, rateId: vm.userRateId,
+                    episode: 2, previousEpisodesWatched: vm.userEpisodesWatched
+                ))
+            }
+            #endif
             await handleWatchRequestIfNeeded()
         }
         .alert(
@@ -251,6 +259,11 @@ extension AnimeDetailsView {
 
     private var leftColumn: some View {
         VStack(alignment: .leading, spacing: 0) {
+            AutoWatchSyncBannerHost(
+                status: vm.autoWatchStatus,
+                accessibilityPrefix: "details.autoWatch",
+                onRetry: retryAutoWatchFailure
+            )
             if !vm.isAnons {
                 episodeHeader
                 if !episodesCollapsed {
@@ -463,9 +476,19 @@ extension AnimeDetailsView {
             Task { await vm.markEpisodeWatched(episode) { suppliedUserId ?? auth.profile?.id } }
         }
 
-        playerWindowCoordinator.open(session: session, catalog: vm.translations, auth: auth) {
+        playerWindowCoordinator.open(
+            session: session,
+            catalog: vm.translations,
+            auth: auth,
+            autoWatchStatus: vm.autoWatchStatus,
+            onRetryAutoWatch: retryAutoWatchFailure
+        ) {
             Task { await vm.load(forceRefresh: true) }
         }
+    }
+
+    private func retryAutoWatchFailure() {
+        Task { await vm.retryAutoWatchFailure { suppliedUserId ?? auth.profile?.id } }
     }
 
     private func openPlayer() {
