@@ -11,6 +11,7 @@ import SwiftUI
 
 struct HistoryRow: View {
     @Environment(\.appTheme) private var theme
+    @ObservedObject private var posterEnricher = PosterEnricher.shared
     @State private var isHovered = false
     @FocusState private var isFocused: Bool
 
@@ -100,9 +101,9 @@ struct HistoryRow: View {
 
     private var posterURL: URL? {
         // 1. Remote event already carries a ready URL.
-        if let raw = item.posterURL, !raw.isEmpty { return URL(string: raw) }
+        if let raw = item.posterURL, !raw.isEmpty, !raw.contains("missing_") { return URL(string: raw) }
         // 2. Local — ask PosterEnricher (shared poster cache).
-        if let cached = PosterEnricher.shared.cachedURL(id: item.shikimoriId) {
+        if let cached = posterEnricher.cachedURL(id: item.shikimoriId) {
             return URL(string: cached)
         }
         return nil

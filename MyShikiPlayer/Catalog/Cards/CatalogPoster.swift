@@ -18,6 +18,7 @@ struct PosterProgressBadge: Equatable {
 
 struct CatalogPoster: View {
     @Environment(\.appTheme) private var theme
+    @ObservedObject private var posterEnricher = PosterEnricher.shared
 
     let item: AnimeListItem
     var cornerRadius: CGFloat = 10
@@ -173,6 +174,9 @@ struct CatalogPoster: View {
             if raw.hasPrefix("http://") || raw.hasPrefix("https://") { return URL(string: raw) }
             if raw.hasPrefix("/") { return ShikimoriURL.media(path: raw) }
             return URL(string: raw)
+        }
+        if let cached = posterEnricher.cachedURL(id: item.id) {
+            return URL(string: cached)
         }
         return nil
     }

@@ -139,6 +139,7 @@ struct ExploreView: View {
 }
 
 private struct ExploreCard: View {
+    @ObservedObject private var posterEnricher = PosterEnricher.shared
     let item: AnimeListItem
 
     var body: some View {
@@ -193,7 +194,10 @@ private struct ExploreCard: View {
 
     private var posterURL: URL? {
         let raw = item.image?.preview ?? item.image?.original ?? item.image?.x96
-        guard let raw, !raw.isEmpty else { return nil }
+        guard let raw, !raw.isEmpty, !raw.contains("missing_") else {
+            return posterEnricher.cachedURL(id: item.id).flatMap(URL.init(string:))
+        }
+
         if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
             return URL(string: raw)
         }
