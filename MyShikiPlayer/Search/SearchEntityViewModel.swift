@@ -2,8 +2,8 @@
 //  SearchEntityViewModel.swift
 //  MyShikiPlayer
 //
-//  Debounced, cancellable search for characters and people. Anime search
-//  stays in ExploreViewModel and keeps its filters/history/suggestions.
+//  Debounced, cancellable search for characters, people, manga and ranobe.
+//  Anime search stays in ExploreViewModel and keeps its filters/history/suggestions.
 //
 
 import Combine
@@ -13,6 +13,8 @@ enum SearchMode: String, CaseIterable, Identifiable, Sendable {
   case anime
   case characters
   case people
+  case manga
+  case ranobe
 
   var id: String { rawValue }
 
@@ -21,6 +23,8 @@ enum SearchMode: String, CaseIterable, Identifiable, Sendable {
     case .anime:      return "Аниме"
     case .characters: return "Персонажи"
     case .people:     return "Люди"
+    case .manga:      return "Манга"
+    case .ranobe:     return "Ранобэ"
     }
   }
 
@@ -29,6 +33,8 @@ enum SearchMode: String, CaseIterable, Identifiable, Sendable {
     case .anime:      return ""
     case .characters: return "Введите имя персонажа, чтобы найти его."
     case .people:     return "Введите имя человека, чтобы найти его."
+    case .manga:      return "Введите название манги, чтобы найти её."
+    case .ranobe:     return "Введите название ранобэ, чтобы найти его."
     }
   }
 
@@ -37,6 +43,8 @@ enum SearchMode: String, CaseIterable, Identifiable, Sendable {
     case .anime:      return "Ничего не найдено"
     case .characters: return "Персонажи не найдены"
     case .people:     return "Люди не найдены"
+    case .manga:      return "Манга не найдена"
+    case .ranobe:     return "Ранобэ не найдено"
     }
   }
 
@@ -45,6 +53,24 @@ enum SearchMode: String, CaseIterable, Identifiable, Sendable {
     case .anime:      return "Ищем аниме…"
     case .characters: return "Ищем персонажей…"
     case .people:     return "Ищем людей…"
+    case .manga:      return "Ищем мангу…"
+    case .ranobe:     return "Ищем ранобэ…"
+    }
+  }
+
+  var workTypeLabel: String {
+    self == .ranobe ? "Ранобэ" : "Манга"
+  }
+}
+
+enum SearchEntityItem: Equatable, Sendable, Identifiable {
+  case person(AnimeRolePersonREST)
+  case manga(MangaREST)
+
+  var id: Int {
+    switch self {
+    case .person(let person): return person.id
+    case .manga(let manga):   return manga.id
     }
   }
 }
@@ -62,10 +88,10 @@ final class SearchEntityViewModel: ObservableObject {
     SearchMode,
     String,
     ShikimoriConfiguration
-  ) async throws -> [AnimeRolePersonREST]
+  ) async throws -> [SearchEntityItem]
 
   @Published private(set) var state: State = .idle
-  @Published private(set) var items: [AnimeRolePersonREST] = []
+  @Published private(set) var items: [SearchEntityItem] = []
 
   private let session: URLSession
   private let debounce: Duration
@@ -135,7 +161,7 @@ final class SearchEntityViewModel: ObservableObject {
     mode: SearchMode,
     query: String,
     configuration: ShikimoriConfiguration
-  ) async throws -> [AnimeRolePersonREST] {
+  ) async throws -> [SearchEntityItem] {
     if let fetcher {
       return try await fetcher(mode, query, configuration)
     }
@@ -147,9 +173,13 @@ final class SearchEntityViewModel: ObservableObject {
     let client = ShikimoriRESTClient(configuration: configuration, session: session)
     switch mode {
     case .characters:
-      return try await client.searchCharacters(query: query)
+      return try await client.searchCharacters(query: query).map { .person($0) }
     case .people:
-      return try await client.searchPeople(query: query)
+      return try await client.searchPeople(query: query).map { .person($0) }
+    case .manga:
+      return try await client.searchManga(query: query).map { .manga($0) }
+    case .ranobe:
+      return try await client.searchRanobe(query: query).map { .manga($0) }
     case .anime:
       return []
     }

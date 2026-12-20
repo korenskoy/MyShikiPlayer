@@ -8,6 +8,7 @@ struct SearchView: View {
   }
 
   @Environment(\.appTheme) private var theme
+  @Environment(\.openURL) private var openURL
   @ObservedObject var auth: ShikimoriAuthController
   @Binding var focusRequested: Bool
   let isDetailVisible: Bool
@@ -131,7 +132,7 @@ struct SearchView: View {
       switch mode {
       case .anime:
         await runSearch(for: request)
-      case .characters, .people:
+      case .characters, .people, .manga, .ranobe:
         await entityModel.search(
           mode: mode,
           query: entityTextQuery,
@@ -377,6 +378,8 @@ private extension SearchView {
     case .anime:      return "Найти аниме…"
     case .characters: return "Найти персонажа…"
     case .people:     return "Найти человека…"
+    case .manga:      return "Найти мангу…"
+    case .ranobe:     return "Найти ранобэ…"
     }
   }
 
@@ -385,6 +388,8 @@ private extension SearchView {
     case .anime:      return "Название аниме"
     case .characters: return "Имя персонажа"
     case .people:     return "Имя человека"
+    case .manga:      return "Название манги"
+    case .ranobe:     return "Название ранобэ"
     }
   }
 
@@ -393,6 +398,8 @@ private extension SearchView {
     case .anime:      return "Введите название. Нажмите Return, чтобы открыть первый результат."
     case .characters: return "Введите имя персонажа. Нажмите Return, чтобы открыть первый результат."
     case .people:     return "Введите имя человека. Нажмите Return, чтобы открыть первый результат."
+    case .manga:      return "Введите название манги. Нажмите Return, чтобы открыть карточку на Shikimori."
+    case .ranobe:     return "Введите название ранобэ. Нажмите Return, чтобы открыть карточку на Shikimori."
     }
   }
 
@@ -420,7 +427,7 @@ private extension SearchView {
     case .anime:
       filter.searchText = ""
       filtersOpen = false
-    case .characters, .people:
+    case .characters, .people, .manga, .ranobe:
       entityQuery = ""
       entityModel.clear()
       entityHighlight = nil
@@ -456,15 +463,28 @@ private extension SearchView {
     onOpenDetails(item.id)
   }
 
-  func openEntity(_ person: AnimeRolePersonREST) {
+  func openEntity(_ item: SearchEntityItem) {
     guard mode != .anime, entityModel.state != .loading, hasQuery, !isDetailVisible,
-          activeConfiguration != nil, person.id > 0 else { return }
-    fieldFocused = false
-    let route: ShikimoriEntityRoute = mode == .people
-      ? .person(id: person.id)
-      : .character(id: person.id)
-    entityPresentation = ShikimoriEntityPresentation(route: route, seed: person)
-    NetworkLogStore.shared.logUIEvent("search_open_entity kind=\(mode.rawValue) id=\(person.id)")
+          let configuration = activeConfiguration, item.id > 0 else { return }
+    switch item {
+    case .person(let person):
+      guard mode == .characters || mode == .people else { return }
+      fieldFocused = false
+      let route: ShikimoriEntityRoute = mode == .people
+        ? .person(id: person.id)
+        : .character(id: person.id)
+      entityPresentation = ShikimoriEntityPresentation(route: route, seed: person)
+      NetworkLogStore.shared.logUIEvent("search_open_entity kind=\(mode.rawValue) id=\(person.id)")
+    case .manga(let manga):
+      guard mode == .manga || mode == .ranobe,
+            let url = manga.publicURL(
+              configuration: configuration,
+              fallbackIsRanobe: mode == .ranobe
+            ) else { return }
+      fieldFocused = false
+      openURL(url)
+      NetworkLogStore.shared.logUIEvent("search_open_work kind=\(mode.rawValue) id=\(manga.id)")
+    }
   }
 
   func reloadEntity() {

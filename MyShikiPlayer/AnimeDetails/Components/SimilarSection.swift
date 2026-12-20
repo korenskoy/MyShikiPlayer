@@ -86,6 +86,10 @@ struct RelatedMangaLinks: View {
                                 .font(.dsMono(10, weight: .semibold))
                                 .foregroundStyle(theme.fg2)
                                 .lineLimit(1)
+                            Text(item.typeLabel)
+                                .font(.dsMono(10, weight: .semibold))
+                                .foregroundStyle(theme.fg3)
+                                .lineLimit(1)
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 12)
@@ -101,7 +105,7 @@ struct RelatedMangaLinks: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(item.displayTitle), \(item.relationLabel), Shikimori")
+                    .accessibilityLabel("\(item.displayTitle), \(item.typeLabel), \(item.relationLabel), Shikimori")
                     .accessibilityIdentifier("details.franchise.manga.\(item.id)")
                 }
             }

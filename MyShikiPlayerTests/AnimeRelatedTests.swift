@@ -346,6 +346,82 @@ final class AnimeRelatedTests: XCTestCase {
     }
 }
 
+extension AnimeRelatedTests {
+    func testRelatedMangaDistinguishesMangaAndRanobeAndDecodesLegacyCache() throws {
+        let legacy = Data("""
+        {"id":30,"displayTitle":"Манга","relationLabel":"Первоисточник"}
+        """.utf8)
+        let old = try JSONDecoder().decode(RelatedMangaItem.self, from: legacy)
+        XCTAssertNil(old.kind)
+        XCTAssertEqual(old.typeLabel, "Манга")
+        XCTAssertEqual(
+            old.publicURL(configuration: testConfig)?.absoluteString,
+            "https://shikimori.one/mangas/30"
+        )
+        let manga = RelatedMangaItem(
+            id: 31, displayTitle: "Манга", relationLabel: "Первоисточник", kind: "manga"
+        )
+        XCTAssertEqual(
+            manga.publicURL(configuration: testConfig)?.absoluteString,
+            "https://shikimori.one/mangas/31"
+        )
+        let novel = RelatedMangaItem(
+            id: 32, displayTitle: "Роман", relationLabel: "Первоисточник", kind: "novel"
+        )
+        XCTAssertEqual(novel.typeLabel, "Ранобэ")
+        XCTAssertEqual(
+            novel.publicURL(configuration: testConfig)?.absoluteString,
+            "https://shikimori.one/ranobe/32"
+        )
+        let lightNovel = RelatedMangaItem(
+            id: 33, displayTitle: "Ранобэ", relationLabel: "Первоисточник", kind: "light_novel"
+        )
+        XCTAssertEqual(lightNovel.typeLabel, "Ранобэ")
+        XCTAssertEqual(
+            lightNovel.publicURL(configuration: testConfig)?.absoluteString,
+            "https://shikimori.one/ranobe/33"
+        )
+        let encoded = try JSONEncoder().encode(lightNovel)
+        let decoded = try JSONDecoder().decode(RelatedMangaItem.self, from: encoded)
+        XCTAssertEqual(decoded.kind, "light_novel")
+        XCTAssertEqual(
+            decoded.publicURL(configuration: testConfig)?.absoluteString,
+            "https://shikimori.one/ranobe/33"
+        )
+    }
+
+    func testSnapshotPreservesRanobeKindForSourceLink() async throws {
+        let filename = "test-related-ranobe-\(UUID().uuidString).json"
+        defer { DiskBackup.remove(filename: filename) }
+        let log = RelatedRequestLog()
+        let relatedPayload = makeRelatedPayload([
+            relatedManga(
+                90, relation: "Adaptation", name: "Light Novel", russian: "Ранобэ-источник",
+                url: "/ranobe/z90-title", kind: "light_novel"
+            ),
+        ])
+        let session = makeSession(
+            log: log, id: animeId,
+            detailPayload: makeDetailData(animeId: animeId, franchise: nil, source: "Light novel"),
+            relatedPayload: relatedPayload,
+            similarPayload: makeItemsData([80])
+        )
+        let repo = AnimeDetailRepo(session: session, diskFilename: filename, kodikToken: { nil })
+
+        let snapshot = try await repo.snapshot(
+            id: animeId, configuration: testConfig,
+            kodikClient: KodikClient(session: session), forceRefresh: true
+        )
+
+        XCTAssertEqual(snapshot.relatedManga.first?.kind, "light_novel")
+        XCTAssertEqual(snapshot.relatedManga.first?.relationLabel, "Первоисточник")
+        XCTAssertEqual(
+            snapshot.relatedManga.first?.publicURL(configuration: testConfig)?.absoluteString,
+            "https://shikimori.one/ranobe/z90"
+        )
+    }
+}
+
 private func relatedHTTPResponse(_ request: URLRequest, status: Int = 200) -> HTTPURLResponse {
     HTTPURLResponse(
         url: request.url!,
@@ -402,13 +478,14 @@ private func relatedManga(
     relationRussian: String? = nil,
     name: String,
     russian: String,
-    url: String
+    url: String,
+    kind: String = "manga"
 ) -> String {
     let relationRussianValue = relationRussian.map { "\"\($0)\"" } ?? "null"
     return """
     {"relation":"\(relation)","relation_russian":\(relationRussianValue),"anime":null,
     "manga":{"id":\(id),"name":"\(name)","russian":"\(russian)",
-    "kind":"manga","url":"\(url)"}}
+    "kind":"\(kind)","url":"\(url)"}}
     """
 }
 

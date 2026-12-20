@@ -422,36 +422,55 @@ final class ShikimoriRESTClient: Sendable {
 
 extension ShikimoriRESTClient {
     func animeRoles(id: Int) async throws -> [AnimeRoleREST] {
-        try await getRolesData("api/animes/\(id)/roles")
+        try await getCatalogData("api/animes/\(id)/roles")
     }
 
     func character(id: Int) async throws -> AnimeCharacterREST {
-        try await getRolesData("api/characters/\(id)")
+        try await getCatalogData("api/characters/\(id)")
     }
 
     func animeFranchise(id: Int) async throws -> AnimeFranchiseREST {
-        try await getRolesData("api/animes/\(id)/franchise")
+        try await getCatalogData("api/animes/\(id)/franchise")
     }
 
     func person(id: Int) async throws -> AnimePersonREST {
-        try await getRolesData("api/people/\(id)")
+        try await getCatalogData("api/people/\(id)")
     }
 
     func searchCharacters(query: String) async throws -> [AnimeRolePersonREST] {
-        try await getRolesData(
+        try await getCatalogData(
             "api/characters/search",
             queryItems: [URLQueryItem(name: "search", value: query)]
         )
     }
 
     func searchPeople(query: String) async throws -> [AnimeRolePersonREST] {
-        try await getRolesData(
+        try await getCatalogData(
             "api/people/search",
             queryItems: [URLQueryItem(name: "search", value: query)]
         )
     }
 
-    private func getRolesData<Value: Decodable>(
+    func searchManga(query: String) async throws -> [MangaREST] {
+        try await searchWorks(path: "api/mangas", query: query)
+    }
+
+    func searchRanobe(query: String) async throws -> [MangaREST] {
+        try await searchWorks(path: "api/ranobe", query: query)
+    }
+
+    private func searchWorks(path: String, query: String) async throws -> [MangaREST] {
+        try await getCatalogData(
+            path,
+            queryItems: [
+                URLQueryItem(name: "search", value: query),
+                URLQueryItem(name: "limit", value: "50"),
+                URLQueryItem(name: "censored", value: "true"),
+            ]
+        )
+    }
+
+    private func getCatalogData<Value: Decodable>(
         _ path: String,
         queryItems: [URLQueryItem] = []
     ) async throws -> Value {

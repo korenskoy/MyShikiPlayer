@@ -94,6 +94,39 @@ final class ShikimoriEntityTests: XCTestCase {
         XCTAssertEqual(FormattedBody.shikimoriWebURL(kind: "character", id: 3)?.path, "/characters/3")
     }
 
+    func testPersonWorkMangaKindsBuildSafeLinks() {
+        let mirror = ShikimoriConfiguration.testing(
+            apiBaseURL: URL(string: "https://api.test")!,
+            oauthBaseURL: URL(string: "https://shikimori.one")!
+        )
+        let manga = AnimePersonWorkMangaREST(id: 70, name: "Manga", russian: "Манга", kind: "manga")
+        let novel = AnimePersonWorkMangaREST(id: 71, name: "Novel", russian: nil, kind: "novel")
+        let lightNovel = AnimePersonWorkMangaREST(id: 72, name: nil, russian: nil, kind: "light_novel")
+        XCTAssertEqual(manga.typeLabel, "Манга")
+        XCTAssertEqual(
+            manga.publicURL(configuration: mirror)?.absoluteString,
+            "https://shikimori.one/mangas/70"
+        )
+        XCTAssertEqual(novel.typeLabel, "Ранобэ")
+        XCTAssertEqual(
+            novel.publicURL(configuration: mirror)?.absoluteString,
+            "https://shikimori.one/ranobe/71"
+        )
+        XCTAssertEqual(lightNovel.typeLabel, "Ранобэ")
+        XCTAssertEqual(lightNovel.displayTitle, "Ранобэ #72")
+        XCTAssertEqual(
+            lightNovel.publicURL(configuration: mirror)?.absoluteString,
+            "https://shikimori.one/ranobe/72"
+        )
+        let invalid = AnimePersonWorkMangaREST(id: 0, name: "Manga", russian: nil, kind: "manga")
+        XCTAssertNil(invalid.publicURL(configuration: mirror))
+        let untrusted = ShikimoriConfiguration.testing(
+            apiBaseURL: URL(string: "https://api.test")!,
+            oauthBaseURL: URL(string: "https://evil.example")!
+        )
+        XCTAssertNil(lightNovel.publicURL(configuration: untrusted))
+    }
+
     func testLoaderIgnoresLateCharacterResponseAfterNavigationAndDoesNotReloadLoadedRoute() async {
         let started = expectation(description: "Character request started")
         let release = DispatchSemaphore(value: 0)

@@ -35,12 +35,116 @@ final class SearchEntityTests: XCTestCase {
     XCTAssertTrue(requests.allSatisfy { $0.method == "GET" })
   }
 
+  func testRESTClientMangaAndRanobeSearchEndpointsUseQueryItemsAndDecode() async throws {
+    let log = SearchRequestLog()
+    let session = MockURLSession.make { request in
+      log.record(request)
+      switch request.url?.path {
+      case "/api/mangas":
+        return (searchResponse(request), Data("""
+        [{"id":2,"name":"Berserk","russian":"Берсерк",
+          "url":"https://evil.example/mangas/2-berserk",
+          "kind":"manga","volumes":41,"chapters":364}]
+        """.utf8))
+      case "/api/ranobe":
+        return (searchResponse(request), Data("""
+        [{"id":21479,"name":"Sword Art Online","russian":"Мастера меча онлайн",
+          "url":"https://evil.example/ranobe/z21479-sword-art-online",
+          "kind":"light_novel","volumes":0,"chapters":50}]
+        """.utf8))
+      default:
+        return (searchResponse(request, status: 404), Data("[]".utf8))
+      }
+    }
+    let client = ShikimoriRESTClient(configuration: configuration, session: session)
+
+    let manga = try await client.searchManga(query: "Berserk")
+    let ranobe = try await client.searchRanobe(query: "Sword Art Online")
+
+    XCTAssertEqual(manga.map(\.id), [2])
+    XCTAssertEqual(manga.first?.displayTitle(for: .russian), "Берсерк")
+    XCTAssertEqual(manga.first?.kind, "manga")
+    XCTAssertEqual(manga.first?.volumes, 41)
+    XCTAssertEqual(manga.first?.chapters, 364)
+    XCTAssertEqual(ranobe.map(\.id), [21479])
+    XCTAssertEqual(ranobe.first?.kind, "light_novel")
+    XCTAssertEqual(ranobe.first?.chapters, 50)
+    XCTAssertEqual(ranobe.first?.volumes, 0)
+    let requests = log.entries()
+    XCTAssertEqual(requests.map(\.path), ["/api/mangas", "/api/ranobe"])
+    XCTAssertEqual(requests.map(\.search), ["Berserk", "Sword Art Online"])
+    XCTAssertEqual(requests.map(\.limit), ["50", "50"])
+    XCTAssertEqual(requests.map(\.censored), ["true", "true"])
+    XCTAssertTrue(requests.allSatisfy { $0.method == "GET" })
+  }
+
+  func testCanonicalRanobePathKeepsOnlyMatchingIdentifier() {
+    for source in ["/ranobe/z21479-sword-art-online", "/ranobe/z21479"] {
+      XCTAssertEqual(ShikimoriMangaKind.path(kind: "novel", id: 21479, source: source), "/ranobe/z21479")
+    }
+
+    for source in ["/ranobe/z214790", "//another.host/ranobe/z21479", "/ranobe/z21479/other", "/mangas/z21479"] {
+      XCTAssertEqual(ShikimoriMangaKind.path(kind: "novel", id: 21479, source: source), "/ranobe/21479")
+    }
+  }
+
+  func testMangaAndRanobeMetadataAndSafePublicURLs() {
+    let mirror = ShikimoriConfiguration.testing(
+      oauthBaseURL: URL(string: "https://shikimori.one")!
+    )
+    let manga = MangaREST(
+      id: 2, name: "Berserk", russian: "Берсерк", image: nil,
+      url: "https://evil.example/mangas/2-berserk", kind: "manga", volumes: 41, chapters: 364
+    )
+    XCTAssertEqual(manga.displayTitle(for: .russian), "Берсерк")
+    XCTAssertEqual(manga.displayTitle(for: .romaji), "Berserk")
+    XCTAssertEqual(manga.typeLabel(fallback: "Манга"), "Манга")
+    XCTAssertEqual(manga.metaText(fallbackType: "Манга"), "Манга · Глав: 364 · Томов: 41")
+    XCTAssertEqual(
+      manga.publicURL(configuration: mirror)?.absoluteString,
+      "https://shikimori.one/mangas/2"
+    )
+
+    let ranobe = MangaREST(
+      id: 21479, name: "Sword Art Online", russian: "Мастера меча онлайн", image: nil,
+      url: "https://evil.example/ranobe/z21479", kind: "light_novel", volumes: 0, chapters: 50
+    )
+    XCTAssertEqual(ranobe.typeLabel(fallback: "Манга"), "Ранобэ")
+    XCTAssertEqual(ranobe.metaText(fallbackType: "Манга"), "Ранобэ · Глав: 50")
+    XCTAssertEqual(
+      ranobe.publicURL(configuration: mirror)?.absoluteString,
+      "https://shikimori.one/ranobe/21479"
+    )
+
+    let novel = MangaREST(
+      id: 10, name: "Novel", russian: nil, image: nil,
+      url: nil, kind: "novel", volumes: 0, chapters: 0
+    )
+    XCTAssertNil(novel.countsLabel)
+    XCTAssertEqual(novel.metaText(fallbackType: "Манга"), "Ранобэ")
+    XCTAssertEqual(
+      novel.publicURL(configuration: mirror)?.absoluteString,
+      "https://shikimori.one/ranobe/10"
+    )
+
+    let invalidID = MangaREST(
+      id: 0, name: "Invalid", russian: nil, image: nil,
+      url: nil, kind: "manga", volumes: nil, chapters: nil
+    )
+    XCTAssertNil(invalidID.publicURL(configuration: mirror))
+
+    let untrusted = ShikimoriConfiguration.testing(
+      oauthBaseURL: URL(string: "https://evil.example")!
+    )
+    XCTAssertNil(manga.publicURL(configuration: untrusted))
+  }
+
   func testSearchViewModelDoesNotRequestEmptyQueryAndDebounces() async {
     let gate = SearchDebounceGate()
     var calls: [(mode: SearchMode, query: String)] = []
-    let person = AnimeRolePersonREST(
+    let person = SearchEntityItem.person(AnimeRolePersonREST(
       id: 501, name: "Jet Black", russian: "Джет Блэк", image: nil, url: nil
-    )
+    ))
     let model = SearchEntityViewModel(
       debounce: .milliseconds(300),
       sleep: { _ in await gate.wait() },
@@ -71,15 +175,20 @@ final class SearchEntityTests: XCTestCase {
     XCTAssertEqual(calls.first?.query, "Jet Black")
     XCTAssertEqual(model.state, .loaded)
     XCTAssertEqual(model.items.map(\.id), [501])
+    XCTAssertEqual(model.items.count, 1)
   }
 
   func testSearchViewModelIgnoresStaleModeAndQueryResponsesAndCancellation() async {
     let firstStarted = expectation(description: "Character search started")
     let secondStarted = expectation(description: "People search started")
     let canceledStarted = expectation(description: "Canceled search started")
-    var pending: [String: CheckedContinuation<[AnimeRolePersonREST], Error>] = [:]
-    let jet = AnimeRolePersonREST(id: 501, name: "Jet Black", russian: nil, image: nil, url: nil)
-    let ishizuka = AnimeRolePersonREST(id: 357, name: "Ishizuka", russian: nil, image: nil, url: nil)
+    var pending: [String: CheckedContinuation<[SearchEntityItem], Error>] = [:]
+    let jet = SearchEntityItem.person(AnimeRolePersonREST(
+      id: 501, name: "Jet Black", russian: nil, image: nil, url: nil
+    ))
+    let ishizuka = SearchEntityItem.person(AnimeRolePersonREST(
+      id: 357, name: "Ishizuka", russian: nil, image: nil, url: nil
+    ))
     let model = SearchEntityViewModel(
       debounce: .zero,
       fetcher: { mode, query, _ in
@@ -125,9 +234,9 @@ final class SearchEntityTests: XCTestCase {
   func testSearchViewModelReportsErrorEmptyAndRetries() async {
     var shouldFail = true
     var callCount = 0
-    let person = AnimeRolePersonREST(
+    let person = SearchEntityItem.person(AnimeRolePersonREST(
       id: 501, name: "Jet Black", russian: "Джет Блэк", image: nil, url: nil
-    )
+    ))
     let model = SearchEntityViewModel(
       debounce: .zero,
       fetcher: { mode, query, _ in
@@ -154,6 +263,39 @@ final class SearchEntityTests: XCTestCase {
     XCTAssertTrue(model.items.isEmpty)
     XCTAssertEqual(callCount, 3)
   }
+
+  func testSearchViewModelSupportsMangaAndRanobeModes() async {
+    var calls: [(mode: SearchMode, query: String)] = []
+    let manga = MangaREST(
+      id: 2, name: "Berserk", russian: "Берсерк", image: nil,
+      url: nil, kind: "manga", volumes: 41, chapters: 364
+    )
+    let ranobe = MangaREST(
+      id: 21479, name: "Sword Art Online", russian: "Мастера меча онлайн", image: nil,
+      url: nil, kind: "light_novel", volumes: 0, chapters: 50
+    )
+    let model = SearchEntityViewModel(
+      debounce: .zero,
+      fetcher: { mode, query, _ in
+        calls.append((mode, query))
+        switch mode {
+        case .manga: return [.manga(manga)]
+        case .ranobe: return [.manga(ranobe)]
+        default: return []
+        }
+      }
+    )
+
+    await model.search(mode: .manga, query: "Berserk", configuration: configuration)
+    XCTAssertEqual(model.state, .loaded)
+    XCTAssertEqual(model.items.map(\.id), [2])
+
+    await model.search(mode: .ranobe, query: "Sword Art Online", configuration: configuration)
+    XCTAssertEqual(model.state, .loaded)
+    XCTAssertEqual(model.items.map(\.id), [21479])
+    XCTAssertEqual(calls.map(\.mode), [.manga, .ranobe])
+    XCTAssertEqual(calls.map(\.query), ["Berserk", "Sword Art Online"])
+  }
 }
 
 private func searchResponse(_ request: URLRequest, status: Int = 200) -> HTTPURLResponse {
@@ -165,18 +307,34 @@ private func searchResponse(_ request: URLRequest, status: Int = 200) -> HTTPURL
 
 private final class SearchRequestLog: @unchecked Sendable {
   private let lock = NSLock()
-  private var recorded: [(method: String, path: String, search: String)] = []
+  struct Entry {
+    let method: String
+    let path: String
+    let search: String
+    let limit: String
+    let censored: String
+  }
+
+  private var recorded: [Entry] = []
 
   func record(_ request: URLRequest) {
     guard let url = request.url else { return }
-    let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-    let search = components?.queryItems?.first { $0.name == "search" }?.value ?? ""
+    let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    func value(_ name: String) -> String {
+      items.first { $0.name == name }?.value ?? ""
+    }
     lock.lock()
-    recorded.append((request.httpMethod ?? "", url.path, search))
+    recorded.append(Entry(
+      method: request.httpMethod ?? "",
+      path: url.path,
+      search: value("search"),
+      limit: value("limit"),
+      censored: value("censored")
+    ))
     lock.unlock()
   }
 
-  func entries() -> [(method: String, path: String, search: String)] {
+  func entries() -> [Entry] {
     lock.lock()
     defer { lock.unlock() }
     return recorded

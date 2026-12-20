@@ -51,7 +51,7 @@ struct SearchEntityResultsView: View {
   @ObservedObject var model: SearchEntityViewModel
   let mode: SearchMode
   let highlightedIndex: Int?
-  let onOpen: (AnimeRolePersonREST) -> Void
+  let onOpen: (SearchEntityItem) -> Void
   let onRetry: () -> Void
 
   var body: some View {
@@ -69,17 +69,34 @@ struct SearchEntityResultsView: View {
           .accessibilityIdentifier("search.entity.empty")
       } else {
         LazyVStack(alignment: .leading, spacing: 8) {
-          ForEach(Array(model.items.enumerated()), id: \.offset) { index, person in
-            SearchEntityRow(
-              person: person,
-              isHighlighted: highlightedIndex == index
-            ) {
-              onOpen(person)
-            }
-            .id(person.id)
+          ForEach(Array(model.items.enumerated()), id: \.offset) { index, item in
+            row(for: item, index: index)
           }
         }
       }
+    }
+  }
+
+  @ViewBuilder
+  private func row(for item: SearchEntityItem, index: Int) -> some View {
+    switch item {
+    case .person(let person):
+      SearchEntityRow(
+        person: person,
+        isHighlighted: highlightedIndex == index
+      ) {
+        onOpen(item)
+      }
+      .id(item.id)
+    case .manga(let manga):
+      SearchWorkRow(
+        manga: manga,
+        fallbackType: mode.workTypeLabel,
+        isHighlighted: highlightedIndex == index
+      ) {
+        onOpen(item)
+      }
+      .id(item.id)
     }
   }
 
@@ -155,5 +172,72 @@ private struct SearchEntityRow: View {
     .accessibilityLabel(
       person.name != person.displayName ? "\(person.displayName), \(person.name)" : person.displayName
     )
+  }
+}
+
+private struct SearchWorkRow: View {
+  @Environment(\.appTheme) private var theme
+  @AppStorage(SettingsKeys.titleLanguage) private var language: TitleLanguage = .russian
+  let manga: MangaREST
+  let fallbackType: String
+  let isHighlighted: Bool
+  let onOpen: () -> Void
+
+  var body: some View {
+    Button(action: onOpen) {
+      HStack(spacing: 10) {
+        Image(systemName: "book.closed")
+          .font(.system(size: 15, weight: .semibold))
+          .foregroundStyle(theme.accent)
+          .frame(width: 36, height: 36)
+          .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+              .fill(theme.chipBg)
+          )
+        VStack(alignment: .leading, spacing: 2) {
+          Text(manga.displayTitle(for: language))
+            .font(.dsBody(13, weight: .semibold))
+            .foregroundStyle(theme.fg)
+          if let alternate = manga.alternateTitle(for: language) {
+            Text(alternate)
+              .font(.dsMono(10))
+              .foregroundStyle(theme.fg3)
+          }
+          Text(manga.metaText(fallbackType: fallbackType))
+            .font(.dsMono(10))
+            .foregroundStyle(theme.fg3)
+        }
+        Spacer(minLength: 8)
+        HStack(spacing: 4) {
+          Text("Shikimori")
+            .font(.dsMono(10, weight: .semibold))
+          Image(systemName: "arrow.up.right")
+            .font(.system(size: 9, weight: .semibold))
+        }
+        .foregroundStyle(theme.fg3)
+      }
+      .padding(.horizontal, 10)
+      .padding(.vertical, 8)
+      .background(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .fill(isHighlighted ? theme.chipBg : theme.card)
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .stroke(isHighlighted ? theme.accent.opacity(0.7) : theme.line, lineWidth: 1)
+      )
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier("search.entity.row.\(manga.id)")
+    .accessibilityLabel(accessibilityText)
+    .accessibilityHint("Открыть карточку на Shikimori")
+  }
+
+  private var accessibilityText: String {
+    let title = [manga.displayTitle(for: language), manga.alternateTitle(for: language)]
+      .compactMap { $0 }
+      .joined(separator: ", ")
+    return "\(title), \(manga.metaText(fallbackType: fallbackType)), Shikimori"
   }
 }

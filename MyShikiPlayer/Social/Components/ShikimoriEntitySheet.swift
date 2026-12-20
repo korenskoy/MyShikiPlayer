@@ -422,7 +422,7 @@ private struct EntityMangaRow: View {
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 if let id = manga.id, id > 0,
-                   let url = ShikimoriURL.web(path: "/mangas/\(id)", configuration: configuration) {
+                   let url = manga.publicURL(configuration: configuration) {
                     Link(destination: url) {
                         Text(title)
                             .font(.dsBody(13, weight: .semibold))
@@ -435,8 +435,12 @@ private struct EntityMangaRow: View {
                         .font(.dsBody(13, weight: .semibold))
                         .foregroundStyle(theme.fg)
                 }
-                if let role, !role.isEmpty {
-                    Text(role)
+                let subtitle = [manga.typeLabel, role ?? ""]
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " · ")
+                if !subtitle.isEmpty {
+                    Text(subtitle)
                         .font(.dsMono(10))
                         .foregroundStyle(theme.fg3)
                 }

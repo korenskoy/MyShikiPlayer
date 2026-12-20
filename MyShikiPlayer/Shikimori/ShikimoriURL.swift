@@ -40,6 +40,28 @@ enum ShikimoriURL {
     ) -> URL? {
         web(path: path, configuration: configuration)
     }
+
+    /// Builds a public web URL from an internally constructed root-relative
+    /// path on the selected trusted Shikimori mirror. Rejects userinfo,
+    /// non-standard ports, queries, fragments and untrusted hosts.
+    static func publicWeb(
+        path: String,
+        configuration: ShikimoriConfiguration
+    ) -> URL? {
+        guard path.hasPrefix("/"), !path.hasPrefix("//"),
+              !path.contains("?"), !path.contains("#"),
+              let components = URLComponents(url: configuration.oauthBaseURL, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == "https",
+              let host = components.host?.lowercased(),
+              ShikimoriHostsStore.knownMirrors.contains(host),
+              components.user == nil,
+              components.password == nil,
+              components.port == nil || components.port == 443,
+              components.query == nil,
+              components.fragment == nil,
+              components.path.isEmpty || components.path == "/" else { return nil }
+        return URL(string: "https://\(host)\(path)")
+    }
 }
 
 extension String {

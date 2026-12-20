@@ -33,6 +33,7 @@ struct AnimePersonWorkMangaREST: Codable, Sendable, Equatable {
     let name: String?
     let russian: String?
     let kind: String?
+    var url: String?
 
     var displayTitle: String? {
         if let russian = russian?.trimmingCharacters(in: .whitespacesAndNewlines), !russian.isEmpty {
@@ -41,8 +42,16 @@ struct AnimePersonWorkMangaREST: Codable, Sendable, Equatable {
         if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
             return name
         }
-        if let id { return "Манга #\(id)" }
+        if let id { return "\(typeLabel) #\(id)" }
         return nil
+    }
+
+    var isRanobe: Bool { ShikimoriMangaKind.isRanobe(kind) }
+    var typeLabel: String { ShikimoriMangaKind.displayName(kind: kind, fallback: "Манга") }
+
+    func publicURL(configuration: ShikimoriConfiguration) -> URL? {
+        guard let id, let path = ShikimoriMangaKind.path(kind: kind, id: id, source: url) else { return nil }
+        return ShikimoriURL.publicWeb(path: path, configuration: configuration)
     }
 }
 

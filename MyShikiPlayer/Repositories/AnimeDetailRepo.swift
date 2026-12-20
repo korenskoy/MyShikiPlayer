@@ -389,10 +389,15 @@ extension AnimeDetailRepo {
                 let title = [manga.russian, manga.name]
                     .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .first { !$0.isEmpty }
+                let fallback = ShikimoriMangaKind.isRanobe(manga.kind)
+                    ? "Ранобэ #\(manga.id)"
+                    : "Манга #\(manga.id)"
                 links.manga.append(RelatedMangaItem(
                     id: manga.id,
-                    displayTitle: title ?? "Манга #\(manga.id)",
-                    relationLabel: entry.label(source: detail.source, mangaKind: manga.kind)
+                    displayTitle: title ?? fallback,
+                    relationLabel: entry.label(source: detail.source, mangaKind: manga.kind),
+                    kind: manga.kind,
+                    source: manga.url
                 ))
             }
         }

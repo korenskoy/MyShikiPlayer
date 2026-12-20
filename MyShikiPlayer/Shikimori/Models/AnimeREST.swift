@@ -57,6 +57,7 @@ struct AnimeRelatedREST: Codable, Sendable, Equatable {
 }
 
 struct AnimeRelatedMangaREST: Codable, Sendable, Equatable {
+    let url: String?
     let id: Int
     let name: String?
     let russian: String?
@@ -75,20 +76,23 @@ struct RelatedMangaItem: Codable, Sendable, Equatable, Identifiable {
     let id: Int
     let displayTitle: String
     let relationLabel: String
+    let kind: String?
+    let sourcePath: String?
+
+    init(id: Int, displayTitle: String, relationLabel: String, kind: String? = nil, source: String? = nil) {
+        self.id = id
+        self.displayTitle = displayTitle
+        self.relationLabel = relationLabel
+        self.kind = kind
+        self.sourcePath = ShikimoriMangaKind.path(kind: kind, id: id, source: source)
+    }
+
+    var isRanobe: Bool { ShikimoriMangaKind.isRanobe(kind) }
+    var typeLabel: String { ShikimoriMangaKind.displayName(kind: kind, fallback: "Манга") }
 
     func publicURL(configuration: ShikimoriConfiguration) -> URL? {
-        guard id > 0,
-              let components = URLComponents(url: configuration.oauthBaseURL, resolvingAgainstBaseURL: false),
-              components.scheme?.lowercased() == "https",
-              let host = components.host?.lowercased(),
-              ShikimoriHostsStore.knownMirrors.contains(host),
-              components.user == nil,
-              components.password == nil,
-              components.port == nil || components.port == 443,
-              components.query == nil,
-              components.fragment == nil,
-              components.path.isEmpty || components.path == "/" else { return nil }
-        return URL(string: "https://\(host)/mangas/\(id)")
+        guard let path = ShikimoriMangaKind.path(kind: kind, id: id, source: sourcePath) else { return nil }
+        return ShikimoriURL.publicWeb(path: path, configuration: configuration)
     }
 }
 
