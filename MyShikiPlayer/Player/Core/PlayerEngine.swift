@@ -272,8 +272,8 @@ final class PlayerEngine: ObservableObject {
     private func applySeek(seconds: Double) {
         let time = CMTime(seconds: seconds, preferredTimescale: 600)
         let item = player.currentItem
-        // A position restored on a new stream must not snap to a distant HLS boundary.
-        let tolerance: CMTime = pendingSeekSeconds == nil ? .positiveInfinity : .zero
+        // Unlimited tolerance can snap an HLS seek to the beginning of a distant segment.
+        let tolerance: CMTime = pendingSeekSeconds == nil ? CMTime(value: 1, timescale: 10) : .zero
         player.seek(to: time, toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] finished in
             // AVFoundation does not promise a queue for this completion, so the
             // hop is mandatory: `pendingSeekSeconds` and `isBuffering` are
@@ -352,7 +352,8 @@ extension PlayerEngine {
     func switchStream(to url: URL) async throws {
         guard let old = player.currentItem else { return }
 
-        let position = pendingSeekSeconds ?? currentTime
+        let livePosition = player.currentTime().seconds
+        let position = pendingSeekSeconds ?? (livePosition.isFinite ? max(0, livePosition) : currentTime)
         let resume = autoplayPending || player.rate != 0
         let next = AVPlayerItem(url: url)
         player.pause()
