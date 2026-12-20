@@ -437,8 +437,26 @@ extension ShikimoriRESTClient {
         try await getRolesData("api/people/\(id)")
     }
 
-    private func getRolesData<Value: Decodable>(_ path: String) async throws -> Value {
-        let url = apiBase.appendingPathComponent(path)
+    func searchCharacters(query: String) async throws -> [AnimeRolePersonREST] {
+        try await getRolesData(
+            "api/characters/search",
+            queryItems: [URLQueryItem(name: "search", value: query)]
+        )
+    }
+
+    func searchPeople(query: String) async throws -> [AnimeRolePersonREST] {
+        try await getRolesData(
+            "api/people/search",
+            queryItems: [URLQueryItem(name: "search", value: query)]
+        )
+    }
+
+    private func getRolesData<Value: Decodable>(
+        _ path: String,
+        queryItems: [URLQueryItem] = []
+    ) async throws -> Value {
+        let base = apiBase.appendingPathComponent(path)
+        let url = queryItems.isEmpty ? base : base.appending(queryItems: queryItems)
         let (data, response) = try await http.jsonRequest(url: url, method: "GET")
         try Self.throwIfNeeded(response, data: data)
 

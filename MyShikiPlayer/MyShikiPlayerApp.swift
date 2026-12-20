@@ -62,6 +62,10 @@ struct MyShikiPlayerApp: App {
                 ShikicinemaFixtureHost(auth: shikimoriAuth)
                 .frame(minWidth: 1180, minHeight: 720)
                 .appTheme(.midnight)
+            } else if SearchFixture.enabled {
+                SearchFixtureHost(auth: shikimoriAuth)
+                .frame(minWidth: 1180, minHeight: 720)
+                .appTheme(.midnight)
             } else {
                 ContentView().environmentObject(shikimoriAuth)
             }

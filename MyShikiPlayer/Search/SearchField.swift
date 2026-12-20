@@ -5,6 +5,9 @@ struct SearchField: View {
   @Binding var text: String
   @FocusState.Binding var focused: Bool
   let isLoading: Bool
+  var placeholder: String = "Найти аниме…"
+  var accessibilityLabel: String = "Название аниме"
+  var accessibilityHint: String = "Введите название. Нажмите Return, чтобы открыть первый результат."
   let onClear: () -> Void
   let onSubmit: () -> Void
 
@@ -17,7 +20,7 @@ struct SearchField: View {
       // can shift when the field editor takes focus, which reads as flicker.
       ZStack(alignment: .leading) {
         if text.isEmpty {
-          Text("Найти аниме…")
+          Text(placeholder)
             .font(.dsBody(16))
             .foregroundStyle(theme.fg3)
             .allowsHitTesting(false)
@@ -30,9 +33,9 @@ struct SearchField: View {
           .foregroundStyle(theme.fg)
           .focused($focused)
           .onSubmit(of: .text, onSubmit)
-          .accessibilityLabel("Название аниме")
+          .accessibilityLabel(accessibilityLabel)
           .accessibilityIdentifier("searchQuery")
-          .accessibilityHint("Введите название. Нажмите Return, чтобы открыть первый результат.")
+          .accessibilityHint(accessibilityHint)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
 
