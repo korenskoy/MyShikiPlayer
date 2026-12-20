@@ -16,11 +16,14 @@
 import Combine
 import Foundation
 
-struct AvailableUpdate: Equatable {
+struct AvailableUpdate: Equatable, Identifiable {
+    var id: String { version }
+
     let version: String       // Tag name with the leading "v" stripped.
     let displayName: String   // GitHub release title (falls back to the tag).
     let releaseURL: URL
     let publishedAt: Date?
+    let releaseNotes: String?
 }
 
 @MainActor
@@ -181,11 +184,13 @@ final class UpdateCheckService: ObservableObject {
             availableUpdate = nil
             return
         }
+        let notes = ReleaseNotesFormatter.plainText(from: entry.content, version: normalized)
         availableUpdate = AvailableUpdate(
             version: normalized,
             displayName: title,
             releaseURL: url,
-            publishedAt: entry.updated.flatMap { Self.releasePublishedDateFormatter.date(from: $0) }
+            publishedAt: entry.updated.flatMap { Self.releasePublishedDateFormatter.date(from: $0) },
+            releaseNotes: notes.isEmpty ? nil : notes
         )
         NetworkLogStore.shared.logUIEvent("update_available \(normalized)")
     }
@@ -236,6 +241,8 @@ private struct ReleaseAtomEntry {
     let tag: String?
     /// Raw RFC 3339 timestamp from `<updated>`, parsed by the caller.
     let updated: String?
+    /// Raw `<content>` body (HTML escaped or CDATA).
+    let content: String?
 }
 
 /// Streaming `XMLParser` delegate that returns the FIRST `<entry>` of a GitHub
@@ -252,7 +259,6 @@ private final class ReleaseAtomParser: NSObject, XMLParserDelegate {
 
     private(set) var firstEntry: ReleaseAtomEntry?
 
-    private var inEntry = false
     /// Track the current open-element path. Using a stack (rather than a
     /// single string) means text after a nested close — e.g. `"baz"` in
     /// `<title>foo<b>bar</b>baz</title>` — is still attributed to `<title>`.
@@ -260,6 +266,7 @@ private final class ReleaseAtomParser: NSObject, XMLParserDelegate {
     private var currentTitle = ""
     private var currentHref = ""
     private var currentUpdated = ""
+    private var currentContent = ""
 
     func parser(
         _ parser: XMLParser,
@@ -269,17 +276,12 @@ private final class ReleaseAtomParser: NSObject, XMLParserDelegate {
         attributes attributeDict: [String: String] = [:]
     ) {
         elementStack.append(elementName)
-        if elementName == "entry" {
-            inEntry = true
-            currentTitle = ""
-            currentHref = ""
-            currentUpdated = ""
-            return
-        }
+        guard elementStack == ["feed", "entry", "link"] else { return }
+
         // GitHub's Atom feed has a single <link rel="alternate"> per entry
         // pointing at the human-readable release page. Treat a missing rel
         // as "alternate" per the Atom spec.
-        if inEntry, elementName == "link", let href = attributeDict["href"] {
+        if let href = attributeDict["href"] {
             let rel = attributeDict["rel"] ?? "alternate"
             if rel == "alternate" {
                 currentHref = href
@@ -288,12 +290,19 @@ private final class ReleaseAtomParser: NSObject, XMLParserDelegate {
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
-        guard inEntry, let current = elementStack.last else { return }
-        switch current {
+        guard elementStack.count == 3, elementStack[1] == "entry" else { return }
+
+        switch elementStack[2] {
+        case "content": currentContent += string
         case "title": currentTitle += string
         case "updated": currentUpdated += string
         default: break
         }
+    }
+
+    func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
+        guard elementStack == ["feed", "entry", "content"], let text = String(data: CDATABlock, encoding: .utf8) else { return }
+        currentContent += text
     }
 
     func parser(
@@ -303,13 +312,14 @@ private final class ReleaseAtomParser: NSObject, XMLParserDelegate {
         qualifiedName qName: String?
     ) {
         _ = elementStack.popLast()
-        if elementName == "entry" {
+        if elementName == "entry", elementStack == ["feed"] {
             let url = URL(string: currentHref)
             firstEntry = ReleaseAtomEntry(
                 title: currentTitle,
                 url: url,
                 tag: Self.extractTag(from: url),
-                updated: currentUpdated.trimmingCharacters(in: .whitespacesAndNewlines)
+                updated: currentUpdated.trimmingCharacters(in: .whitespacesAndNewlines),
+                content: currentContent
             )
             // First entry is the newest one — bail out instead of walking the
             // rest of the feed.

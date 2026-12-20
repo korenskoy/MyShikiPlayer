@@ -15,7 +15,11 @@ struct MyShikiPlayerApp: App {
     var body: some Scene {
         Window("MyShikiPlayer", id: "main") {
             #if DEBUG
-            if HomeFixture.enabled {
+            if UpdateFixture.enabled {
+                UpdateFixtureHost(auth: shikimoriAuth)
+                .frame(minWidth: 960, minHeight: 760)
+                .appTheme(.midnight)
+            } else if HomeFixture.enabled {
                 HomeFixtureHost(auth: shikimoriAuth)
                 .frame(minWidth: 1180, minHeight: 720)
                 .appTheme(.midnight)

@@ -12,10 +12,18 @@ import SwiftUI
 struct UpdateBannerButton: View {
     @Environment(\.appTheme) private var theme
     @ObservedObject var service: UpdateCheckService
+    @State private var notesUpdate: AvailableUpdate?
 
     var body: some View {
         if let info = service.availableUpdate {
             Menu {
+                if info.releaseNotes != nil {
+                    Button("Что нового") {
+                        notesUpdate = info
+                    }
+                    .accessibilityIdentifier("update.banner.whatsNew")
+                    Divider()
+                }
                 Button("Открыть страницу релиза") {
                     NSWorkspace.shared.open(info.releaseURL)
                     NetworkLogStore.shared.logUIEvent("update_open_release \(info.version)")
@@ -46,8 +54,12 @@ struct UpdateBannerButton: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Доступна новая версия \(info.displayName) — нажмите, чтобы открыть GitHub")
+            .accessibilityIdentifier("update.banner")
+            .help("Доступна новая версия \(info.displayName)")
             .transition(.opacity)
+            .sheet(item: $notesUpdate) { info in
+                ReleaseNotesView(update: info)
+            }
         }
     }
 }

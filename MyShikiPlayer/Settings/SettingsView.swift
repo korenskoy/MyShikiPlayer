@@ -11,7 +11,6 @@ struct SettingsView: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.openURL) private var openURL
     @ObservedObject var auth: ShikimoriAuthController
-    @ObservedObject private var updateService = UpdateCheckService.shared
     @StateObject private var cacheModel = ImageCacheSettingsModel()
     @StateObject private var hostsModel = SettingsHostsModel()
     @AppStorage("settings.networkLogsEnabled") private var networkLogsEnabled: Bool = false
@@ -21,10 +20,12 @@ struct SettingsView: View {
     @State private var repoCacheFlash = false
     @State private var isCheckingUpdates = false
     @State private var updateCheckCompleted = false
+    @State private var notesUpdate: AvailableUpdate?
 
     let onSignOut: () -> Void
     let onClose: () -> Void
     var onAnime365Connected: (() -> Void)?
+    @ObservedObject var updateService = UpdateCheckService.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -58,6 +59,9 @@ struct SettingsView: View {
         .task {
             hostsModel.reloadFromDefaults()
             await cacheModel.refreshSize()
+        }
+        .sheet(item: $notesUpdate) { info in
+            ReleaseNotesView(update: info)
         }
     }
 
@@ -277,6 +281,13 @@ struct SettingsView: View {
                             .font(.dsBody(13, weight: .semibold))
                             .foregroundStyle(theme.fg)
                         Spacer()
+                        if info.releaseNotes != nil {
+                            Button("Что нового") {
+                                notesUpdate = info
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("update.settings.whatsNew")
+                        }
                         Button("Открыть релиз") {
                             openURL(info.releaseURL)
                             NetworkLogStore.shared.logUIEvent("update_open_release \(info.version)")
