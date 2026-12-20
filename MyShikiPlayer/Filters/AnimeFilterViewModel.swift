@@ -103,8 +103,10 @@ final class AnimeFilterViewModel: ObservableObject {
         if !selectedOrigins.isEmpty {
             query.origin = selectedOrigins.map(\.rawValue).sorted().joined(separator: ",")
         }
+        // FilterCatalog is fed by the legacy REST `/api/genres`, so these are
+        // legacy Genre ids and must use `genre`, not GraphQL `genre_v2`.
         if !selectedGenreIds.isEmpty {
-            query.genreV2 = selectedGenreIds.sorted().map(String.init).joined(separator: ",")
+            query.genre = selectedGenreIds.sorted().map(String.init).joined(separator: ",")
         }
         if !selectedStudioIds.isEmpty {
             query.studio = selectedStudioIds.sorted().map(String.init).joined(separator: ",")

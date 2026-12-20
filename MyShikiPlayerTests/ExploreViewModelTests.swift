@@ -172,6 +172,51 @@ final class ExploreViewModelTests: XCTestCase {
     XCTAssertNil(model.errorMessage)
   }
 
+  func testGenreQueryItemsMatchAcrossSearchCatalogAndReleases() {
+    let filter = makeFilter()
+    filter.selectedGenreIds = [8, 1]
+
+    for (name, items) in screenQueryItems(for: filter) {
+      let genreItems = items.filter { $0.name == "genre" || $0.name == "genre_v2" }
+      XCTAssertEqual(genreItems, [URLQueryItem(name: "genre", value: "1,8")], name)
+    }
+  }
+
+  func testEmptyGenreSelectionOmitsBothGenreParametersOnAllScreens() {
+    let filter = makeFilter()
+
+    for (name, items) in screenQueryItems(for: filter) {
+      XCTAssertFalse(items.contains { $0.name == "genre" || $0.name == "genre_v2" }, name)
+    }
+  }
+
+  func testSearchPolicyLeavesExplicitGenreV2Untouched() {
+    var query = AnimeListQuery()
+    query.genreV2 = "3456"
+    query.mylist = "watching"
+    query.order = "ranked"
+
+    SearchQueryPolicy.apply(&query)
+
+    XCTAssertEqual(query.genreV2, "3456")
+    XCTAssertNil(query.genre)
+    XCTAssertNil(query.mylist)
+    XCTAssertNil(query.order)
+    let genreItems = query.queryItems().filter { $0.name == "genre" || $0.name == "genre_v2" }
+    XCTAssertEqual(genreItems, [URLQueryItem(name: "genre_v2", value: "3456")])
+  }
+
+  private func screenQueryItems(for filter: AnimeFilterViewModel) -> [(String, [URLQueryItem])] {
+    [
+      ("search", ExploreViewModel(pinQueryFields: SearchQueryPolicy.apply).makeQuery(from: filter).queryItems()),
+      ("catalog", ExploreViewModel().makeQuery(from: filter).queryItems()),
+      (
+        "releases",
+        ExploreViewModel(pinQueryFields: { $0.status = "ongoing" }).makeQuery(from: filter).queryItems()
+      ),
+    ]
+  }
+
   private func waitForRequest(_ page: DeferredPageMock) async {
     let result = await XCTWaiter.fulfillment(of: [page.started], timeout: 2)
     XCTAssertEqual(result, .completed)
