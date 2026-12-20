@@ -2,7 +2,7 @@
 //  ScheduleEntryCard.swift
 //  MyShikiPlayer
 //
-//  2:3 poster + name + "HH:mm · EP. N". Used in the ScheduleView grid.
+//  2:3 poster + name + "HH:mm · duration" + countdown. Used in the ScheduleView grid.
 //
 
 import SwiftUI
@@ -40,10 +40,14 @@ struct ScheduleEntryCard: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
 
-                Text(metaText)
-                    .font(.dsMono(10))
-                    .foregroundStyle(theme.fg3)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(metaText)
+                        .font(.dsMono(10))
+                        .foregroundStyle(theme.fg3)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    ScheduleCountdownLabel(airDate: entry.nextEpisodeAt)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
