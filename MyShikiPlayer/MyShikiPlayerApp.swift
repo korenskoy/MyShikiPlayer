@@ -51,5 +51,16 @@ struct MyShikiPlayerApp: App {
             #endif
         }
         .handlesExternalEvents(matching: ["*"])
+        .commands {
+            CommandGroup(replacing: .help) {
+                Button("Сообщить о проблеме") {
+                    NSWorkspace.shared.open(SupportActions.feedbackURL)
+                }
+                Divider()
+                Button("Скопировать версию и номер сборки") {
+                    SupportActions.copyVersionAndBuild(to: .general)
+                }
+            }
+        }
     }
 }
