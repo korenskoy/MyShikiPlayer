@@ -11,21 +11,25 @@
 import Foundation
 
 enum StreamSelector {
-    /// Pick the MediaSource matching `studioId`. When `qualityHint` is provided
-    /// and a stream of the same quality exists for the target studio, use it —
-    /// flipping between dubs at 720p must not silently downgrade to 360p.
     static func pickSource(
         in sources: [PlaybackSession.MediaSource],
         forStudioId studioId: Int,
         provider: SourceProvider,
-        qualityHint: String?
+        qualityHint: String?,
+        preferredQuality: String? = nil
     ) -> PlaybackSession.MediaSource? {
         let candidates = sources.filter { $0.provider == provider && $0.studioId == studioId }
-        if let qualityHint,
-           let exact = candidates.first(where: { $0.qualityLabel == qualityHint }) {
-            return exact
+        return match(in: candidates, qualityHints: [preferredQuality, qualityHint]) ?? candidates.first
+    }
+
+    static func match(
+        in sources: [PlaybackSession.MediaSource],
+        qualityHints: [String?]
+    ) -> PlaybackSession.MediaSource? {
+        for case let quality? in qualityHints {
+            if let exact = sources.first(where: { $0.qualityLabel == quality }) { return exact }
         }
-        return candidates.first
+        return nil
     }
 }
 

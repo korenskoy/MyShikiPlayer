@@ -78,6 +78,9 @@ final class PlaybackSession: ObservableObject {
     @Published private(set) var currentShikimoriId: Int?
     @Published private(set) var currentEpisode: Int = 1
     @Published private(set) var preferredTranslationId: Int?
+    /// Explicit manual quality choice for this title/session. Distinct from
+    /// `selectedSource?.qualityLabel`, which may be a temporary fallback.
+    private(set) var preferredQualityLabel: String?
 
     /// Called before loading another episode: leaving episode, position and duration for progress sync.
     var onBeforeEpisodeChange: ((_ leavingEpisode: Int, _ position: Double, _ duration: Double) -> Void)?
@@ -254,6 +257,7 @@ extension PlaybackSession {
             if selectedSource == nil {
                 currentShikimoriId = shikimoriId
                 currentEpisode = episode
+                if !sameTitle { preferredQualityLabel = nil }
             }
 
             lastError = (outcome.firstError as? PlayerError) ?? .noStreamFound
@@ -270,6 +274,7 @@ extension PlaybackSession {
         if !sameTitle {
             reportedWatchedEpisodes.removeAll()
             loadedEpisode = nil
+            preferredQualityLabel = nil
         }
 
         prefetchCoordinator.resetTriggerFlag()
@@ -291,10 +296,9 @@ extension PlaybackSession {
             "watch_prepare_sources_ready count=\(loaded.count) qualities=[\(loaded.map(\.qualityLabel).joined(separator: ","))]"
         )
 
-        let matching = loaded.first {
-            sameTitle && $0.qualityLabel == selectedSource?.qualityLabel
-        }
-        select(source: matching ?? first)
+        let previous = sameTitle ? selectedSource?.qualityLabel : nil
+        let matching = StreamSelector.match(in: loaded, qualityHints: [preferredQualityLabel, previous])
+        applySource(matching ?? first)
         if loadedEpisode != episode {
             resumeCoordinator.recordStarted(shikimoriId: shikimoriId, episode: episode, title: title)
         }
@@ -303,6 +307,12 @@ extension PlaybackSession {
     }
 
     func select(source: MediaSource, autoLoadPlayerItem: Bool = false) {
+        preferredQualityLabel = source.qualityLabel
+        applySource(source)
+        if autoLoadPlayerItem { loadSelectedSource(autoPlay: false) }
+    }
+
+    private func applySource(_ source: MediaSource) {
         // A new source may carry different opening/ending ranges (different
         // studio, different quality). Drop the per-episode auto-skip flags so
         // the new ranges get a fresh chance to fire.
@@ -311,9 +321,6 @@ extension PlaybackSession {
         }
         selectedSource = source
         diagnostics.log("selected \(source.provider.rawValue) \(source.qualityLabel)")
-        if autoLoadPlayerItem {
-            loadSelectedSource(autoPlay: false)
-        }
     }
 
     func loadSelectedSource(autoPlay: Bool) {
@@ -356,7 +363,7 @@ extension PlaybackSession {
               let idx = availableSources.firstIndex(of: current),
               idx + 1 < availableSources.count else { return }
         let next = availableSources[idx + 1]
-        select(source: next, autoLoadPlayerItem: false)
+        applySource(next)
         load(next, autoPlay: true)
         diagnostics.log("fallback next source \(next.provider.rawValue) \(next.qualityLabel)")
     }
@@ -399,7 +406,7 @@ extension PlaybackSession {
             return true
         }
         guard let first = availableSources.first else { return false }
-        select(source: first, autoLoadPlayerItem: false)
+        applySource(first)
         NetworkLogStore.shared.logUIEvent("watch_ensure_selected auto quality=\(first.qualityLabel)")
         return true
     }
@@ -445,7 +452,7 @@ extension PlaybackSession {
            let idx = availableSources.firstIndex(of: current),
            idx + 1 < availableSources.count {
             let fallback = availableSources[idx + 1]
-            select(source: fallback, autoLoadPlayerItem: false)
+            applySource(fallback)
             diagnostics.log("switching to fallback \(fallback.provider.rawValue) \(fallback.qualityLabel)")
             loadRetryCount = 0
             engine.load(url: fallback.streamURL, autoPlay: true)
@@ -734,7 +741,8 @@ extension PlaybackSession {
         let outcome = await resolveAcrossProviders(request: request, pinned: adapter, episode: currentEpisode, title: current.title)
         guard generation == attempt, selectedSource == current, !Task.isCancelled else { throw CancellationError() }
         guard let target = StreamSelector.pickSource(
-            in: outcome.sources, forStudioId: option.studioId, provider: option.provider, qualityHint: current.qualityLabel
+            in: outcome.sources, forStudioId: option.studioId, provider: option.provider,
+            qualityHint: current.qualityLabel, preferredQuality: preferredQualityLabel
         ) else { throw outcome.firstError ?? PlayerError.noStreamFound }
 
         saveProgressSnapshot()
@@ -748,7 +756,7 @@ extension PlaybackSession {
         pendingTranslation = engine.canStartPlayback ? nil : option
         loadRetryCount = 0
         lastError = nil
-        select(source: target)
+        applySource(target)
         if pendingTranslation == nil { onTranslationChange?(option) }
     }
 }

@@ -5,9 +5,11 @@ import XCTest
 private actor TranslationSourceMock: SourceAdapter {
   nonisolated let provider: SourceProvider
   private let media: URL
+  private let qualitiesByEpisode: [Int: [String]]
   private(set) var requests: [Int] = []
 
-  init(_ provider: SourceProvider, media: URL) {
+  init(_ provider: SourceProvider, media: URL, qualitiesByEpisode: [Int: [String]] = [:]) {
+    self.qualitiesByEpisode = qualitiesByEpisode
     self.provider = provider
     self.media = media
   }
@@ -20,7 +22,7 @@ private actor TranslationSourceMock: SourceAdapter {
     let target = request.preferredTranslationId ?? 7
     let studio = provider == .anime365 && request.episode == 2 ? 8 : target
     let url = target == 99 ? media.appendingPathExtension("missing") : media
-    let streams = ["720p", "360p"].map { quality in
+    let streams = (qualitiesByEpisode[request.episode] ?? ["720p", "360p"]).map { quality in
       SourceStream(
         qualityLabel: quality, studioLabel: "Studio", studioId: studio, url: url,
         openingRangeSeconds: nil, endingRangeSeconds: nil
@@ -46,6 +48,7 @@ final class UnifiedPlaybackTests: XCTestCase {
     let history = WatchHistoryStore(filename: filename)
     let session = PlaybackSession(
       sourceRegistry: SourceRegistry(adapters: [.kodik: kodik, .anime365: anime365]),
+      progressStore: WatchProgressStore(defaults: nil),
       historyStore: history
     )
 
@@ -185,5 +188,139 @@ final class UnifiedPlaybackTests: XCTestCase {
     XCTAssertEqual(changed, [option(.kodik), option(.anime365), option(.kodik)])
     XCTAssertEqual(history.events.filter { $0.action == .started }.map(\.episode), [1])
     XCTAssertLessThanOrEqual(history.events.filter { $0.action == .progress }.count, 1)
+  }
+}
+
+extension UnifiedPlaybackTests {
+  func testPreferredQualityRestoredAcrossThreeEpisodes() async throws {
+    let media = try silentAudio()
+    let kodik = TranslationSourceMock(.kodik, media: media, qualitiesByEpisode: [
+      1: ["720p", "1080p"],
+      2: ["720p", "480p"],
+      3: ["720p", "1080p"],
+    ])
+    let anime365 = TranslationSourceMock(.anime365, media: media)
+    let (session, _) = makeSession(kodik, anime365)
+    defer { session.closePlayback() }
+
+    await session.prepare(shikimoriId: animeId, title: "Test", translation: option(.kodik))
+    XCTAssertEqual(session.selectedSource?.qualityLabel, "720p")
+    XCTAssertNil(session.preferredQualityLabel)
+    let manual1080 = try XCTUnwrap(session.availableSources.first { $0.qualityLabel == "1080p" })
+    session.select(source: manual1080)
+    XCTAssertEqual(session.selectedSource?.qualityLabel, "1080p")
+    XCTAssertEqual(session.preferredQualityLabel, "1080p")
+
+    await session.selectEpisodeAndLoad(2)
+    XCTAssertEqual(session.currentEpisode, 2)
+    XCTAssertEqual(session.selectedSource?.qualityLabel, "720p")
+    XCTAssertEqual(session.preferredQualityLabel, "1080p")
+
+    await session.selectEpisodeAndLoad(3)
+    XCTAssertEqual(session.currentEpisode, 3)
+    XCTAssertEqual(session.selectedSource?.qualityLabel, "1080p")
+    XCTAssertEqual(session.preferredQualityLabel, "1080p")
+
+    await session.selectEpisodeAndLoad(4)
+    XCTAssertEqual(session.currentEpisode, 3)
+    XCTAssertEqual(session.preferredQualityLabel, "1080p")
+  }
+
+  func testTranslationSwitchPrefersManualQualityAndTemporaryFallbackDoesNotReplaceIt() async throws {
+    let media = try silentAudio()
+    let kodik = TranslationSourceMock(.kodik, media: media, qualitiesByEpisode: [
+      1: ["720p", "1080p"],
+    ])
+    let anime365 = TranslationSourceMock(.anime365, media: media, qualitiesByEpisode: [
+      1: ["480p", "720p"],
+    ])
+    let (session, _) = makeSession(kodik, anime365)
+    defer { session.closePlayback() }
+
+    await session.prepare(shikimoriId: animeId, title: "Test", translation: option(.kodik))
+    let manual1080 = try XCTUnwrap(session.availableSources.first { $0.qualityLabel == "1080p" })
+    session.select(source: manual1080)
+    session.loadSelectedSource(autoPlay: false)
+    try await waitUntil { session.engine.canStartPlayback }
+
+    try await session.switchTranslation(option(.anime365))
+    XCTAssertEqual(session.selectedSource?.provider, .anime365)
+    XCTAssertEqual(session.selectedSource?.qualityLabel, "480p")
+    XCTAssertEqual(session.preferredQualityLabel, "1080p")
+
+    try await session.switchTranslation(option(.kodik))
+    XCTAssertEqual(session.selectedSource?.provider, .kodik)
+    XCTAssertEqual(session.selectedSource?.qualityLabel, "1080p")
+    XCTAssertEqual(session.preferredQualityLabel, "1080p")
+  }
+
+  func testManualChoiceMatchingTemporaryQualityBecomesPreference() async throws {
+    let media = try silentAudio()
+    let kodik = TranslationSourceMock(.kodik, media: media, qualitiesByEpisode: [
+      1: ["1080p", "720p", "480p"],
+    ])
+    let anime365 = TranslationSourceMock(.anime365, media: media, qualitiesByEpisode: [
+      1: ["720p", "480p"],
+    ])
+    let (session, _) = makeSession(kodik, anime365)
+    defer { session.closePlayback() }
+
+    await session.prepare(shikimoriId: animeId, title: "Test", translation: option(.kodik))
+    let manual1080 = try XCTUnwrap(session.availableSources.first { $0.qualityLabel == "1080p" })
+    session.select(source: manual1080)
+    session.loadSelectedSource(autoPlay: false)
+    try await waitUntil { session.engine.canStartPlayback }
+    try await session.switchTranslation(option(.anime365))
+    XCTAssertEqual(session.selectedSource?.qualityLabel, "720p")
+    XCTAssertEqual(session.preferredQualityLabel, "1080p")
+
+    let temporary720 = try XCTUnwrap(session.selectedSource)
+    session.select(source: temporary720)
+    XCTAssertEqual(session.preferredQualityLabel, "720p")
+
+    try await session.switchTranslation(option(.kodik))
+    XCTAssertEqual(session.selectedSource?.qualityLabel, "720p")
+    XCTAssertEqual(session.preferredQualityLabel, "720p")
+  }
+
+  func testPreferredQualityDoesNotLeakToAnotherTitle() async throws {
+    let media = try silentAudio()
+    let kodik = TranslationSourceMock(.kodik, media: media, qualitiesByEpisode: [
+      1: ["720p", "1080p"],
+    ])
+    let anime365 = TranslationSourceMock(.anime365, media: media)
+    let (session, _) = makeSession(kodik, anime365)
+    defer { session.closePlayback() }
+
+    await session.prepare(shikimoriId: animeId, title: "First", translation: option(.kodik))
+    let manual1080 = try XCTUnwrap(session.availableSources.first { $0.qualityLabel == "1080p" })
+    session.select(source: manual1080)
+    XCTAssertEqual(session.preferredQualityLabel, "1080p")
+
+    await session.prepare(shikimoriId: animeId + 1, title: "Second", translation: option(.kodik))
+    XCTAssertNil(session.preferredQualityLabel)
+    XCTAssertEqual(session.selectedSource?.qualityLabel, "720p")
+  }
+
+  func testStreamSelectorTriesQualityHintsInOrder() {
+    let sources = ["480p", "720p", "1080p"].map { quality in
+      PlaybackSession.MediaSource(
+        provider: .kodik, streamURL: URL(fileURLWithPath: "/sample/\(quality)"),
+        qualityLabel: quality, studioLabel: "Studio", studioId: 7,
+        openingRangeSeconds: nil, endingRangeSeconds: nil, episode: 1, title: "Test"
+      )
+    }
+    let selected = StreamSelector.pickSource(
+      in: sources, forStudioId: 7, provider: .kodik, qualityHint: "720p", preferredQuality: "1080p"
+    )
+    XCTAssertEqual(selected?.qualityLabel, "1080p")
+    let unavailableFirst = StreamSelector.pickSource(
+      in: sources, forStudioId: 7, provider: .kodik, qualityHint: "720p", preferredQuality: "2160p"
+    )
+    XCTAssertEqual(unavailableFirst?.qualityLabel, "720p")
+    let fallback = StreamSelector.pickSource(
+      in: sources, forStudioId: 7, provider: .kodik, qualityHint: "2160p"
+    )
+    XCTAssertEqual(fallback?.qualityLabel, "480p")
   }
 }
