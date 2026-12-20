@@ -13,6 +13,7 @@ final class LibraryFilteringTests: XCTestCase {
         XCTAssertEqual(LibraryFiltering.sections, [.year, .status, .kind, .myList])
         XCTAssertFalse(LibraryFiltering.sections.contains(.genres))
         XCTAssertFalse(LibraryFiltering.sections.contains(.earlier))
+        XCTAssertFalse(LibraryFiltering.sections.contains(.customSeason))
         XCTAssertFalse(LibraryFiltering.sections.contains(.kindWithLength))
         XCTAssertEqual(LibraryFiltering.animeStatuses, [.anons, .ongoing, .released])
         XCTAssertEqual(CatalogFilterSidebar.shortKinds, [.tv, .movie, .ova, .ona, .special])
@@ -169,6 +170,7 @@ final class LibraryFilteringTests: XCTestCase {
         filter.selectedRatings = [.pg13]
         filter.selectedDurations = [.medium]
         filter.selectedSeasons = [.range23to24]
+        filter.selectedSeasonExpressions = [.range(from: 2001, to: 2009), .season(.spring, year: 2009)]
         filter.selectedOrigins = [.manga]
         filter.selectedGenreIds = [1]
         filter.excludedGenreIds = [14]
@@ -192,6 +194,7 @@ final class LibraryFilteringTests: XCTestCase {
         XCTAssertTrue(filter.selectedRatings.isEmpty)
         XCTAssertTrue(filter.selectedDurations.isEmpty)
         XCTAssertTrue(filter.selectedSeasons.isEmpty)
+        XCTAssertTrue(filter.selectedSeasonExpressions.isEmpty)
         XCTAssertTrue(filter.selectedOrigins.isEmpty)
         XCTAssertTrue(filter.selectedGenreIds.isEmpty)
         XCTAssertTrue(filter.excludedGenreIds.isEmpty)
@@ -211,6 +214,7 @@ final class LibraryFilteringTests: XCTestCase {
         XCTAssertEqual(restored.selectedStatuses, [.ongoing])
         XCTAssertEqual(restored.selectedYears, [2026])
         XCTAssertTrue(restored.selectedSeasons.isEmpty)
+        XCTAssertTrue(restored.selectedSeasonExpressions.isEmpty)
         XCTAssertEqual(restored.selectedOrder, .ranked)
         XCTAssertTrue(restored.selectedAscending)
         XCTAssertEqual(restored.searchText, "")

@@ -33,6 +33,9 @@ final class AnimeFilterViewModel: ObservableObject {
     @Published var selectedRatings: Set<AnimeRating>
     @Published var selectedDurations: Set<AnimeDuration>
     @Published var selectedSeasons: Set<AnimeSeasonPreset>
+    /// User-entered ranges and season-of-year expressions, kept apart from
+    /// the fixed presets and year checkboxes so they can coexist.
+    @Published var selectedSeasonExpressions: Set<AnimeSeasonExpression>
     /// Specific years (2024, 2023, …) — Shikimori accepts a 4-digit year
     /// in the same `season` query param as the quarterly presets. We keep
     /// them separate to avoid inflating the enum with one case per year.
@@ -83,6 +86,7 @@ final class AnimeFilterViewModel: ObservableObject {
         selectedRatings = persisted.ratings
         selectedDurations = persisted.durations
         selectedSeasons = persisted.seasons
+        selectedSeasonExpressions = persisted.seasonExpressions
         selectedYears = persisted.years
         selectedOrigins = persisted.origins
         selectedGenreIds = persisted.genreIds
@@ -138,9 +142,10 @@ final class AnimeFilterViewModel: ObservableObject {
         // mix of quarterly presets, years, ranges and decades.
         var seasonTokens: [String] = []
         seasonTokens.append(contentsOf: selectedSeasons.map(\.rawValue))
+        seasonTokens.append(contentsOf: selectedSeasonExpressions.map(\.rawValue))
         seasonTokens.append(contentsOf: selectedYears.map(String.init))
         if !seasonTokens.isEmpty {
-            query.season = seasonTokens.sorted().joined(separator: ",")
+            query.season = Set(seasonTokens).sorted().joined(separator: ",")
         }
         if !selectedOrigins.isEmpty {
             query.origin = selectedOrigins.map(\.rawValue).sorted().joined(separator: ",")
@@ -179,6 +184,7 @@ final class AnimeFilterViewModel: ObservableObject {
         selectedRatings.isEmpty &&
         selectedDurations.isEmpty &&
         selectedSeasons.isEmpty &&
+        selectedSeasonExpressions.isEmpty &&
         selectedYears.isEmpty &&
         selectedOrigins.isEmpty &&
         selectedGenreIds.isEmpty &&
@@ -202,6 +208,7 @@ final class AnimeFilterViewModel: ObservableObject {
         count += selectedRatings.count
         count += selectedDurations.count
         count += selectedSeasons.count
+        count += selectedSeasonExpressions.count
         count += selectedYears.count
         count += selectedOrigins.count
         count += selectedGenreIds.count
@@ -229,6 +236,7 @@ final class AnimeFilterViewModel: ObservableObject {
         selectedRatings = []
         selectedDurations = []
         selectedSeasons = []
+        selectedSeasonExpressions = []
         selectedYears = []
         selectedOrigins = []
         selectedGenreIds = []
@@ -261,6 +269,14 @@ final class AnimeFilterViewModel: ObservableObject {
     }
 
     // MARK: - Toggling helpers
+
+    func addSeasonExpression(_ expression: AnimeSeasonExpression) -> Bool {
+        if let preset = AnimeSeasonPreset(rawValue: expression.rawValue) {
+            return selectedSeasons.insert(preset).inserted
+        }
+
+        return selectedSeasonExpressions.insert(expression).inserted
+    }
 
     func toggle<T: Hashable>(_ value: T, in set: inout Set<T>) {
         if set.contains(value) { set.remove(value) } else { set.insert(value) }
@@ -354,6 +370,7 @@ extension AnimeFilterViewModel {
             ratings: selectedRatings.map(\.rawValue),
             durations: selectedDurations.map(\.rawValue),
             seasons: selectedSeasons.map(\.rawValue),
+            seasonExpressions: selectedSeasonExpressions.map(\.rawValue).sorted(),
             years: Array(selectedYears),
             origins: selectedOrigins.map(\.rawValue),
             genreIds: selectedGenreIds.sorted(),
@@ -387,6 +404,7 @@ extension AnimeFilterViewModel {
             ratings: Set(snap.ratings.compactMap(AnimeRating.init(rawValue:))),
             durations: Set(snap.durations.compactMap(AnimeDuration.init(rawValue:))),
             seasons: Set(snap.seasons.compactMap(AnimeSeasonPreset.init(rawValue:))),
+            seasonExpressions: Set((snap.seasonExpressions ?? []).compactMap(AnimeSeasonExpression.init(rawValue:))),
             years: Set(snap.years ?? []),
             origins: Set(snap.origins.compactMap(AnimeOrigin.init(rawValue:))),
             genreIds: genreIds,
@@ -412,6 +430,7 @@ extension AnimeFilterViewModel {
         var ratings: Set<AnimeRating> = []
         var durations: Set<AnimeDuration> = []
         var seasons: Set<AnimeSeasonPreset> = []
+        var seasonExpressions: Set<AnimeSeasonExpression> = []
         var years: Set<Int> = []
         var origins: Set<AnimeOrigin> = []
         var genreIds: Set<Int> = []
@@ -435,6 +454,8 @@ extension AnimeFilterViewModel {
         let ratings: [String]
         let durations: [String]
         let seasons: [String]
+        /// Optional for backwards compatibility with older snapshots.
+        let seasonExpressions: [String]?
         /// Optional for backwards compatibility with older snapshots.
         let years: [Int]?
         let origins: [String]

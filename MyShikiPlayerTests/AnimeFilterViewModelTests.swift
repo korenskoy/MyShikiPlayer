@@ -83,6 +83,7 @@ final class AnimeFilterViewModelTests: XCTestCase {
     XCTAssertEqual(legacy.selectedGenreIds, [1])
     XCTAssertTrue(legacy.excludedKinds.isEmpty)
     XCTAssertTrue(legacy.excludedGenreIds.isEmpty)
+    XCTAssertTrue(legacy.selectedSeasonExpressions.isEmpty)
 
     let scope = "test.exclusions.persist.\(UUID())"
     defer { UserDefaults.standard.removeObject(forKey: "animeFilter.v1.\(scope)") }
@@ -125,6 +126,111 @@ final class AnimeFilterViewModelTests: XCTestCase {
     XCTAssertTrue(filter.excludedKinds.isEmpty)
     if let facet = facets.first(where: { $0.label == "Без жанра №10" }) { filter.remove(facet) }
     XCTAssertTrue(filter.excludedGenreIds.isEmpty)
+  }
+
+  func testSeasonExpressionsValidateYearsOrderAndRawValues() {
+    XCTAssertEqual(
+      AnimeSeasonExpression.range(fromText: " 2001 ", toText: "2009"),
+      .success(.range(from: 2001, to: 2009))
+    )
+    XCTAssertEqual(
+      AnimeSeasonExpression.range(fromText: "2009", toText: "2001"),
+      .failure(.invalidOrder)
+    )
+    XCTAssertEqual(
+      AnimeSeasonExpression.range(fromText: "201", toText: "2009"),
+      .failure(.invalidYear)
+    )
+    XCTAssertEqual(
+      AnimeSeasonExpression.range(fromText: "abcd", toText: "2009"),
+      .failure(.invalidYear)
+    )
+    XCTAssertEqual(
+      AnimeSeasonExpression.seasonYear(.winter, yearText: "2009"),
+      .success(.season(.winter, year: 2009))
+    )
+    XCTAssertEqual(
+      AnimeSeasonExpression.seasonYear(.fall, yearText: "2101"),
+      .failure(.invalidYear)
+    )
+    XCTAssertEqual(
+      AnimeSeasonExpression.seasonYear(.summer, yearText: ""),
+      .failure(.invalidYear)
+    )
+
+    let range = AnimeSeasonExpression(rawValue: "2001_2009")
+    XCTAssertEqual(range, .range(from: 2001, to: 2009))
+    XCTAssertEqual(range?.rawValue, "2001_2009")
+    XCTAssertEqual(range?.displayName, "2001-2009")
+
+    let season = AnimeSeasonExpression(rawValue: "fall_2023")
+    XCTAssertEqual(season, .season(.fall, year: 2023))
+    XCTAssertEqual(season?.rawValue, "fall_2023")
+    XCTAssertEqual(season?.displayName, "Осень 2023")
+
+    XCTAssertNil(AnimeSeasonExpression(rawValue: "2009_2001"))
+    XCTAssertNil(AnimeSeasonExpression(rawValue: "spring"))
+    XCTAssertNil(AnimeSeasonExpression(rawValue: "spring_99"))
+    XCTAssertNil(AnimeSeasonExpression(rawValue: "2001_2009_2010"))
+    XCTAssertNil(AnimeSeasonExpression(rawValue: "summer_1899"))
+    XCTAssertEqual(
+      AnimeSeasonExpression.ValidationError.invalidOrder.message,
+      "Год «С» не может быть больше года «По»"
+    )
+  }
+
+  func testCustomRangeMatchingPresetHasOnlyOneRemovableLabel() throws {
+    let filter = AnimeFilterViewModel(scope: "test.season.preset", persists: false)
+    let range = AnimeSeasonExpression.range(from: 2023, to: 2024)
+
+    XCTAssertTrue(filter.addSeasonExpression(range))
+    XCTAssertFalse(filter.addSeasonExpression(range))
+    XCTAssertEqual(filter.selectedSeasons, [.range23to24])
+    XCTAssertTrue(filter.selectedSeasonExpressions.isEmpty)
+    XCTAssertEqual(filter.activeFacetCount, 1)
+    let facet = try XCTUnwrap(filter.activeFacetItems(catalog: FilterCatalog()).first)
+    filter.remove(facet)
+    XCTAssertNil(filter.buildQuery().season)
+  }
+
+  func testSeasonExpressionsBuildQueryKeepSelectionRemoveAndPersist() {
+    let scope = "test.season.expressions.\(UUID())"
+    defer { UserDefaults.standard.removeObject(forKey: "animeFilter.v1.\(scope)") }
+    let filter = AnimeFilterViewModel(scope: scope)
+    filter.selectedYears = [2012, 1998]
+    filter.selectedSeasons = [.range23to24]
+    filter.selectedSeasonExpressions = [
+      .range(from: 2001, to: 2009),
+      .season(.spring, year: 2009),
+    ]
+
+    XCTAssertEqual(
+      filter.buildQuery().season,
+      "1998,2001_2009,2012,2023_2024,spring_2009"
+    )
+    XCTAssertEqual(filter.activeFacetCount, 5)
+
+    let catalog = FilterCatalog()
+    let facets = filter.activeFacetItems(catalog: catalog)
+    XCTAssertTrue(facets.map(\.label).contains("2001-2009"))
+    XCTAssertTrue(facets.map(\.label).contains("Весна 2009"))
+    if let facet = facets.first(where: { $0.label == "Весна 2009" }) { filter.remove(facet) }
+    XCTAssertEqual(filter.selectedSeasonExpressions, [.range(from: 2001, to: 2009)])
+    XCTAssertEqual(filter.selectedYears, [2012, 1998])
+    XCTAssertEqual(filter.selectedSeasons, [.range23to24])
+
+    filter.flushPersistence()
+    let restored = AnimeFilterViewModel(scope: scope)
+    XCTAssertEqual(restored.selectedSeasonExpressions, [.range(from: 2001, to: 2009)])
+    XCTAssertEqual(restored.selectedYears, [2012, 1998])
+    XCTAssertEqual(restored.selectedSeasons, [.range23to24])
+    XCTAssertEqual(restored.buildQuery().season, "1998,2001_2009,2012,2023_2024")
+
+    restored.clearFacets()
+    XCTAssertTrue(restored.selectedSeasonExpressions.isEmpty)
+    XCTAssertTrue(restored.selectedYears.isEmpty)
+    XCTAssertTrue(restored.selectedSeasons.isEmpty)
+    XCTAssertTrue(restored.isEmpty)
   }
 
   private func makeAnime(title: String, kind: String, genreIds: [Int]) -> FilterableAnime {

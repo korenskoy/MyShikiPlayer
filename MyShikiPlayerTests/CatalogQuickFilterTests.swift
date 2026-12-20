@@ -76,6 +76,7 @@ final class CatalogQuickFilterTests: XCTestCase {
 
     func testCatalogSidebarShowsStudiosByDefault() {
         XCTAssertTrue(CatalogFilterSidebar.Section.catalogDefault.contains(.studios))
+        XCTAssertTrue(CatalogFilterSidebar.Section.catalogDefault.contains(.customSeason))
     }
 
     private func uniqueScope() -> String {

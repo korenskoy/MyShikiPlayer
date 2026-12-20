@@ -19,6 +19,9 @@ struct MyShikiPlayerApp: App {
                 UpdateFixtureHost(auth: shikimoriAuth)
                 .frame(minWidth: 960, minHeight: 760)
                 .appTheme(.midnight)
+            } else if SeasonFilterFixture.enabled {
+                SeasonFilterFixtureHost()
+                .appTheme(.midnight)
             } else if HomeFixture.enabled {
                 HomeFixtureHost(auth: shikimoriAuth)
                 .frame(minWidth: 1180, minHeight: 720)

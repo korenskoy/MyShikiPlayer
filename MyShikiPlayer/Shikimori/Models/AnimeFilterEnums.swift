@@ -168,6 +168,107 @@ enum AnimeOrigin: String, CaseIterable, Sendable, Codable {
     }
 }
 
+enum AnimeSeason: String, CaseIterable, Sendable, Codable {
+    case winter
+    case spring
+    case summer
+    case fall
+
+    var displayName: String {
+        switch self {
+        case .winter: return "Зима"
+        case .spring: return "Весна"
+        case .summer: return "Лето"
+        case .fall: return "Осень"
+        }
+    }
+}
+
+/// Custom season expression accepted by Shikimori's `season` parameter:
+/// an inclusive year range (`2001_2009`) or a quarter of a specific year
+/// (`spring_2009`).
+enum AnimeSeasonExpression: Hashable, Sendable {
+    enum ValidationError: Error, Equatable {
+        case invalidYear
+        case invalidOrder
+
+        var message: String {
+            switch self {
+            case .invalidYear: return "Введите год от 1900 до 2100"
+            case .invalidOrder: return "Год «С» не может быть больше года «По»"
+            }
+        }
+    }
+
+    case range(from: Int, to: Int)
+    case season(AnimeSeason, year: Int)
+
+    static let validYearRange = 1900...2100
+
+    init?(rawValue: String) {
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = trimmed.split(separator: "_", omittingEmptySubsequences: false)
+        guard parts.count == 2 else { return nil }
+
+        if let season = AnimeSeason(rawValue: String(parts[0])),
+           let year = Self.parseYear(String(parts[1])) {
+            self = .season(season, year: year)
+            return
+        }
+
+        guard let from = Self.parseYear(String(parts[0])),
+              let to = Self.parseYear(String(parts[1])),
+              from <= to else { return nil }
+        self = .range(from: from, to: to)
+    }
+
+    var rawValue: String {
+        switch self {
+        case .range(let from, let to): return "\(from)_\(to)"
+        case .season(let season, let year): return "\(season.rawValue)_\(year)"
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .range(let from, let to): return "\(from)-\(to)"
+        case .season(let season, let year): return "\(season.displayName) \(year)"
+        }
+    }
+
+    static func isValidYear(_ year: Int) -> Bool {
+        validYearRange.contains(year)
+    }
+
+    static func parseYear(_ text: String) -> Int? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count == 4,
+              trimmed.unicodeScalars.allSatisfy({ $0.value >= 48 && $0.value <= 57 }),
+              let year = Int(trimmed),
+              isValidYear(year) else { return nil }
+        return year
+    }
+
+    static func range(
+        fromText: String,
+        toText: String
+    ) -> Result<AnimeSeasonExpression, ValidationError> {
+        guard let from = parseYear(fromText), let to = parseYear(toText) else {
+            return .failure(.invalidYear)
+        }
+        guard from <= to else { return .failure(.invalidOrder) }
+        return .success(.range(from: from, to: to))
+    }
+
+    static func seasonYear(
+        _ season: AnimeSeason,
+        yearText: String
+    ) -> Result<AnimeSeasonExpression, ValidationError> {
+        guard let year = parseYear(yearText) else { return .failure(.invalidYear) }
+        return .success(.season(season, year: year))
+    }
+}
+
 /// Season preset as exposed by Shikimori sidebar (combines single-season, year, year-range and decade keys).
 enum AnimeSeasonPreset: String, CaseIterable, Sendable, Codable {
     case summer2026 = "summer_2026"

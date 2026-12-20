@@ -2,7 +2,9 @@ import SwiftUI
 
 struct SearchView: View {
   private enum Constants {
-    static let sidebarSections: [CatalogFilterSidebar.Section] = [.genres, .year, .earlier, .status, .kind, .score, .studios]
+    static let sidebarSections: [CatalogFilterSidebar.Section] = [
+      .genres, .year, .customSeason, .earlier, .status, .kind, .score, .studios,
+    ]
   }
 
   @Environment(\.appTheme) private var theme

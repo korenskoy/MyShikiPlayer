@@ -18,6 +18,7 @@ struct CatalogFilterSidebar: View {
         case score
         case genres
         case year
+        case customSeason
         case earlier
         case status
         /// Short kind list: TV / Movie / OVA / ONA / Special.
@@ -33,7 +34,9 @@ struct CatalogFilterSidebar: View {
         /// Censored / licensed toggles.
         case flags
 
-        static let catalogDefault: [Section] = [.genres, .studios, .year, .earlier, .status, .kind, .myList]
+        static let catalogDefault: [Section] = [
+            .genres, .studios, .year, .customSeason, .earlier, .status, .kind, .myList,
+        ]
     }
 
     @Environment(\.appTheme) var theme
@@ -66,6 +69,10 @@ struct CatalogFilterSidebar: View {
         case .score:          scoreSection
         case .genres:         genresSection
         case .year:           yearSection
+        case .customSeason:
+            SeasonFilterSection { expression in
+                if filter.addSeasonExpression(expression) { onChange() }
+            }
         case .earlier:        earlierSection
         case .status:         statusSection
         case .kind:           kindSection(kinds: Self.shortKinds)

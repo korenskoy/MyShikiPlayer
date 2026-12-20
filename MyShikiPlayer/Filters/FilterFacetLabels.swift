@@ -17,6 +17,7 @@ struct ActiveFilterFacet: Identifiable, Equatable {
         case origin(AnimeOrigin)
         case year(Int)
         case season(AnimeSeasonPreset)
+        case seasonExpression(AnimeSeasonExpression)
         case myList(MyListStatus)
         case genre(id: Int, excluded: Bool)
         case studio(id: Int)
@@ -89,6 +90,9 @@ extension AnimeFilterViewModel {
         items.append(contentsOf: selectedSeasons.map {
             ActiveFilterFacet(target: .season($0), label: $0.displayName)
         })
+        items.append(contentsOf: selectedSeasonExpressions.sorted { $0.rawValue < $1.rawValue }.map {
+            ActiveFilterFacet(target: .seasonExpression($0), label: $0.displayName)
+        })
         items.append(contentsOf: selectedMyListStatuses.map {
             ActiveFilterFacet(target: .myList($0), label: $0.displayName)
         })
@@ -141,6 +145,8 @@ extension AnimeFilterViewModel {
             selectedYears.remove(year)
         case .season(let season):
             selectedSeasons.remove(season)
+        case .seasonExpression(let expression):
+            selectedSeasonExpressions.remove(expression)
         case .myList(let status):
             selectedMyListStatuses.remove(status)
         case .genre(let id, let excluded):

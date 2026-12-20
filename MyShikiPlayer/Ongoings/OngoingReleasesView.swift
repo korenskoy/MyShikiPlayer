@@ -25,7 +25,7 @@ struct OngoingReleasesView: View {
     let onOpenDetails: (Int) -> Void
 
     private static let sidebarSections: [CatalogFilterSidebar.Section] = [
-        .score, .genres, .kindWithLength, .duration, .year, .earlier,
+        .score, .genres, .kindWithLength, .duration, .year, .customSeason, .earlier,
         .rating, .origin, .studios, .myList, .flags,
     ]
 

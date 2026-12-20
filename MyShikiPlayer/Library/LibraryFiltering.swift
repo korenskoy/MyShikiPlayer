@@ -56,6 +56,7 @@ enum LibraryFiltering {
         filter.selectedRatings = []
         filter.selectedDurations = []
         filter.selectedSeasons = []
+        filter.selectedSeasonExpressions = []
         filter.selectedOrigins = []
         filter.selectedGenreIds = []
         filter.excludedGenreIds = []
