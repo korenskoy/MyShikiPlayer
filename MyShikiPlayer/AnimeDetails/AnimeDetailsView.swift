@@ -20,6 +20,7 @@ struct AnimeDetailsView: View {
     @State private var lightboxIndex: Int? = nil
     @State private var episodesCollapsed: Bool
     @State private var showTranslations = false
+    @State private var pendingMarkEpisode: (from: Int, to: Int)?
 
     let onClose: () -> Void
     let onOpenAnime: (AnimeListItem) -> Void
@@ -99,6 +100,28 @@ struct AnimeDetailsView: View {
             ImageLightbox(urls: screenshotOriginalURLs, selectedIndex: $lightboxIndex)
         }
         .task { await vm.load() }
+        .alert(
+            "Отметить просмотр?",
+            isPresented: Binding(
+                get: { pendingMarkEpisode != nil },
+                set: { if !$0 { pendingMarkEpisode = nil } }
+            ),
+            presenting: pendingMarkEpisode
+        ) { mark in
+            Button("Отменить", role: .cancel) {}
+            Button("Отметить") {
+                Task {
+                    await vm.markEpisodesWatched(upTo: mark.to, from: mark.from, expectedUserId: editorUserId)
+                }
+            }
+        } message: { mark in
+            Text("Просмотрено по \(mark.to)-ю включительно.\nБыло: \(mark.from), станет: \(mark.to).")
+        }
+        .alert("Не удалось отметить просмотр", isPresented: $vm.episodeMarkFailed) {
+            Button("Закрыть", role: .cancel) {}
+        } message: {
+            Text("Прогресс не изменился. Попробуйте ещё раз.")
+        }
         .userRateEditor($editor, currentUserId: editorUserId) { _, result in
             vm.apply(mutationResult: result)
         }
@@ -187,7 +210,9 @@ struct AnimeDetailsView: View {
                         availability: vm.episodeAvailability,
                         episodePreviews: vm.episodePreviews,
                         episodeDurationMinutes: vm.detail?.duration,
-                        onTap: openEpisode(_:)
+                        onTap: openEpisode(_:),
+                        canMarkWatched: { editorUserId == vm.currentUserId && vm.canMarkWatched(upTo: $0) },
+                        onMarkWatched: { pendingMarkEpisode = (vm.userEpisodesWatched, $0) }
                     )
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
@@ -335,9 +360,11 @@ struct AnimeDetailsView: View {
             ScreenshotsSection.urlFor(raw: shot.original ?? shot.preview)
         }
     }
+}
 
-    // MARK: - Actions
+// MARK: - Actions
 
+extension AnimeDetailsView {
     private func openEpisode(_ episode: Int) {
         guard !vm.isAnons, !vm.isPreparingPlayback else { return }
         vm.playback.watch(episode, availability: vm.episodeAvailability)

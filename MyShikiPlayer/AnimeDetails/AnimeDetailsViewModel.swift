@@ -34,6 +34,7 @@ final class AnimeDetailsViewModel: ObservableObject {
     @Published private(set) var isFavorite: Bool = false
     @Published private(set) var isUpdatingList: Bool = false
     @Published private(set) var isUpdatingFavorite: Bool = false
+    @Published var episodeMarkFailed = false
     var isPreparingPlayback: Bool { playback.switching || session.isPreparing }
     let translations: TranslationCatalog
     let playback: PlaybackTranslations
@@ -160,6 +161,21 @@ final class AnimeDetailsViewModel: ObservableObject {
     /// Skip a gap only when neither catalog offers that episode.
     var nextEpisodeToWatch: Int { translations.nextEpisode }
 
+    func canMarkWatched(upTo episode: Int) -> Bool {
+        guard currentUserId != nil, !isUpdatingList, let detail, !isAnons, episode > userEpisodesWatched else { return false }
+
+        let released = detail.ongoing != true && detail.status?.lowercased() == "released"
+        let limit = released ? detail.episodeCountForPickerFallback : detail.episodesAired
+        return episode <= (limit ?? 0)
+    }
+
+    func markEpisodesWatched(upTo episode: Int, from previous: Int, expectedUserId: Int?) async {
+        guard expectedUserId == currentUserId, previous == userEpisodesWatched, canMarkWatched(upTo: episode) else { return }
+
+        let saved = await markEpisodeWatched(episode)
+        episodeMarkFailed = !saved
+    }
+
     // MARK: - Load
 
     func load(forceRefresh: Bool = false) async {
@@ -249,12 +265,16 @@ final class AnimeDetailsViewModel: ObservableObject {
     // MARK: - User rate mutations
 
     func setStatus(_ status: String?) async {
+        guard !isUpdatingList else { return }
+
         isUpdatingList = true
         defer { isUpdatingList = false }
         await applyUserRateMutation(status: status, score: userScore)
     }
 
     func setScore(_ score: Int?) async {
+        guard !isUpdatingList else { return }
+
         isUpdatingList = true
         defer { isUpdatingList = false }
         await applyUserRateMutation(status: userStatus ?? "planned", score: score)
@@ -338,10 +358,21 @@ final class AnimeDetailsViewModel: ObservableObject {
     /// status `watching`. Non-throwing: errors are logged, caller proceeds.
     /// When the total episode count is known and the watched episode matches
     /// it, the status flips to `completed` in the same request.
-    func markEpisodeWatched(_ episode: Int) async {
-        guard let userId = currentUserId else { return }
-        let target = max(userEpisodesWatched, episode)
-        guard target > userEpisodesWatched else { return }
+    @discardableResult
+    func markEpisodeWatched(_ episode: Int) async -> Bool {
+        guard let userId = currentUserId, episode > userEpisodesWatched else { return false }
+
+        // The player reports each episode only once. Wait for a pending edit, then recheck progress.
+        let rateIdBeforeEdit = userRateId
+        while isUpdatingList {
+            guard await $isUpdatingList.values.first(where: { !$0 }) != nil,
+                  rateIdBeforeEdit == nil || rateIdBeforeEdit == userRateId,
+                  episode > userEpisodesWatched else { return false }
+        }
+
+        isUpdatingList = true
+        defer { isUpdatingList = false }
+
         let totalEpisodes = detail?.episodes ?? 0
         let reachesFinal = totalEpisodes > 0 && episode == totalEpisodes
         // Auto-flip to `completed` when the watched episode reaches the
@@ -355,7 +386,7 @@ final class AnimeDetailsViewModel: ObservableObject {
                     animeId: shikimoriId,
                     userId: userId,
                     rateId: rateId,
-                    changes: UserRatePatch(status: updateStatus, episodesWatched: target)
+                    changes: UserRatePatch(status: updateStatus, episodesWatched: episode)
                 )
                 apply(mutationResult: result)
             } else {
@@ -365,18 +396,20 @@ final class AnimeDetailsViewModel: ObservableObject {
                     userId: userId,
                     status: updateStatus ?? "watching",
                     score: nil,
-                    episodesWatched: target
+                    episodesWatched: episode
                 )
                 apply(mutationResult: result)
             }
             NetworkLogStore.shared.logUIEvent(
-                "details_episode_synced shikimori_id=\(shikimoriId) episodes=\(target) " +
+                "details_episode_synced shikimori_id=\(shikimoriId) episodes=\(episode) " +
                 "auto_completed=\(reachesFinal && updateStatus == "completed")"
             )
+            return true
         } catch {
             NetworkLogStore.shared.logAppError(
-                "details_episode_sync_failed id=\(shikimoriId) ep=\(target) err=\(error.localizedDescription)"
+                "details_episode_sync_failed id=\(shikimoriId) ep=\(episode) err=\(error.localizedDescription)"
             )
+            return false
         }
     }
 

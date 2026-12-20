@@ -525,6 +525,150 @@ extension AnimeDetailsViewModelTests {
     }
 }
 
+extension AnimeDetailsViewModelTests {
+    private func loadedForMarking(
+        _ mutations: StubUserRateMutating, userId: Int? = 42, detail: AnimeDetail? = nil
+    ) async -> AnimeDetailsViewModel {
+        let repo = StubAnimeDetailsRepository()
+        let rate = UserRateREST(id: 1, score: 7, status: "watching", episodes: 1, rewatches: 2)
+        repo.snapshotResult = .success(makeSnapshot(detail: detail ?? makeDetail(episodes: 3, episodesAired: 3, userRate: rate)))
+        let viewModel = makeViewModel(repository: repo, currentUserId: userId, mutations: mutations)
+        await viewModel.load()
+        return viewModel
+    }
+
+    func testManualMarkRespectsAiredLimitAndAccount() async {
+        let mutations = StubUserRateMutating()
+        let ongoing = await loadedForMarking(mutations, detail: makeDetail(status: "ongoing", episodesAired: 5))
+        XCTAssertTrue(ongoing.canMarkWatched(upTo: 5))
+        XCTAssertFalse(ongoing.canMarkWatched(upTo: 6))
+
+        for detail in [
+            makeDetail(status: "ongoing", episodesAired: 0),
+            makeDetail(status: "anons"),
+            makeDetail(episodes: nil, episodesAired: nil)
+        ] {
+            let viewModel = await loadedForMarking(mutations, detail: detail)
+            XCTAssertFalse(viewModel.canMarkWatched(upTo: 1))
+        }
+
+        let noAccount = await loadedForMarking(mutations, userId: nil)
+        XCTAssertFalse(noAccount.canMarkWatched(upTo: 2))
+        await noAccount.markEpisodesWatched(upTo: 2, from: 1, expectedUserId: nil)
+        XCTAssertEqual(mutations.updateCallCount, 0)
+    }
+
+    func testMarkEpisodesWatchedUpToSendsOneRequestAndCompletes() async {
+        let mutations = StubUserRateMutating()
+        mutations.nextUpdateResult = UserRateMutationResult(
+            rateId: 1, status: "completed", score: 7, episodesWatched: 3
+        )
+        let viewModel = await loadedForMarking(mutations)
+
+        await viewModel.markEpisodesWatched(upTo: 3, from: 1, expectedUserId: 99)
+        await viewModel.markEpisodesWatched(upTo: 3, from: 0, expectedUserId: 42)
+        await viewModel.markEpisodesWatched(upTo: 4, from: 1, expectedUserId: 42)
+        XCTAssertEqual(mutations.updateCallCount, 0)
+
+        await viewModel.markEpisodesWatched(upTo: 3, from: 1, expectedUserId: 42)
+
+        XCTAssertEqual(mutations.updateCallCount, 1)
+        XCTAssertEqual(mutations.updatedChanges, UserRatePatch(status: "completed", episodesWatched: 3))
+        XCTAssertEqual(viewModel.userEpisodesWatched, 3)
+        XCTAssertEqual(viewModel.userStatus, "completed")
+        XCTAssertEqual(viewModel.userScore, 7)
+        XCTAssertFalse(viewModel.episodeMarkFailed)
+
+        await viewModel.markEpisodesWatched(upTo: 3, from: 3, expectedUserId: 42)
+        await viewModel.markEpisodesWatched(upTo: 2, from: 3, expectedUserId: 42)
+        XCTAssertEqual(mutations.updateCallCount, 1)
+    }
+
+    func testMarkEpisodesWatchedCreatesRateWhenAbsent() async {
+        let mutations = StubUserRateMutating()
+        mutations.nextCreateResult = UserRateMutationResult(
+            rateId: 9, status: "watching", score: 0, episodesWatched: 2
+        )
+        let viewModel = await loadedForMarking(mutations, detail: makeDetail(episodes: 3, episodesAired: 3))
+
+        await viewModel.markEpisodesWatched(upTo: 2, from: 0, expectedUserId: 42)
+
+        XCTAssertEqual(mutations.createCallCount, 1)
+        XCTAssertEqual(mutations.createdStatus, "watching")
+        XCTAssertEqual(mutations.createdEpisodesWatched, 2)
+        XCTAssertEqual(viewModel.userRateId, 9)
+        XCTAssertEqual(viewModel.userEpisodesWatched, 2)
+    }
+
+    func testMarkEpisodesWatchedFailureShowsErrorWithoutProgressAndRetryWorks() async {
+        let mutations = StubUserRateMutating()
+        mutations.onUpdate = { _ in throw URLError(.notConnectedToInternet) }
+        let viewModel = await loadedForMarking(mutations)
+
+        await viewModel.markEpisodesWatched(upTo: 2, from: 1, expectedUserId: 42)
+
+        XCTAssertEqual(mutations.updateCallCount, 1)
+        XCTAssertEqual(viewModel.userEpisodesWatched, 1)
+        XCTAssertEqual(viewModel.userStatus, "watching")
+        XCTAssertEqual(viewModel.userScore, 7)
+        XCTAssertTrue(viewModel.episodeMarkFailed)
+        XCTAssertFalse(viewModel.isUpdatingList)
+
+        mutations.onUpdate = { changes in
+            UserRateMutationResult(
+                rateId: 1, status: "watching", score: 7,
+                episodesWatched: changes.episodesWatched ?? 0
+            )
+        }
+        await viewModel.markEpisodesWatched(upTo: 2, from: 1, expectedUserId: 42)
+
+        XCTAssertEqual(mutations.updateCallCount, 2)
+        XCTAssertEqual(viewModel.userEpisodesWatched, 2)
+        XCTAssertFalse(viewModel.episodeMarkFailed)
+    }
+
+    func testManualMarkRejectsConcurrentEditsAndKeepsLaterPlaybackProgress() async {
+        let started = expectation(description: "started")
+        let mutations = StubUserRateMutating()
+        var continuation: CheckedContinuation<UserRateMutationResult, Error>?
+        mutations.onUpdate = { _ in
+            try await withCheckedThrowingContinuation { pending in
+                continuation = pending
+                started.fulfill()
+            }
+        }
+        let viewModel = await loadedForMarking(mutations)
+
+        let first = Task {
+            await viewModel.markEpisodesWatched(upTo: 2, from: 1, expectedUserId: 42)
+        }
+        await fulfillment(of: [started], timeout: 2)
+        XCTAssertTrue(viewModel.isUpdatingList)
+        XCTAssertFalse(viewModel.canMarkWatched(upTo: 3))
+        await viewModel.markEpisodesWatched(upTo: 3, from: 1, expectedUserId: 42)
+        XCTAssertEqual(mutations.updateCallCount, 1)
+
+        let reported = expectation(description: "player reported episode 3")
+        let playback = Task {
+            reported.fulfill()
+            await viewModel.markEpisodeWatched(3)
+        }
+        await fulfillment(of: [reported], timeout: 2)
+        XCTAssertEqual(mutations.updateCallCount, 1)
+        mutations.onUpdate = nil
+        mutations.nextUpdateResult = UserRateMutationResult(rateId: 1, status: "completed", score: 7, episodesWatched: 3)
+        continuation?.resume(returning: UserRateMutationResult(
+            rateId: 1, status: "watching", score: 7, episodesWatched: 2
+        ))
+        await first.value
+        await playback.value
+
+        XCTAssertFalse(viewModel.isUpdatingList)
+        XCTAssertEqual(viewModel.userEpisodesWatched, 3)
+        XCTAssertEqual(mutations.updateCallCount, 2)
+    }
+}
+
 // MARK: - Test doubles
 
 @MainActor
@@ -623,9 +767,14 @@ private final class NoopUserRateMutating: UserRateMutating {
 private final class StubUserRateMutating: UserRateMutating {
     var nextUpdateResult: UserRateMutationResult?
     var nextCreateResult: UserRateMutationResult?
+    var onUpdate: ((UserRatePatch) async throws -> UserRateMutationResult)?
+    private(set) var updateCallCount = 0
+    private(set) var createCallCount = 0
     private(set) var updatedStatus: String?
     private(set) var updatedEpisodesWatched: Int?
     private(set) var updatedChanges: UserRatePatch?
+    private(set) var createdStatus: String?
+    private(set) var createdEpisodesWatched: Int?
 
     func updateUserRate(
         configuration: ShikimoriConfiguration,
@@ -634,6 +783,8 @@ private final class StubUserRateMutating: UserRateMutating {
         rateId: Int,
         changes: UserRatePatch
     ) async throws -> UserRateMutationResult {
+        updateCallCount += 1
+        if let onUpdate { return try await onUpdate(changes) }
         guard let result = nextUpdateResult else {
             XCTFail("updateUserRate called without nextUpdateResult set")
             throw StubError.notSet
@@ -660,6 +811,9 @@ private final class StubUserRateMutating: UserRateMutating {
         score: Int?,
         episodesWatched: Int?
     ) async throws -> UserRateMutationResult {
+        createCallCount += 1
+        createdStatus = status
+        createdEpisodesWatched = episodesWatched
         guard let result = nextCreateResult else {
             XCTFail("createUserRate called without nextCreateResult set")
             throw StubError.notSet

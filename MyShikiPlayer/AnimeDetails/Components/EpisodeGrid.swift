@@ -25,6 +25,8 @@ struct EpisodeGrid: View {
     /// Episode duration in minutes.
     let episodeDurationMinutes: Int?
     let onTap: (Int) -> Void
+    let canMarkWatched: (Int) -> Bool
+    let onMarkWatched: (Int) -> Void
 
     /// Chunk size for long titles.
     private let chunkSize = 40
@@ -214,8 +216,7 @@ struct EpisodeGrid: View {
             .opacity(available ? 1 : 0.55)
         }
         .buttonStyle(.plain)
-        .disabled(!available)
-        .episodeHint(episode, availability)
+        .episodeActions(episode, availability, onMark: canMarkWatched(episode) ? onMarkWatched : nil)
     }
 
     @ViewBuilder
@@ -308,8 +309,7 @@ private extension EpisodeGrid {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!available)
-        .episodeHint(episode, availability)
+        .episodeActions(episode, availability, onMark: canMarkWatched(episode) ? onMarkWatched : nil)
     }
 
     @ViewBuilder
@@ -377,7 +377,7 @@ private extension EpisodeGrid {
 }
 
 private extension View {
-    func episodeHint(_ episode: Int, _ availability: EpisodeAvailability) -> some View {
+    func episodeActions(_ episode: Int, _ availability: EpisodeAvailability, onMark: ((Int) -> Void)?) -> some View {
         let alternative = availability.hasAlternative(episode)
         let unchecked = availability.isUnchecked(episode)
         let action = alternative ? "Выбрать другой перевод" : "Проверить наличие перевода"
@@ -390,6 +390,12 @@ private extension View {
                     .padding(5)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
+            }
+        }
+        .disabled(!availability.canPlay(episode) && onMark == nil)
+        .contextMenu {
+            if let onMark {
+                Button("Просмотрено по \(episode)-ю включительно") { onMark(episode) }
             }
         }
         .help(hint)

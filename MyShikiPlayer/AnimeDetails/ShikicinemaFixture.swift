@@ -36,20 +36,25 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     kodikClient: KodikClient,
     forceRefresh: Bool
   ) async throws -> AnimeDetailRepo.Snapshot {
+    let arguments = ProcessInfo.processInfo.arguments
+    let grouped = arguments.contains("-grouped-episode-previews")
     let rate = LibraryFixture.detailsEnabled
       ? #", "userRate":{"id":1,"score":7,"status":"watching","episodes":1,"rewatches":2}"#
       : ""
     let json = """
-    {"id":\(id),"name":"Offline","russian":"Тестовый сериал","status":"released","episodes":3\(rate)}
+    {"id":\(id),"name":"Offline","russian":"Тестовый сериал","status":"released","episodes":\(grouped ? 60 : 3)\(rate)}
     """
     let detail = try JSONDecoder().decode(AnimeDetail.self, from: Data(json.utf8))
 
-    let arguments = ProcessInfo.processInfo.arguments
     let failed = arguments.contains("-kodik-failed")
     let catalog = !failed && arguments.contains("-with-kodik") ? [Self.kodik] : []
+    let previews = grouped ? [AnimeVideoREST(
+      id: 2, url: nil, imageUrl: Bundle.main.url(forResource: "AppIcon", withExtension: "icns")?.absoluteString,
+      playerUrl: nil, name: "02", kind: "episode_preview", hosting: nil
+    )] : []
 
     return AnimeDetailRepo.Snapshot(
-      detail: detail, stats: nil, kodikCatalog: catalog, screenshots: [], videos: [], related: [],
+      detail: detail, stats: nil, kodikCatalog: catalog, screenshots: [], videos: previews, related: [],
       franchiseItems: [], kodikFailed: failed
     )
   }
