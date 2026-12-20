@@ -73,15 +73,18 @@ final class ShikimoriHTTPClient: ShikimoriHTTPClientProtocol, Sendable {
     private let configuration: ShikimoriConfiguration
     private let session: URLSession
     private let throttler: RequestThrottler
+    private let notificationCenter: NotificationCenter
 
     init(
         configuration: ShikimoriConfiguration,
         session: URLSession = .shared,
-        throttler: RequestThrottler = .shared
+        throttler: RequestThrottler = .shared,
+        notificationCenter: NotificationCenter = .default
     ) {
         self.configuration = configuration
         self.session = session
         self.throttler = throttler
+        self.notificationCenter = notificationCenter
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
@@ -112,8 +115,8 @@ final class ShikimoriHTTPClient: ShikimoriHTTPClientProtocol, Sendable {
             // surfacing re-auth. OAuth `/oauth/token` calls use their own
             // session and never reach this client, so a failed refresh can't
             // re-trigger this — no recursion.
-            if http?.statusCode == 401 {
-                NotificationCenter.default.post(name: .shikimoriUnauthorized, object: nil)
+            if http?.statusCode == 401, configuration.accessToken?.isEmpty == false {
+                notificationCenter.post(name: .shikimoriUnauthorized, object: nil)
             }
             return (data, response)
         } catch {

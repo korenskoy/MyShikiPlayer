@@ -37,12 +37,16 @@ final class ProfileRepo: ProfileRepository {
     private static let diskFilename = "profile-v2.json"
 
     private let session: URLSession
+    private let publicOnly: Bool
     /// Instances other than `shared` are short-lived (tests), so the
     /// cache-event subscriptions have to go away with them.
     private let cacheObservers = CacheObserverBag()
 
-    init(session: URLSession = .shared) {
+    init(session: URLSession = .shared, publicOnly: Bool = false) {
         self.session = session
+        self.publicOnly = publicOnly
+        guard !publicOnly else { return }
+
         let loaded = DiskBackup.load(into: cache, filename: Self.diskFilename)
         if loaded > 0 {
             NetworkLogStore.shared.logUIEvent("profile_repo_disk_loaded users=\(loaded)")
@@ -75,24 +79,27 @@ final class ProfileRepo: ProfileRepository {
         }
         if let existing = pending[userId] { return try await existing.value }
 
+        let configuration = publicOnly ? configuration.withAccessToken(nil) : configuration
+        let publicOnly = self.publicOnly
         let session = self.session
         let task = Task<Snapshot, Error> { [weak self] in
             defer { self?.pending.removeValue(forKey: userId) }
             let rest = ShikimoriRESTClient(configuration: configuration, session: session)
             async let profile = rest.userProfile(id: userId)
             async let favourites = rest.userFavourites(id: userId)
+            let loadedProfile = try await profile
+            guard loadedProfile.id == userId else { throw URLError(.badServerResponse) }
+
             let rawFavs = (try? await favourites)?.animes ?? []
             let favs = await Self.loadFavouriteListItems(
                 rest: rest,
                 configuration: configuration,
-                rawFavs: rawFavs
+                rawFavs: rawFavs,
+                publicOnly: publicOnly
             )
-            let snap = try Snapshot(
-                profile: await profile,
-                favourites: favs
-            )
+            let snap = Snapshot(profile: loadedProfile, favourites: favs)
             self?.cache.set(snap, for: userId)
-            if let strongSelf = self {
+            if let strongSelf = self, !publicOnly {
                 DiskBackup.save(cache: strongSelf.cache, filename: Self.diskFilename)
             }
             NetworkLogStore.shared.logUIEvent(
@@ -108,14 +115,14 @@ final class ProfileRepo: ProfileRepository {
         cache.invalidate(userId)
         pending[userId]?.cancel()
         pending.removeValue(forKey: userId)
-        DiskBackup.save(cache: cache, filename: Self.diskFilename)
+        if !publicOnly { DiskBackup.save(cache: cache, filename: Self.diskFilename) }
     }
 
     func invalidateAll() {
         cache.invalidateAll()
         pending.values.forEach { $0.cancel() }
         pending.removeAll()
-        DiskBackup.remove(filename: Self.diskFilename)
+        if !publicOnly { DiskBackup.remove(filename: Self.diskFilename) }
     }
 
     // MARK: - Favourites loader
@@ -127,7 +134,8 @@ final class ProfileRepo: ProfileRepository {
     private static func loadFavouriteListItems(
         rest: ShikimoriRESTClient,
         configuration: ShikimoriConfiguration,
-        rawFavs: [UserFavouriteAnime]
+        rawFavs: [UserFavouriteAnime],
+        publicOnly: Bool
     ) async -> [AnimeListItem] {
         guard !rawFavs.isEmpty else { return [] }
         let orderedIds = rawFavs.map(\.id)
@@ -141,9 +149,7 @@ final class ProfileRepo: ProfileRepository {
             var query = AnimeListQuery()
             query.ids = chunk.map(String.init).joined(separator: ",")
             query.limit = chunk.count
-            // Favourites are an explicit user choice — disable the default
-            // adult-rating filter so nothing gets dropped.
-            query.censored = false
+            if !publicOnly { query.censored = false }
             do {
                 let items = try await rest.animes(query: query)
                 for item in items {

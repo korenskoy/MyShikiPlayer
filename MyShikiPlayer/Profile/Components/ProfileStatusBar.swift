@@ -11,6 +11,7 @@ import SwiftUI
 struct ProfileStatusBar: View {
     @Environment(\.appTheme) private var theme
     let buckets: [UserStatBucket]
+    var isReadOnly: Bool = false
     var onSelectStatus: (AnimeListViewModel.StatusTab) -> Void = { _ in }
 
     private static let accents: [AnimeListViewModel.StatusTab: AccentKey] = [
@@ -87,29 +88,37 @@ struct ProfileStatusBar: View {
 
             FlowLayout(spacing: 12, runSpacing: 8) {
                 ForEach(data) { row in
-                    Button {
-                        onSelectStatus(row.status)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Circle().fill(row.color).frame(width: 7, height: 7)
-                            Text(row.label)
-                                .font(.dsBody(12, weight: .medium))
-                                .foregroundStyle(theme.fg2)
-                            Text("\(row.count)")
-                                .font(.dsMono(11, weight: .semibold))
-                                .foregroundStyle(theme.fg)
+                    if isReadOnly {
+                        legendRow(row)
+                    } else {
+                        Button {
+                            onSelectStatus(row.status)
+                        } label: {
+                            legendRow(row)
                         }
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 3)
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .help("Открыть список «\(row.label)»")
+                        .accessibilityLabel("\(row.label), \(row.count)")
+                        .accessibilityIdentifier("profile.status.\(row.status.rawValue)")
                     }
-                    .buttonStyle(.plain)
-                    .help("Открыть список «\(row.label)»")
-                    .accessibilityLabel("\(row.label), \(row.count)")
-                    .accessibilityIdentifier("profile.status.\(row.status.rawValue)")
                 }
             }
         }
+    }
+
+    private func legendRow(_ row: NormalizedBucket) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(row.color).frame(width: 7, height: 7)
+            Text(row.label)
+                .font(.dsBody(12, weight: .medium))
+                .foregroundStyle(theme.fg2)
+            Text("\(row.count)")
+                .font(.dsMono(11, weight: .semibold))
+                .foregroundStyle(theme.fg)
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
     }
 
     private func widthFor(count: Int, total: Int, full: CGFloat) -> CGFloat {

@@ -15,6 +15,7 @@ struct TopicDetailView: View {
     let configuration: ShikimoriConfiguration
     let onClose: () -> Void
     let onOpenAnime: (Int) -> Void
+    let onOpenUser: ((Int, String?) -> Void)?
     /// Reports the resolved topic title to the global navigation history
     /// (replaces a stub like "Обсуждение" once the data has loaded).
     let onTitleResolved: (Int, String) -> Void
@@ -26,11 +27,13 @@ struct TopicDetailView: View {
         repository: SocialRepository? = nil,
         onClose: @escaping () -> Void,
         onOpenAnime: @escaping (Int) -> Void,
+        onOpenUser: ((Int, String?) -> Void)? = nil,
         onTitleResolved: @escaping (Int, String) -> Void = { _, _ in }
     ) {
         self.configuration = configuration
         self.onClose = onClose
         self.onOpenAnime = onOpenAnime
+        self.onOpenUser = onOpenUser
         self.onTitleResolved = onTitleResolved
         _vm = StateObject(wrappedValue: TopicDetailViewModel(
             topicId: topic.id, seed: topic, repository: repository
@@ -46,11 +49,13 @@ struct TopicDetailView: View {
         repository: SocialRepository? = nil,
         onClose: @escaping () -> Void,
         onOpenAnime: @escaping (Int) -> Void,
+        onOpenUser: ((Int, String?) -> Void)? = nil,
         onTitleResolved: @escaping (Int, String) -> Void = { _, _ in }
     ) {
         self.configuration = configuration
         self.onClose = onClose
         self.onOpenAnime = onOpenAnime
+        self.onOpenUser = onOpenUser
         self.onTitleResolved = onTitleResolved
         let stub: Topic? = title.map { Topic(
             id: topicId, topicTitle: $0, body: nil, htmlBody: nil,
@@ -257,14 +262,22 @@ extension TopicDetailView {
     private func topicHero(_ topic: Topic) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                TopicAvatar(user: topic.user, size: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(topic.user?.nickname ?? "—")
-                        .font(.dsBody(13, weight: .semibold))
-                        .foregroundStyle(theme.fg)
-                    Text(headerSubline(topic))
-                        .font(.dsMono(11))
-                        .foregroundStyle(theme.fg3)
+                if let user = topic.user, let userId = user.id, userId > 0, let onOpenUser {
+                    Button {
+                        onOpenUser(userId, user.nickname)
+                    } label: {
+                        HStack(spacing: 12) {
+                            TopicAvatar(user: user, size: 40)
+                            authorNameBlock(topic)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Открыть профиль")
+                    .accessibilityIdentifier("social.topic.author.\(userId)")
+                } else {
+                    TopicAvatar(user: topic.user, size: 40)
+                    authorNameBlock(topic)
                 }
                 Spacer()
             }
@@ -274,6 +287,17 @@ extension TopicDetailView {
                 .foregroundStyle(theme.fg)
                 .multilineTextAlignment(.leading)
             breadcrumb(topic)
+        }
+    }
+
+    private func authorNameBlock(_ topic: Topic) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(topic.user?.nickname ?? "—")
+                .font(.dsBody(13, weight: .semibold))
+                .foregroundStyle(theme.fg)
+            Text(headerSubline(topic))
+                .font(.dsMono(11))
+                .foregroundStyle(theme.fg3)
         }
     }
 

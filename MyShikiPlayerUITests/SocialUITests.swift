@@ -71,4 +71,58 @@ extension MyShikiPlayerUITests {
         XCTAssertTrue(app.buttons["social.topic.3001"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["social.tab.reviews"].exists)
     }
+
+    @MainActor
+    func testFriendProfileSheetIsReadOnlyAndOpensFavouriteAnimeOnLocalData() throws {
+        let app = XCUIApplication()
+        app.launchArguments += ["-social-ui-test", "-AppleLanguages", "(ru)"]
+        app.launch()
+
+        XCTAssertTrue(app.buttons["social.tab.friends"].waitForExistence(timeout: 10))
+        app.buttons["social.tab.friends"].click()
+        let friendName = app.buttons["social.friend.name.501"]
+        XCTAssertTrue(friendName.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["social.friend.avatar.501"].exists)
+        friendName.click()
+
+        let profileTitle = app.staticTexts["publicProfile.title"]
+        XCTAssertTrue(profileTitle.waitForExistence(timeout: 5))
+        XCTAssertEqual(profileTitle.label, "Друг Фикстур")
+        let favourite = app.buttons["profile.favourite.700"]
+        XCTAssertTrue(favourite.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["ТАЙТЛОВ"].exists)
+        XCTAssertFalse(app.buttons["profile.status.completed"].exists)
+        XCTAssertFalse(app.buttons["Настройки"].exists)
+
+        if !favourite.isHittable {
+            app.staticTexts["ТАЙТЛОВ"].scroll(byDeltaX: 0, deltaY: -800)
+        }
+        favourite.click()
+        XCTAssertTrue(app.staticTexts["social.fixtureOpenedAnime.700"].waitForExistence(timeout: 5))
+        XCTAssertTrue(friendName.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testTopicAuthorProfileAccessErrorReturnsToDiscussionOnLocalData() throws {
+        let app = XCUIApplication()
+        app.launchArguments += [
+            "-social-ui-test", "-social-profile-access-error-ui-test", "-AppleLanguages", "(ru)"
+        ]
+        app.launch()
+
+        let topic = app.buttons["social.topic.1001"]
+        XCTAssertTrue(topic.waitForExistence(timeout: 10))
+        topic.click()
+        let author = app.buttons["social.topic.author.1"]
+        XCTAssertTrue(author.waitForExistence(timeout: 5))
+        author.click()
+
+        let error = app.staticTexts["publicProfile.error"]
+        XCTAssertTrue(error.waitForExistence(timeout: 5))
+        XCTAssertEqual(error.label, "Профиль недоступен")
+        let close = app.buttons["publicProfile.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        close.click()
+        XCTAssertTrue(author.waitForExistence(timeout: 5))
+    }
 }

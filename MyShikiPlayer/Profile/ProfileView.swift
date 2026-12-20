@@ -118,7 +118,7 @@ struct ProfileView: View {
                 label: "Тайтлов"
             )
             ProfileStatCard(
-                value: "\(totalWatchedEpisodes)",
+                value: "\(vm.totalWatchedEpisodes)",
                 label: "Серий",
                 caption: "Считаем по просмотренным статусам"
             )
@@ -131,17 +131,6 @@ struct ProfileView: View {
                 label: "Избранное"
             )
         }
-    }
-
-    /// Compute an approximate number of watched episodes. Shikimori's stats has no
-    /// ready-made counter — we use completed * 12 as a rough estimate. Not ideal, but
-    /// this is our own surface and showing it beats hiding the number.
-    private var totalWatchedEpisodes: Int {
-        let completed = vm.statusBuckets.first { bucket in
-            let key = bucket.groupedId?.split(separator: ",").first.map(String.init) ?? bucket.name?.lowercased()
-            return key == "completed"
-        }?.count ?? 0
-        return completed * 12
     }
 
     // MARK: - Section block

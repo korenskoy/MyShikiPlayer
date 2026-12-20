@@ -46,6 +46,7 @@ struct ProfileFavouritesGrid: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("profile.favourite.\(item.id)")
     }
 
     private func displayTitle(_ item: AnimeListItem) -> String {

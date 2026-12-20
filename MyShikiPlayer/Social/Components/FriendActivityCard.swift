@@ -13,25 +13,40 @@ struct FriendActivityCard: View {
     @Environment(\.appTheme) private var theme
     let activity: SocialRepo.FriendActivity
     let onOpenAnime: (Int) -> Void
+    let onOpenUser: (Int, String) -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            TopicAvatar(
-                user: TopicUser(
-                    id: activity.friend.id,
-                    nickname: activity.friend.nickname,
-                    avatar: activity.friend.avatar,
-                    image: activity.friend.image,
-                    lastOnlineAt: activity.friend.lastOnlineAt,
-                    url: activity.friend.url
-                ),
-                size: 36
-            )
+            Button {
+                onOpenUser(activity.friend.id, activity.friend.nickname)
+            } label: {
+                TopicAvatar(
+                    user: TopicUser(
+                        id: activity.friend.id,
+                        nickname: activity.friend.nickname,
+                        avatar: activity.friend.avatar,
+                        image: activity.friend.image,
+                        lastOnlineAt: activity.friend.lastOnlineAt,
+                        url: activity.friend.url
+                    ),
+                    size: 36
+                )
+            }
+            .buttonStyle(.plain)
+            .help("Открыть профиль \(activity.friend.nickname)")
+            .accessibilityIdentifier("social.friend.avatar.\(activity.friend.id)")
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    Text(activity.friend.nickname)
-                        .font(.dsBody(13, weight: .semibold))
-                        .foregroundStyle(theme.fg)
+                    Button {
+                        onOpenUser(activity.friend.id, activity.friend.nickname)
+                    } label: {
+                        Text(activity.friend.nickname)
+                            .font(.dsBody(13, weight: .semibold))
+                            .foregroundStyle(theme.fg)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Открыть профиль \(activity.friend.nickname)")
+                    .accessibilityIdentifier("social.friend.name.\(activity.friend.id)")
                     Text(latestNote)
                         .font(.dsMono(11))
                         .foregroundStyle(theme.fg3)

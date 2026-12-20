@@ -20,6 +20,7 @@ struct SocialView: View {
     @StateObject private var vm: SocialViewModel
     @State private var showsScrollTop = false
     @State private var topicScrollPositions: [String: Int] = [:]
+    @State private var publicProfileTarget: PublicProfileTarget?
 
     let onOpenAnime: (Int) -> Void
 
@@ -67,6 +68,20 @@ struct SocialView: View {
             guard let id = newId else { return }
             history.push(.socialTopic(id: id, title: socialNav.openedTopicTitle))
         }
+        .sheet(item: $publicProfileTarget) { target in
+            PublicProfileSheet(
+                userId: target.id,
+                initialNickname: target.nickname,
+                configuration: target.configuration,
+                repository: profileRepository,
+                onOpenAnime: { id in
+                    publicProfileTarget = nil
+                    onOpenAnime(id)
+                },
+                onClose: { publicProfileTarget = nil }
+            )
+            .appTheme(theme)
+        }
     }
 
     // MARK: - Topic detail
@@ -83,6 +98,7 @@ struct SocialView: View {
                     socialNav.closeTopic()
                     onOpenAnime(id)
                 },
+                onOpenUser: { id, nickname in openUserProfile(id: id, nickname: nickname) },
                 onTitleResolved: { id, title in
                     history.updateSocialTopicTitle(id: id, title: title)
                 }
@@ -99,6 +115,7 @@ struct SocialView: View {
                     socialNav.closeTopic()
                     onOpenAnime(animeId)
                 },
+                onOpenUser: { id, nickname in openUserProfile(id: id, nickname: nickname) },
                 onTitleResolved: { topicId, title in
                     history.updateSocialTopicTitle(id: topicId, title: title)
                 }
@@ -256,7 +273,13 @@ struct SocialView: View {
         } else {
             LazyVStack(alignment: .leading, spacing: 12) {
                 ForEach(vm.friendsActivity) { activity in
-                    FriendActivityCard(activity: activity, onOpenAnime: onOpenAnime)
+                    FriendActivityCard(
+                        activity: activity,
+                        onOpenAnime: onOpenAnime,
+                        onOpenUser: { id, nickname in
+                            openUserProfile(id: id, nickname: nickname)
+                        }
+                    )
                 }
             }
         }
@@ -328,6 +351,18 @@ struct SocialView: View {
 }
 
 extension SocialView {
+    private var profileRepository: ProfileRepository? {
+        #if DEBUG
+        if SocialFixture.enabled { return SocialFixture.repository }
+        #endif
+        return nil
+    }
+
+    private func openUserProfile(id: Int, nickname: String?) {
+        guard id > 0, let configuration = activeConfiguration else { return }
+        publicProfileTarget = PublicProfileTarget(id: id, nickname: nickname, configuration: configuration.withAccessToken(nil))
+    }
+
     // MARK: - Labels
 
     private func emptyTitle(for tab: SocialTab) -> String {
@@ -387,6 +422,12 @@ extension SocialView {
         guard let config = activeConfiguration else { return }
         switch socialNav.selectedTab {
         case .friends:
+            #if DEBUG
+            if SocialFixture.enabled {
+                await vm.reloadFriends(configuration: config, userId: SocialFixture.friendFeedUserId)
+                return
+            }
+            #endif
             guard let userId = auth.profile?.id else { return }
             await vm.reloadFriends(configuration: config, userId: userId)
         case .discussions, .reviews:
@@ -403,6 +444,14 @@ extension SocialView {
             guard let config = activeConfiguration else { return }
             switch socialNav.selectedTab {
             case .friends:
+                #if DEBUG
+                if SocialFixture.enabled {
+                    await vm.reloadFriends(
+                        configuration: config, userId: SocialFixture.friendFeedUserId, forceRefresh: true
+                    )
+                    return
+                }
+                #endif
                 guard let userId = auth.profile?.id else { return }
                 await vm.reloadFriends(configuration: config, userId: userId, forceRefresh: true)
             case .discussions, .reviews:
@@ -415,4 +464,10 @@ extension SocialView {
             }
         }
     }
+}
+
+private struct PublicProfileTarget: Identifiable {
+    let id: Int
+    let nickname: String?
+    let configuration: ShikimoriConfiguration
 }

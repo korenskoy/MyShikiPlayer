@@ -16,13 +16,53 @@ final class ProfileViewModel: ObservableObject {
     @Published private(set) var errorMessage: String?
 
     private let repository: ProfileRepository
+    private var loadGeneration = 0
 
-    init(repository: ProfileRepository = ProfileRepo.shared) {
-        self.repository = repository
+    init(repository: ProfileRepository? = nil) {
+        self.repository = repository ?? ProfileRepo.shared
     }
 
     func reload(configuration: ShikimoriConfiguration, userId: Int, forceRefresh: Bool = false) async {
-        if !forceRefresh, let cached = repository.cachedSnapshot(userId: userId, allowStale: true) {
+        await load(
+            configuration: configuration,
+            userId: userId,
+            forceRefresh: forceRefresh,
+            isPublic: false
+        )
+    }
+
+    /// Read-only profile for another user. Never forwards the owner's token;
+    /// access restrictions are reported as an unavailable profile.
+    func loadPublicProfile(
+        configuration: ShikimoriConfiguration,
+        userId: Int,
+        forceRefresh: Bool = false
+    ) async {
+        await load(
+            configuration: configuration.withAccessToken(nil),
+            userId: userId,
+            forceRefresh: forceRefresh,
+            isPublic: true
+        )
+    }
+
+    private func load(
+        configuration: ShikimoriConfiguration,
+        userId: Int,
+        forceRefresh: Bool,
+        isPublic: Bool
+    ) async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        defer {
+            if generation == loadGeneration { isLoading = false }
+        }
+        if profile?.id != userId {
+            profile = nil
+            favourites = []
+        }
+        if !forceRefresh, let cached = repository.cachedSnapshot(userId: userId, allowStale: true),
+           cached.profile.id == userId {
             apply(cached)
         } else {
             isLoading = true
@@ -34,13 +74,29 @@ final class ProfileViewModel: ObservableObject {
                 userId: userId,
                 forceRefresh: forceRefresh
             )
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            guard snap.profile.id == userId else { throw ProfileIdentityMismatch() }
             apply(snap)
         } catch {
-            if profile == nil {
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            if isPublic {
+                profile = nil
+                favourites = []
+                errorMessage = Self.publicErrorMessage(for: error)
+            } else if profile == nil {
                 errorMessage = error.localizedDescription
             }
         }
-        isLoading = false
+    }
+
+    private static func publicErrorMessage(for error: Error) -> String {
+        if error is ProfileIdentityMismatch { return "Профиль недоступен." }
+        if let apiError = error as? ShikimoriAPIError,
+           case let .httpStatus(code, _) = apiError,
+           code == 401 || code == 403 || code == 404 {
+            return "Профиль закрыт или недоступен."
+        }
+        return "Не удалось загрузить профиль."
     }
 
     private func apply(_ snap: ProfileRepo.Snapshot) {
@@ -82,4 +138,16 @@ final class ProfileViewModel: ObservableObject {
     var totalTitles: Int {
         statusBuckets.reduce(0) { $0 + $1.count }
     }
+
+    /// Approximate number of watched episodes. Shikimori's stats has no
+    /// ready-made counter — use completed * 12 as a rough estimate.
+    var totalWatchedEpisodes: Int {
+        let completed = statusBuckets.first { bucket in
+            let key = bucket.groupedId?.split(separator: ",").first.map(String.init) ?? bucket.name?.lowercased()
+            return key == "completed"
+        }?.count ?? 0
+        return completed * 12
+    }
 }
+
+private struct ProfileIdentityMismatch: Error {}
