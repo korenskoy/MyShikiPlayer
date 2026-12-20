@@ -22,6 +22,7 @@ struct AppShellView: View {
     @StateObject private var socialNav = SocialNavigationState()
     @State private var pendingSearchFocus = false
     @State private var searchOpenedDetailId: Int?
+    @State private var watchRequest: HomeWatchRequest?
     @State private var navigationEventsMonitor: Any?
     @AppStorage("app.theme") private var themeId: String = AppTheme.autoOtakuId
     @Environment(\.colorScheme) private var systemScheme
@@ -64,15 +65,17 @@ struct AppShellView: View {
                             shikimoriId: id,
                             onClose: closeDetails,
                             onOpenAnime: { nested in
-                                searchOpenedDetailId = nested.id
+                                openDetails(nested.id)
                             },
                             onOpenAnimeId: { id in
-                                searchOpenedDetailId = id
+                                openDetails(id)
                             },
                             onTitleResolved: { resolvedId, title in
                                 history.updateDetailTitle(shikimoriId: resolvedId, title: title)
                             },
-                            onOpenTopic: openSocialTopic(id:title:)
+                            onOpenTopic: openSocialTopic(id:title:),
+                            watchRequest: watchRequest,
+                            onWatchRequestConsumed: { watchRequest = nil }
                         )
                         // id-trigger: when id changes (opening a "Related" item)
                         // we recreate the View — otherwise the @StateObject VM
@@ -107,6 +110,7 @@ struct AppShellView: View {
         .onDisappear { removeNavigationEventsMonitor() }
         .onChange(of: navigation.selectedBranch) { _, newBranch in
             guard !history.isNavigating else { return }
+            watchRequest = nil
             searchOpenedDetailId = nil
             if newBranch != .social {
                 socialNav.closeTopic()
@@ -124,9 +128,20 @@ struct AppShellView: View {
 }
 
 private extension AppShellView {
+    func openDetails(_ id: Int) {
+        watchRequest = nil
+        searchOpenedDetailId = id
+    }
+
+    func openWatch(_ id: Int) {
+        watchRequest = HomeWatchRequest(shikimoriId: id, userId: auth.profile?.id)
+        searchOpenedDetailId = id
+    }
+
     func openSearch() {
         pendingSearchFocus = true
         history.performNavigation {
+            watchRequest = nil
             searchOpenedDetailId = nil
             socialNav.closeTopic()
             navigation.selectedBranch = .search
@@ -140,6 +155,7 @@ private extension AppShellView {
             return
         }
 
+        watchRequest = nil
         withAnimation(.easeInOut(duration: 0.2)) {
             searchOpenedDetailId = nil
         }
@@ -159,6 +175,7 @@ private extension AppShellView {
             + " was_topic_open=\(socialNav.isTopicOpen)"
         )
         history.performNavigation {
+            watchRequest = nil
             searchOpenedDetailId = nil
             navigation.selectedBranch = .social
             socialNav.restoreTopic(id: id, title: title)
@@ -184,6 +201,7 @@ private extension AppShellView {
         }
 
         if searchOpenedDetailId != nil {
+            watchRequest = nil
             searchOpenedDetailId = nil
         }
         navigation.selectedBranch = branch
@@ -217,6 +235,7 @@ private extension AppShellView {
     func applyHistoryStep(_ entry: NavigationHistoryStore.Entry?) {
         guard let entry else { return }
         pendingSearchFocus = false
+        watchRequest = nil
         history.performNavigation {
             switch entry {
             case .branch(let branch):
@@ -298,7 +317,8 @@ private extension AppShellView {
         case .home:
             HomeView(
                 auth: auth,
-                onOpenDetails: { id in searchOpenedDetailId = id },
+                onOpenDetails: { openDetails($0) },
+                onWatch: { openWatch($0) },
                 onOpenSchedule: { navigation.openOngoingsCalendar() }
             )
         case .catalog:
@@ -307,36 +327,36 @@ private extension AppShellView {
             OngoingsView(
                 auth: auth,
                 tab: $navigation.ongoingsTab,
-                onOpenDetails: { id in searchOpenedDetailId = id }
+                onOpenDetails: { openDetails($0) }
             )
         case .social:
             SocialView(
                 auth: auth,
                 socialNav: socialNav,
                 history: history,
-                onOpenAnime: { id in searchOpenedDetailId = id }
+                onOpenAnime: { openDetails($0) }
             )
         case .myLists:
             LibraryView(
                 auth: auth,
-                onOpenDetails: { id in searchOpenedDetailId = id }
+                onOpenDetails: { openDetails($0) }
             )
         case .history:
             HistoryView(
                 auth: auth,
-                onOpenDetails: { id in searchOpenedDetailId = id }
+                onOpenDetails: { openDetails($0) }
             )
         case .search:
             SearchView(
                 auth: auth,
                 focusRequested: $pendingSearchFocus,
                 isDetailVisible: searchOpenedDetailId != nil,
-                onOpenDetails: { id in searchOpenedDetailId = id }
+                onOpenDetails: { openDetails($0) }
             )
         case .profile:
             ProfileView(
                 auth: auth,
-                onOpenAnime: { id in searchOpenedDetailId = id },
+                onOpenAnime: { openDetails($0) },
                 onSignOut: { auth.signOut() }
             )
         }

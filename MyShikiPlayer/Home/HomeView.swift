@@ -12,10 +12,30 @@ import SwiftUI
 struct HomeView: View {
     @Environment(\.appTheme) private var theme
     @ObservedObject var auth: ShikimoriAuthController
-    @StateObject private var vm = HomeViewModel()
+    @StateObject private var vm: HomeViewModel
 
     let onOpenDetails: (Int) -> Void
+    let onWatch: (Int) -> Void
     let onOpenSchedule: () -> Void
+
+    init(
+        auth: ShikimoriAuthController,
+        onOpenDetails: @escaping (Int) -> Void,
+        onWatch: @escaping (Int) -> Void,
+        onOpenSchedule: @escaping () -> Void
+    ) {
+        self.auth = auth
+        self.onOpenDetails = onOpenDetails
+        self.onWatch = onWatch
+        self.onOpenSchedule = onOpenSchedule
+        #if DEBUG
+        if HomeFixture.enabled {
+            _vm = StateObject(wrappedValue: HomeViewModel(repository: HomeFixtureRepository()))
+            return
+        }
+        #endif
+        _vm = StateObject(wrappedValue: HomeViewModel())
+    }
 
     var body: some View {
         ScrollView {
@@ -23,7 +43,7 @@ struct HomeView: View {
                 if let hero = vm.featuredHero {
                     HomeHeroBillboard(
                         item: hero,
-                        onWatch: { onOpenDetails(hero.id) },
+                        onWatch: { onWatch(hero.id) },
                         onOpenDetails: { onOpenDetails(hero.id) }
                     )
                     .padding(.bottom, 4)
@@ -35,7 +55,11 @@ struct HomeView: View {
                     sectionHeader(title: "Продолжить просмотр", action: nil)
                     LazyVGrid(columns: cols(4), alignment: .leading, spacing: 14) {
                         ForEach(vm.continueWatching) { item in
-                            HomeContinueCard(item: item) { onOpenDetails(item.id) }
+                            HomeContinueCard(
+                                item: item,
+                                onOpenDetails: { onOpenDetails(item.id) },
+                                onWatch: { onWatch(item.id) }
+                            )
                         }
                     }
                 }
@@ -81,13 +105,18 @@ struct HomeView: View {
         }
         .background(theme.bg)
         .task(id: auth.profile?.id) {
+            #if DEBUG
+            if HomeFixture.enabled {
+                await vm.reload(configuration: .testing(), userId: auth.profile?.id)
+                return
+            }
+            #endif
             guard let config = auth.configuration else { return }
             await vm.reload(configuration: config, userId: auth.profile?.id)
         }
     }
 
     // MARK: - Helpers
-
 
     private func cols(_ count: Int) -> [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: count)

@@ -161,6 +161,48 @@ final class AnimeDetailsViewModel: ObservableObject {
     /// Skip a gap only when neither catalog offers that episode.
     var nextEpisodeToWatch: Int { translations.nextEpisode }
 
+    /// Target episode for Home's one-action "Watch": resume an unfinished
+    /// episode when a saved progress record belongs to this title, otherwise
+    /// continue from the card's next episode.
+    var homeWatchEpisode: Int {
+        if let progress = session.progressStore.progress(shikimoriId: shikimoriId),
+           progress.episode > userEpisodesWatched, progress.seconds > 1, isKnownEpisode(progress.episode) {
+            return progress.episode
+        }
+
+        return catalogEpisode ?? 1
+    }
+
+    func canAutoWatch(_ request: HomeWatchRequest, activeUserId: Int?) -> Bool {
+        guard request.shikimoriId == shikimoriId,
+              request.userId == currentUserId, request.userId == activeUserId,
+              detail != nil, !isAnons, userStatus?.lowercased() != "completed" else { return false }
+
+        return homeWatchEpisode > userEpisodesWatched && isKnownEpisode(homeWatchEpisode)
+    }
+
+    /// Aligns availability with the Home target episode, falling back to the
+    /// next playable episode when the saved one cannot be opened.
+    func prepareHomeWatchEpisode() -> Int? {
+        let episode = homeWatchEpisode
+        translations.updateAvailability(for: episode)
+        let target = translations.availability.canPlay(episode) ? episode : nextEpisodeToWatch
+        guard target >= episode, target > userEpisodesWatched, isKnownEpisode(target),
+              translations.availability.canPlay(target) else { return nil }
+
+        if target != episode { translations.updateAvailability(for: target) }
+        return target
+    }
+
+    private func isKnownEpisode(_ episode: Int) -> Bool {
+        if detail?.ongoing == true || detail?.status == "ongoing", let aired = detail?.episodesAired {
+            return episode <= aired
+        }
+
+        guard let total = detail?.episodes, total > 0 else { return true }
+        return episode <= total
+    }
+
     func canMarkWatched(upTo episode: Int) -> Bool {
         guard currentUserId != nil, !isUpdatingList, let detail, !isAnons, episode > userEpisodesWatched else { return false }
 

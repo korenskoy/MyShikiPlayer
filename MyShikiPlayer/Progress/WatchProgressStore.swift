@@ -18,13 +18,15 @@ final class WatchProgressStore: ObservableObject {
     @Published private(set) var recordsByTitle: [Int: ProgressRecord] = [:]
 
     private let defaultsKey = "watchProgressStore.records"
+    private let defaults: UserDefaults?
 
     /// A store is created per `PlaybackSession`, i.e. per player launch, so the
     /// cache-event subscription has to be torn down with it — otherwise every
     /// opened episode leaves another permanent block observer behind.
     private let cacheObservers = CacheObserverBag()
 
-    init() {
+    init(defaults: UserDefaults? = .standard) {
+        self.defaults = defaults
         restore()
         // Allow centralised wipes (sign-out / requires-reauth) to drop in-memory
         // resume positions without juggling shared instances. PersonalCacheCleaner
@@ -73,13 +75,13 @@ final class WatchProgressStore: ObservableObject {
     }
 
     private func restore() {
-        guard let data = UserDefaults.standard.data(forKey: defaultsKey) else { return }
+        guard let data = defaults?.data(forKey: defaultsKey) else { return }
         guard let decoded = try? JSONDecoder().decode([Int: ProgressRecord].self, from: data) else { return }
         recordsByTitle = decoded
     }
 
     private func persist() {
         guard let data = try? JSONEncoder().encode(recordsByTitle) else { return }
-        UserDefaults.standard.set(data, forKey: defaultsKey)
+        defaults?.set(data, forKey: defaultsKey)
     }
 }

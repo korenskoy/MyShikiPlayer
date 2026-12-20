@@ -110,6 +110,7 @@ struct HomeHeroBillboard: View {
                     icon: .play,
                     action: onWatch
                 )
+                .accessibilityIdentifier("home.hero.watch")
                 DSButton(
                     "Подробнее",
                     variant: .secondary,
@@ -117,6 +118,7 @@ struct HomeHeroBillboard: View {
                     icon: .info,
                     action: onOpenDetails
                 )
+                .accessibilityIdentifier("home.hero.details")
             }
             .padding(.top, 6)
         }

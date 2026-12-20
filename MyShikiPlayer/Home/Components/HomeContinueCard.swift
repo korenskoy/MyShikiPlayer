@@ -2,8 +2,7 @@
 //  HomeContinueCard.swift
 //  MyShikiPlayer
 //
-//  "Continue watching" card: 16:9 poster, episode badge + play circle
-//  over a dim overlay, title + note + progress bar.
+//  The poster opens details. The separate watch button resumes playback.
 //
 
 import SwiftUI
@@ -11,38 +10,55 @@ import SwiftUI
 struct HomeContinueCard: View {
     @Environment(\.appTheme) private var theme
     let item: HomeContinueItem
-    let onTap: () -> Void
+    let onOpenDetails: () -> Void
+    let onWatch: () -> Void
 
     var body: some View {
-        Button(action: onTap) {
-            VStack(alignment: .leading, spacing: 0) {
-                posterArea
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(displayTitle)
-                        .font(.dsBody(13, weight: .semibold))
-                        .foregroundStyle(theme.fg)
-                        .lineLimit(1)
-                    Text(footerMeta)
-                        .font(.dsMono(10))
-                        .foregroundStyle(theme.fg3)
-                        .lineLimit(1)
-                    DSProgressBar(value: item.progress, height: 3)
-                        .padding(.top, 2)
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: onOpenDetails) {
+                VStack(alignment: .leading, spacing: 0) {
+                    posterArea
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(displayTitle)
+                            .font(.dsBody(13, weight: .semibold))
+                            .foregroundStyle(theme.fg)
+                            .lineLimit(1)
+                        Text(footerMeta)
+                            .font(.dsMono(10))
+                            .foregroundStyle(theme.fg3)
+                            .lineLimit(1)
+                        DSProgressBar(value: item.progress, height: 3)
+                            .padding(.top, 2)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(theme.card)
                 }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(theme.card)
+                .contentShape(Rectangle())
             }
-            // Single clip — so the poster on top is clipped with the same radius
-            // as the border below. Without this the image leaks past the stroke.
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(theme.line, lineWidth: 1)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("home.continue.details.\(item.id)")
+
+            DSButton(
+                "Смотреть",
+                variant: .primary,
+                size: .small,
+                icon: .play,
+                fullWidth: true,
+                action: onWatch
             )
-            .contentShape(Rectangle())
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
+            .background(theme.card)
+            .accessibilityIdentifier("home.continue.watch.\(item.id)")
         }
-        .buttonStyle(.plain)
+        // Single clip — so the poster on top is clipped with the same radius
+        // as the border below. Without this the image leaks past the stroke.
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(theme.line, lineWidth: 1)
+        )
     }
 
     private var posterArea: some View {
@@ -53,13 +69,6 @@ struct HomeContinueCard: View {
                 startPoint: .bottom,
                 endPoint: .top
             )
-            Circle()
-                .fill(theme.accent)
-                .frame(width: 42, height: 42)
-            DSIcon(name: .play, size: 16, weight: .bold)
-                .foregroundStyle(theme.mode == .dark ? Color(hex: 0x0B0A0D) : Color.white)
-                .offset(x: 1)
-
             VStack {
                 HStack {
                     Text("ЭП. \(item.episodesWatched + 1)")

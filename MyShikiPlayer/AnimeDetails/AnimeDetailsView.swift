@@ -22,6 +22,7 @@ struct AnimeDetailsView: View {
     @State private var episodeJump: EpisodeJump?
     @State private var showTranslations = false
     @State private var pendingMarkEpisode: (from: Int, to: Int)?
+    @State private var consumedWatchRequestId: UUID?
 
     let onClose: () -> Void
     let onOpenAnime: (AnimeListItem) -> Void
@@ -30,6 +31,8 @@ struct AnimeDetailsView: View {
     /// Opens the title's Shikimori discussion topic inside the in-app Social
     /// screen. Nil when the host does not wire navigation (e.g. previews).
     let onOpenTopic: ((Int, String?) -> Void)?
+    let watchRequest: HomeWatchRequest?
+    let onWatchRequestConsumed: () -> Void
     private let suppliedUserId: Int?
     private var editorUserId: Int? { suppliedUserId ?? auth.profile?.id }
 
@@ -44,7 +47,9 @@ struct AnimeDetailsView: View {
         onTitleResolved: ((Int, String) -> Void)? = nil,
         onOpenTopic: ((Int, String?) -> Void)? = nil,
         currentUserId: Int? = nil,
-        mutations: UserRateMutating? = nil
+        mutations: UserRateMutating? = nil,
+        watchRequest: HomeWatchRequest? = nil,
+        onWatchRequestConsumed: @escaping () -> Void = {}
     ) {
         self.auth = auth
         suppliedUserId = currentUserId
@@ -53,6 +58,8 @@ struct AnimeDetailsView: View {
         self.onOpenAnimeId = onOpenAnimeId
         self.onTitleResolved = onTitleResolved
         self.onOpenTopic = onOpenTopic
+        self.watchRequest = watchRequest
+        self.onWatchRequestConsumed = onWatchRequestConsumed
         let service = mutations ?? UserRateMutationService.shared
         _vm = StateObject(wrappedValue: AnimeDetailsViewModel(
             shikimoriId: shikimoriId,
@@ -113,7 +120,10 @@ struct AnimeDetailsView: View {
 
             ImageLightbox(urls: screenshotOriginalURLs, selectedIndex: $lightboxIndex)
         }
-        .task { await vm.load() }
+        .task {
+            await vm.load()
+            await handleWatchRequestIfNeeded()
+        }
         .alert(
             "Отметить просмотр?",
             isPresented: Binding(
@@ -144,7 +154,8 @@ struct AnimeDetailsView: View {
                 await client.preloadSeries(animeId: vm.shikimoriId)
             }
         }
-        .task(id: vm.translations.includesAnime365 ? vm.catalogEpisode : nil) {
+        .task(id: watchRequest == nil && vm.translations.includesAnime365 ? vm.catalogEpisode : nil) {
+            guard watchRequest == nil else { return }
             if let episode = vm.catalogEpisode { await vm.translations.load(episode) }
         }
         .modifier(TranslationPrompts(playback: vm.playback, auth: auth, onStarted: showPlayer))
@@ -385,6 +396,25 @@ struct AnimeDetailsView: View {
 // MARK: - Actions
 
 extension AnimeDetailsView {
+    private func handleWatchRequestIfNeeded() async {
+        guard !Task.isCancelled, let request = watchRequest, request.id != consumedWatchRequestId else { return }
+        consumedWatchRequestId = request.id
+        defer { if !Task.isCancelled { onWatchRequestConsumed() } }
+
+        guard vm.canAutoWatch(request, activeUserId: editorUserId) else { return }
+
+        await vm.translations.subscription.refresh()
+        let episode = vm.homeWatchEpisode
+        if vm.translations.includesAnime365 {
+            await vm.translations.load(episode)
+        }
+
+        guard !Task.isCancelled, vm.canAutoWatch(request, activeUserId: editorUserId),
+              let target = vm.prepareHomeWatchEpisode() else { return }
+
+        openEpisode(target)
+    }
+
     private func openEpisode(_ episode: Int) {
         guard !vm.isAnons, !vm.isPreparingPlayback else { return }
         vm.playback.watch(episode, availability: vm.episodeAvailability)
