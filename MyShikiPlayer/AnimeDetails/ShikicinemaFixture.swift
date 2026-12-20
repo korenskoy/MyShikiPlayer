@@ -214,6 +214,24 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     let related = arguments.contains("-similar-ui-test") || fallbackRelated ? [Self.relatedItem] : []
     let relatedSource: AnimeDetailRepo.RelatedSource = fallbackRelated ? .genre : .similar
     let relatedFixture = arguments.contains("-related-ui-test")
+    let franchiseFixture = arguments.contains("-franchise-ui-test")
+    let franchiseItems: [AnimeListItem]
+    if franchiseFixture {
+      franchiseItems = [Self.franchisePart2, Self.franchiseSide, Self.franchisePart3]
+    } else if relatedFixture {
+      franchiseItems = [Self.relatedItem]
+    } else {
+      franchiseItems = []
+    }
+    let franchiseRelations: [Int: String]
+    if franchiseFixture {
+      franchiseRelations = [201: "Продолжение", 202: "Ответвление", 203: "Продолжение"]
+    } else if relatedFixture {
+      franchiseRelations = [201: "Продолжение"]
+    } else {
+      franchiseRelations = [:]
+    }
+    let relatedManga = relatedFixture || franchiseFixture ? [Self.relatedMangaItem] : []
     let screenshots = arguments.contains("-screenshots-ui-test") ? [
       AnimeScreenshotREST(
         original: "https://fixture.test/shot1-original.png",
@@ -229,11 +247,11 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     return AnimeDetailRepo.Snapshot(
       detail: detail, stats: nil, kodikCatalog: catalog, screenshots: screenshots, videos: previews,
       related: related,
-      franchiseItems: relatedFixture ? [Self.relatedItem] : [],
+      franchiseItems: franchiseItems,
       relatedSource: relatedSource,
       kodikFailed: failed,
-      franchiseRelations: relatedFixture ? [201: "Продолжение"] : [:],
-      relatedManga: relatedFixture ? [Self.relatedMangaItem] : []
+      franchiseRelations: franchiseRelations,
+      relatedManga: relatedManga
     )
   }
 
@@ -306,6 +324,52 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
 
     return Anime365Catalog.Episode(count: 3, entries: episode <= 3 ? entries : [])
   }
+}
+
+extension ShikicinemaFixture {
+  @MainActor static func loadFranchise(animeId: Int) async throws -> AnimeFranchiseREST? {
+    let arguments = ProcessInfo.processInfo.arguments
+    guard arguments.contains("-franchise-ui-test") else {
+      return (enabled || LibraryFixture.detailsEnabled)
+        ? AnimeFranchiseREST(currentId: animeId, links: [], nodes: []) : nil
+    }
+    if arguments.contains("-franchise-error-ui-test") {
+      throw URLError(.notConnectedToInternet)
+    }
+    let current = AnimeListItem(
+      id: animeId, name: "Offline", russian: "Тестовый сериал", image: nil, url: nil,
+      kind: "tv", score: "7.5", status: "released", episodes: 12, episodesAired: 12,
+      airedOn: "2020-01-01", releasedOn: "2020-01-01"
+    )
+    return AnimeFranchiseREST(
+      currentId: animeId,
+      links: [
+        AnimeFranchiseLinkREST(sourceId: animeId, targetId: 201, relation: "sequel"),
+        AnimeFranchiseLinkREST(sourceId: 201, targetId: animeId, relation: "prequel"),
+        AnimeFranchiseLinkREST(sourceId: 201, targetId: 203, relation: "sequel"),
+        AnimeFranchiseLinkREST(sourceId: animeId, targetId: 202, relation: "side story"),
+      ],
+      nodes: [current, Self.franchisePart2, Self.franchiseSide, Self.franchisePart3]
+    )
+  }
+
+  fileprivate static let franchisePart2 = AnimeListItem(
+    id: 201, name: "Main Line 2", russian: "Основная линия 2", image: nil, url: nil,
+    kind: "tv", score: "8.0", status: "released", episodes: 12, episodesAired: 12,
+    airedOn: "2021-01-01", releasedOn: "2021-01-01"
+  )
+
+  fileprivate static let franchiseSide = AnimeListItem(
+    id: 202, name: "Side Story", russian: "Побочная ветка", image: nil, url: nil,
+    kind: "special", score: "7.0", status: "released", episodes: 1, episodesAired: 1,
+    airedOn: "2021-06-01", releasedOn: "2021-06-01"
+  )
+
+  fileprivate static let franchisePart3 = AnimeListItem(
+    id: 203, name: "Main Line 3", russian: "Основная линия 3", image: nil, url: nil,
+    kind: "tv", score: "8.2", status: "released", episodes: 12, episodesAired: 12,
+    airedOn: "2022-01-01", releasedOn: "2022-01-01"
+  )
 }
 
 struct ShikicinemaFixtureHost: View {

@@ -394,22 +394,21 @@ extension AnimeDetailsView {
             if !vm.franchiseItems.isEmpty || !vm.relatedManga.isEmpty {
                 DetailsSectionHeader(
                     title: "Франшиза",
-                    action: franchiseItemCount > 1 ? "\(franchiseItemCount) шт." : nil
+                    action: franchiseItemCount > 1 ? "\(franchiseItemCount) шт." : nil,
+                    titleAccessibilityIdentifier: "details.franchise.header"
                 )
-                if !vm.franchiseItems.isEmpty {
-                    SimilarSection(
-                        items: vm.franchiseItems,
-                        limit: vm.franchiseItems.count,
-                        onOpen: onOpenAnime,
-                        relationLabels: vm.franchiseRelations,
-                        onSetStatus: relatedStatusAction,
-                        isStatusUpdating: vm.isUpdatingRelatedStatus
-                    )
-                }
-                if !vm.relatedManga.isEmpty {
-                    RelatedMangaLinks(items: vm.relatedManga, configuration: configuration)
-                        .padding(.top, vm.franchiseItems.isEmpty ? 0 : 12)
-                }
+                AnimeFranchiseSection(
+                    animeId: vm.shikimoriId,
+                    currentTitle: vm.title,
+                    configuration: configuration,
+                    items: vm.franchiseItems,
+                    relationLabels: vm.franchiseRelations,
+                    relatedManga: vm.relatedManga,
+                    onOpen: onOpenAnime,
+                    onSetStatus: relatedStatusAction,
+                    isStatusUpdating: vm.isUpdatingRelatedStatus
+                )
+                .id(vm.shikimoriId)
             }
 
             if !vm.related.isEmpty {

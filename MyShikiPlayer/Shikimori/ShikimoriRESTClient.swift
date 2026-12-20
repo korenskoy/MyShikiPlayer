@@ -429,6 +429,10 @@ extension ShikimoriRESTClient {
         try await getRolesData("api/characters/\(id)")
     }
 
+    func animeFranchise(id: Int) async throws -> AnimeFranchiseREST {
+        try await getRolesData("api/animes/\(id)/franchise")
+    }
+
     private func getRolesData<Value: Decodable>(_ path: String) async throws -> Value {
         let url = apiBase.appendingPathComponent(path)
         let (data, response) = try await http.jsonRequest(url: url, method: "GET")
