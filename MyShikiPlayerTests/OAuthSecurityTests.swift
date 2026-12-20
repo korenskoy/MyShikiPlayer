@@ -62,6 +62,19 @@ struct OAuthPKCETests {
         #expect(value("code_verifier") == nil)
     }
 
+    @Test func defaultAuthorizeURLDoesNotRequestMessagesScope() throws {
+        // GET /api/users/:id/unread_messages requires the `messages` OAuth scope.
+        let url = try ShikimoriOAuthBrowserLogin.buildAuthorizeURL(
+            configuration: .testing(),
+            pkce: OAuthPKCE.generate()
+        )
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let scopes = items.filter { $0.name == "scope" }
+        try #require(scopes.count == 1)
+        let value = try #require(scopes.first?.value)
+        #expect(Set(value.split(separator: " ")) == ["user_rates", "topics", "comments"])
+    }
+
     @Test func maskedLogStringHidesStateAndChallenge() throws {
         let pkce = OAuthPKCE.generate()
         let url = try ShikimoriOAuthBrowserLogin.buildAuthorizeURL(

@@ -54,7 +54,7 @@ enum ShikimoriOAuthBrowserLogin {
 
     nonisolated static func buildAuthorizeURL(
         configuration: ShikimoriConfiguration,
-        scopes: [String],
+        scopes: [String] = ["user_rates", "topics", "comments"],
         pkce: OAuthPKCE
     ) throws -> URL {
         let base = configuration.oauthBaseURL.appendingPathComponent("oauth/authorize")
@@ -118,13 +118,12 @@ enum ShikimoriOAuthBrowserLogin {
     /// (write-endpoints that need topics / comments).
     static func openAuthorizePage(
         configuration: ShikimoriConfiguration,
-        pkce: OAuthPKCE,
-        scopes: [String] = ["user_rates", "topics", "comments"]
+        pkce: OAuthPKCE
     ) throws {
         guard callbackScheme(from: configuration.redirectURI) != nil else {
             throw ShikimoriOAuthBrowserLoginError.missingCallbackScheme
         }
-        let authorizeURL = try buildAuthorizeURL(configuration: configuration, scopes: scopes, pkce: pkce)
+        let authorizeURL = try buildAuthorizeURL(configuration: configuration, pkce: pkce)
         NetworkLogStore.shared.logOAuthEvent("open_browser \(maskedOAuthURLString(authorizeURL))")
         guard NSWorkspace.shared.open(authorizeURL) else {
             NetworkLogStore.shared.logOAuthEvent("open_browser_failed")
