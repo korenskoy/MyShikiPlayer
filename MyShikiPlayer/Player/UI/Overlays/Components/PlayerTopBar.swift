@@ -13,6 +13,8 @@ struct PlayerTopBar: View {
     let episodeNumber: Int
     let title: String
     let isAlwaysOnTop: Bool
+    let shareContent: PlayerShareContent?
+    let shareCurrentTime: () -> Double
     let onBack: () -> Void
     let onToggleAlwaysOnTop: () -> Void
 
@@ -43,11 +45,12 @@ struct PlayerTopBar: View {
             }
             .frame(maxWidth: .infinity)
 
-            // Right-side action: keep player window always on top.
+            // Share and pin controls.
             // Width matches the left "Back" button block so the heading
             // stays visually centered.
             HStack(spacing: 6) {
                 Spacer(minLength: 0)
+                PlayerShareMenu(content: shareContent, currentTime: shareCurrentTime)
                 Button(action: onToggleAlwaysOnTop) {
                     DSIcon(
                         name: isAlwaysOnTop ? .pinFill : .pin,

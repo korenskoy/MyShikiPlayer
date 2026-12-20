@@ -17,6 +17,7 @@ struct ClassicPlayerOverlay: View {
 
     let isVisible: Bool
     let isAlwaysOnTop: Bool
+    let shareContent: PlayerShareContent?
     let onRequestClose: () -> Void
     let onToggleAlwaysOnTop: () -> Void
 
@@ -76,6 +77,8 @@ struct ClassicPlayerOverlay: View {
                     episodeNumber: episode,
                     title: title,
                     isAlwaysOnTop: isAlwaysOnTop,
+                    shareContent: shareContent,
+                    shareCurrentTime: { engine.currentTime },
                     onBack: onRequestClose,
                     onToggleAlwaysOnTop: onToggleAlwaysOnTop
                 )

@@ -64,6 +64,11 @@ struct PlayerView: View {
                 engine: session.engine,
                 isVisible: isOverlayVisible,
                 isAlwaysOnTop: alwaysOnTop,
+                shareContent: PlayerShareContent(
+                    shikimoriId: session.currentShikimoriId,
+                    episode: session.selectedSource?.episode,
+                    configuration: auth.configuration
+                ),
                 onRequestClose: requestClose,
                 onToggleAlwaysOnTop: { alwaysOnTop.toggle() }
             )
