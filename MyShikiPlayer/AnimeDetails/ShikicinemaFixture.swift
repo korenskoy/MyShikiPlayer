@@ -44,6 +44,39 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     )
   }()
 
+  @MainActor private static var externalLinksAttempted = false
+
+  @MainActor static func loadExternalLinks(animeId: Int) async throws -> [AnimeExternalLinkREST]? {
+    let arguments = ProcessInfo.processInfo.arguments
+    guard arguments.contains("-external-links-ui-test") else { return nil }
+    if arguments.contains("-external-links-empty-ui-test") { return [] }
+    if arguments.contains("-external-links-error-ui-test") {
+      throw URLError(.notConnectedToInternet)
+    }
+    if arguments.contains("-external-links-retry-ui-test"), !externalLinksAttempted {
+      externalLinksAttempted = true
+      throw URLError(.notConnectedToInternet)
+    }
+    return [
+      AnimeExternalLinkREST(
+        id: 1, kind: "wikipedia", url: "https://ru.wikipedia.org/wiki/Offline",
+        entryId: animeId, entryType: "Anime"
+      ),
+      AnimeExternalLinkREST(
+        id: 2, kind: "wikipedia", url: "https://en.wikipedia.org/wiki/Offline",
+        entryId: animeId, entryType: "Anime"
+      ),
+      AnimeExternalLinkREST(
+        id: 3, kind: "official_site", url: "https://www.example.com/offline",
+        entryId: animeId, entryType: "Anime"
+      ),
+      AnimeExternalLinkREST(
+        id: 4, kind: "official_site", url: "https://www.example.com/offline/",
+        entryId: animeId, entryType: "Anime"
+      ),
+    ]
+  }
+
   @MainActor static func validate(_ option: TranslationOption) async throws {
     guard option.provider == .anime365 else { return }
     guard let token = anime365Access.load(), try await anime365Access.hasSubscription(token) else {

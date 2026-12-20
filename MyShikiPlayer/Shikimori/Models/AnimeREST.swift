@@ -60,6 +60,14 @@ struct AnimeRelatedMangaREST: Codable, Sendable, Equatable {
     let kind: String?
 }
 
+struct AnimeExternalLinkREST: Codable, Sendable, Equatable {
+    let id: Int?
+    let kind: String?
+    let url: String?
+    let entryId: Int?
+    let entryType: String?
+}
+
 struct RelatedMangaItem: Codable, Sendable, Equatable, Identifiable {
     let id: Int
     let displayTitle: String

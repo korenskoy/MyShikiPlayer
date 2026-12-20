@@ -133,6 +133,18 @@ final class ShikimoriRESTClient: Sendable {
         }
     }
 
+    /// External sites linked to a title (official site, Wikipedia, databases, social).
+    func animeExternalLinks(id: Int) async throws -> [AnimeExternalLinkREST] {
+        let url = apiBase.appendingPathComponent("api/animes/\(id)/external_links")
+        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
+        try Self.throwIfNeeded(httpResp, data: data)
+        do {
+            return try Self.restDecoder.decode([AnimeExternalLinkREST].self, from: data)
+        } catch {
+            throw ShikimoriAPIError.decoding(underlying: error, body: data)
+        }
+    }
+
     /// Full user profile (stats, common_info, etc.).
     func userProfile(id: Int) async throws -> UserProfile {
         let url = apiBase.appendingPathComponent("api/users/\(id)")

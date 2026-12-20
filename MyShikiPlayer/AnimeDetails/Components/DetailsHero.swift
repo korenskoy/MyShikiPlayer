@@ -22,6 +22,7 @@ struct DetailsHero: View {
     let onOpenCatalogFilter: (CatalogQuickFilter) -> Void
     let statusButton: AnyView
     let studioButton: AnyView
+    let externalLinksButton: AnyView
     @Binding var linkCopiedFlash: Bool
 
     var body: some View {
@@ -30,7 +31,7 @@ struct DetailsHero: View {
             gradient
             content
         }
-        .frame(height: 440)
+        .frame(minHeight: 440)
         .clipped()
         .overlay(alignment: .bottom) {
             Rectangle()
@@ -218,7 +219,7 @@ struct DetailsHero: View {
     }
 
     private var actionsRow: some View {
-        HStack(spacing: 10) {
+        FlowLayout(spacing: 10, runSpacing: 10) {
             if !vm.isAnons {
                 if vm.canWatch {
                     DSButton(
@@ -242,6 +243,14 @@ struct DetailsHero: View {
             if !vm.isAnons && vm.hasTranslationPicker {
                 studioButton
             }
+
+            secondaryActions
+        }
+    }
+
+    private var secondaryActions: some View {
+        HStack(spacing: 10) {
+            externalLinksButton
 
             iconButton(
                 name: .heart,

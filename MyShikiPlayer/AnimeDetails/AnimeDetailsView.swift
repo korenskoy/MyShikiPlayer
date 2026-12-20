@@ -111,6 +111,9 @@ struct AnimeDetailsView: View {
                         onOpenCatalogFilter: { quickFilter = $0 },
                         statusButton: AnyView(statusButton),
                         studioButton: AnyView(studioButton),
+                        externalLinksButton: AnyView(ExternalLinksButton(
+                            animeId: vm.shikimoriId, configuration: configuration
+                        ).id(vm.shikimoriId)),
                         linkCopiedFlash: $linkCopiedFlash
                     )
 
