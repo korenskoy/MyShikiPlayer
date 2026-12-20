@@ -38,5 +38,6 @@ struct SocialTabBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("social.tab.\(tab.rawValue)")
     }
 }

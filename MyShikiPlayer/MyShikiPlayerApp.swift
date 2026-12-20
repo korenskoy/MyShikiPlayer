@@ -29,6 +29,10 @@ struct MyShikiPlayerApp: App {
                 PlayerCompactFixtureHost(auth: shikimoriAuth)
                 .frame(minWidth: 360, minHeight: 220)
                 .appTheme(.midnight)
+            } else if SocialFixture.enabled {
+                SocialFixtureHost(auth: shikimoriAuth)
+                .frame(minWidth: 1180, minHeight: 720)
+                .appTheme(.midnight)
             } else if HomeFixture.enabled {
                 HomeFixtureHost(auth: shikimoriAuth)
                 .frame(minWidth: 1180, minHeight: 720)

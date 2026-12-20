@@ -73,10 +73,10 @@ final class TopicDetailViewModel: ObservableObject {
         return Int(ceil(Double(total) / Double(pageSize)))
     }
 
-    init(topicId: Int, seed: Topic? = nil, repository: SocialRepository = SocialRepo.shared) {
+    init(topicId: Int, seed: Topic? = nil, repository: SocialRepository? = nil) {
         self.topicId = topicId
         self.topic = seed
-        self.repository = repository
+        self.repository = repository ?? SocialRepo.shared
         // Seed body, when present, is the same shape as a fetched topic.
         if seed != nil { Task { await refreshTopicSegments() } }
     }

@@ -14,6 +14,7 @@ import Combine
 @MainActor
 final class SocialNavigationState: ObservableObject {
     @Published var selectedTab: SocialTab = .friends
+    @Published var discussionSection: DiscussionSection = .animanga
 
     /// Fully-loaded `Topic` from the feed card, when the user opens it
     /// directly. Restored from history (where we only have `id`+`title`)

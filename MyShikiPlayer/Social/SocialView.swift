@@ -17,14 +17,34 @@ struct SocialView: View {
     @ObservedObject var auth: ShikimoriAuthController
     @ObservedObject var socialNav: SocialNavigationState
     @ObservedObject var history: NavigationHistoryStore
-    @StateObject private var vm = SocialViewModel()
+    @StateObject private var vm: SocialViewModel
     @State private var showsScrollTop = false
+    @State private var topicScrollPositions: [String: Int] = [:]
 
     let onOpenAnime: (Int) -> Void
 
+    init(
+        auth: ShikimoriAuthController,
+        socialNav: SocialNavigationState,
+        history: NavigationHistoryStore,
+        onOpenAnime: @escaping (Int) -> Void
+    ) {
+        self.auth = auth
+        self.socialNav = socialNav
+        self.history = history
+        self.onOpenAnime = onOpenAnime
+        #if DEBUG
+        if SocialFixture.enabled {
+            _vm = StateObject(wrappedValue: SocialViewModel(repository: SocialFixture.repository))
+            return
+        }
+        #endif
+        _vm = StateObject(wrappedValue: SocialViewModel())
+    }
+
     var body: some View {
         Group {
-            if socialNav.isTopicOpen, let config = auth.configuration {
+            if socialNav.isTopicOpen, let config = activeConfiguration {
                 topicDetail(config: config)
             } else {
                 feedView
@@ -38,6 +58,9 @@ struct SocialView: View {
             Task { await loadActiveTab() }
             guard !history.isNavigating else { return }
             history.push(.socialTab(newTab))
+        }
+        .onChange(of: socialNav.discussionSection) { _, _ in
+            Task { await loadActiveTab() }
         }
         .onChange(of: socialNav.openedTopicId) { _, newId in
             guard !history.isNavigating else { return }
@@ -54,6 +77,7 @@ struct SocialView: View {
             TopicDetailView(
                 configuration: config,
                 topic: seed,
+                repository: vm.repository,
                 onClose: { socialNav.closeTopic() },
                 onOpenAnime: { id in
                     socialNav.closeTopic()
@@ -69,6 +93,7 @@ struct SocialView: View {
                 configuration: config,
                 topicId: id,
                 title: socialNav.restoredTopicTitle,
+                repository: vm.repository,
                 onClose: { socialNav.closeTopic() },
                 onOpenAnime: { animeId in
                     socialNav.closeTopic()
@@ -93,7 +118,11 @@ struct SocialView: View {
                     header
                     SocialTabBar(selected: $socialNav.selectedTab)
                         .padding(.top, 18)
-                        .padding(.bottom, 16)
+                        .padding(.bottom, socialNav.selectedTab == .discussions ? 12 : 16)
+                    if socialNav.selectedTab == .discussions {
+                        SocialForumSectionMenu(selected: $socialNav.discussionSection)
+                            .padding(.bottom, 16)
+                    }
                     tabContent
                     Spacer(minLength: 48)
                 }
@@ -102,6 +131,8 @@ struct SocialView: View {
                 .frame(maxWidth: 820)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .scrollPosition(id: activeTopicScrollBinding, anchor: .top)
+            .id(activeFeedKey)
             .onScrollGeometryChange(for: CGFloat.self) { geo in
                 geo.contentOffset.y
             } action: { _, newOffset in
@@ -130,6 +161,32 @@ struct SocialView: View {
     }
 
     private static let feedTopAnchor = "social.feed.top"
+
+    private var activeFeedKey: String {
+        switch socialNav.selectedTab {
+        case .friends:     return "friends"
+        case .discussions: return socialNav.discussionSection.forum
+        case .reviews:     return SocialTab.reviews.forum ?? "critiques"
+        }
+    }
+
+    private var activeTopicScrollBinding: Binding<Int?> {
+        let key = activeFeedKey
+        return Binding(
+            get: { topicScrollPositions[key] },
+            set: { newValue in
+                guard activeFeedKey == key, !socialNav.isTopicOpen else { return }
+                topicScrollPositions[key] = newValue
+            }
+        )
+    }
+
+    private var activeConfiguration: ShikimoriConfiguration? {
+        #if DEBUG
+        if SocialFixture.enabled { return .testing() }
+        #endif
+        return auth.configuration
+    }
 
     // MARK: - Header
 
@@ -169,9 +226,16 @@ struct SocialView: View {
     @ViewBuilder
     private var tabContent: some View {
         switch socialNav.selectedTab {
-        case .friends:     friendsContent
-        case .discussions: forumContent(state: vm.discussions, tab: .discussions)
-        case .reviews:     forumContent(state: vm.reviews, tab: .reviews)
+        case .friends:
+            friendsContent
+        case .discussions:
+            forumContent(
+                state: vm.discussionState(for: socialNav.discussionSection),
+                tab: .discussions,
+                section: socialNav.discussionSection
+            )
+        case .reviews:
+            forumContent(state: vm.reviews, tab: .reviews)
         }
     }
 
@@ -199,7 +263,11 @@ struct SocialView: View {
     }
 
     @ViewBuilder
-    private func forumContent(state: ForumFeedState, tab: SocialTab) -> some View {
+    private func forumContent(
+        state: ForumFeedState,
+        tab: SocialTab,
+        section: DiscussionSection = .animanga
+    ) -> some View {
         if state.topics.isEmpty {
             if state.isLoading {
                 centeredSpinner
@@ -215,13 +283,18 @@ struct SocialView: View {
                 ForEach(state.topics, id: \.id) { topic in
                     TopicCard(topic: topic) { socialNav.openTopic(topic) }
                 }
-                loadMoreFooter(state: state, tab: tab)
+                loadMoreFooter(state: state, tab: tab, section: section)
             }
+            .scrollTargetLayout()
         }
     }
 
     @ViewBuilder
-    private func loadMoreFooter(state: ForumFeedState, tab: SocialTab) -> some View {
+    private func loadMoreFooter(
+        state: ForumFeedState,
+        tab: SocialTab,
+        section: DiscussionSection = .animanga
+    ) -> some View {
         if state.isLoadingMore {
             HStack {
                 Spacer()
@@ -232,8 +305,8 @@ struct SocialView: View {
         } else if state.canLoadMore {
             Button {
                 Task {
-                    guard let config = auth.configuration else { return }
-                    await vm.loadMoreForumFeed(configuration: config, tab: tab)
+                    guard let config = activeConfiguration else { return }
+                    await vm.loadMoreForumFeed(configuration: config, tab: tab, section: section)
                 }
             } label: {
                 Text("Загрузить ещё")
@@ -252,7 +325,9 @@ struct SocialView: View {
             .padding(.top, 6)
         }
     }
+}
 
+extension SocialView {
     // MARK: - Labels
 
     private func emptyTitle(for tab: SocialTab) -> String {
@@ -309,25 +384,34 @@ struct SocialView: View {
     // MARK: - Load helpers
 
     private func loadActiveTab() async {
-        guard let config = auth.configuration else { return }
+        guard let config = activeConfiguration else { return }
         switch socialNav.selectedTab {
         case .friends:
             guard let userId = auth.profile?.id else { return }
             await vm.reloadFriends(configuration: config, userId: userId)
         case .discussions, .reviews:
-            await vm.reloadForumFeed(configuration: config, tab: socialNav.selectedTab)
+            await vm.loadForumFeedIfNeeded(
+                configuration: config,
+                tab: socialNav.selectedTab,
+                section: socialNav.discussionSection
+            )
         }
     }
 
     private func refreshActiveTab() {
         Task {
-            guard let config = auth.configuration else { return }
+            guard let config = activeConfiguration else { return }
             switch socialNav.selectedTab {
             case .friends:
                 guard let userId = auth.profile?.id else { return }
                 await vm.reloadFriends(configuration: config, userId: userId, forceRefresh: true)
             case .discussions, .reviews:
-                await vm.reloadForumFeed(configuration: config, tab: socialNav.selectedTab, forceRefresh: true)
+                await vm.reloadForumFeed(
+                    configuration: config,
+                    tab: socialNav.selectedTab,
+                    section: socialNav.discussionSection,
+                    forceRefresh: true
+                )
             }
         }
     }

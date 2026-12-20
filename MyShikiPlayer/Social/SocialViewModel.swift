@@ -33,8 +33,25 @@ enum SocialTab: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+/// Sections of the Discussions tab. Each one is a separate Shikimori forum
+/// with its own feed cache, pagination and scroll position.
+enum DiscussionSection: String, CaseIterable, Identifiable, Codable {
+    case animanga
+    case news
+    case articles
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .animanga: return "Аниме и манга"
+        case .news:     return "Новости"
+        case .articles: return "Статьи"
+        }
+    }
+    var forum: String { rawValue }
+}
+
 /// State for a single forum feed (discussions, reviews). Kept separate per
-/// tab so pagination and scroll position don't get mixed up.
+/// tab/section so pagination and scroll position don't get mixed up.
 struct ForumFeedState: Equatable {
     var topics: [Topic] = []
     var page: Int = 1
@@ -46,7 +63,7 @@ struct ForumFeedState: Equatable {
 
 @MainActor
 final class SocialViewModel: ObservableObject {
-    @Published var discussions = ForumFeedState()
+    @Published private(set) var discussionFeeds: [DiscussionSection: ForumFeedState] = [:]
     @Published var reviews = ForumFeedState()
 
     @Published private(set) var friendsActivity: [SocialRepo.FriendActivity] = []
@@ -54,10 +71,17 @@ final class SocialViewModel: ObservableObject {
     @Published private(set) var friendsError: String?
 
     private let pageSize = 30
-    private let repository: SocialRepository
+    let repository: SocialRepository
+    private var feedGenerations: [String: Int] = [:]
 
-    init(repository: SocialRepository = SocialRepo.shared) {
-        self.repository = repository
+    init(repository: SocialRepository? = nil) {
+        self.repository = repository ?? SocialRepo.shared
+    }
+
+    var discussions: ForumFeedState { discussionState(for: .animanga) }
+
+    func discussionState(for section: DiscussionSection) -> ForumFeedState {
+        discussionFeeds[section] ?? ForumFeedState()
     }
 
     // MARK: - Forum feeds (discussions / reviews)
@@ -65,19 +89,22 @@ final class SocialViewModel: ObservableObject {
     func reloadForumFeed(
         configuration: ShikimoriConfiguration,
         tab: SocialTab,
+        section: DiscussionSection = .animanga,
         forceRefresh: Bool = false
     ) async {
-        guard let forum = tab.forum else { return }
-        var state = stateFor(tab: tab)
+        guard let forum = forumCode(for: tab, section: section) else { return }
+        feedGenerations[forum, default: 0] += 1
+        let generation = feedGenerations[forum] ?? 0
+        var state = stateFor(tab: tab, section: section)
         if !forceRefresh, let cached = repository.cachedFeed(forum: forum, allowStale: true) {
             state.topics = cached
-        } else {
-            state.isLoading = true
+            state.page = 1
+            state.canLoadMore = cached.count >= pageSize
         }
+        state.isLoading = true
         state.error = nil
-        state.page = 1
-        state.canLoadMore = true
-        apply(state, to: tab)
+        state.isLoadingMore = false
+        apply(state, to: tab, section: section)
 
         do {
             let topics = try await repository.feed(
@@ -86,22 +113,39 @@ final class SocialViewModel: ObservableObject {
                 forceRefresh: forceRefresh
             )
             state.topics = topics
+            state.page = 1
             state.canLoadMore = topics.count >= pageSize
         } catch {
             if state.topics.isEmpty {
                 state.error = error.localizedDescription
             }
         }
+        guard feedGenerations[forum] == generation else { return }
         state.isLoading = false
-        apply(state, to: tab)
+        apply(state, to: tab, section: section)
     }
 
-    func loadMoreForumFeed(configuration: ShikimoriConfiguration, tab: SocialTab) async {
-        guard let forum = tab.forum else { return }
-        var state = stateFor(tab: tab)
+    func loadForumFeedIfNeeded(
+        configuration: ShikimoriConfiguration,
+        tab: SocialTab,
+        section: DiscussionSection = .animanga
+    ) async {
+        let state = stateFor(tab: tab, section: section)
+        guard state.topics.isEmpty, !state.isLoading, state.canLoadMore, state.error == nil else { return }
+        await reloadForumFeed(configuration: configuration, tab: tab, section: section)
+    }
+
+    func loadMoreForumFeed(
+        configuration: ShikimoriConfiguration,
+        tab: SocialTab,
+        section: DiscussionSection = .animanga
+    ) async {
+        guard let forum = forumCode(for: tab, section: section) else { return }
+        var state = stateFor(tab: tab, section: section)
         guard state.canLoadMore, !state.isLoadingMore, !state.isLoading else { return }
+        let generation = feedGenerations[forum] ?? 0
         state.isLoadingMore = true
-        apply(state, to: tab)
+        apply(state, to: tab, section: section)
 
         let nextPage = state.page + 1
         do {
@@ -110,31 +154,38 @@ final class SocialViewModel: ObservableObject {
                 forum: forum,
                 page: nextPage
             )
-            let existing = Set(state.topics.map(\.id))
-            let fresh = more.filter { !existing.contains($0.id) }
+            guard feedGenerations[forum] == generation else { return }
+            var existing = Set(state.topics.map(\.id))
+            let fresh = more.filter { existing.insert($0.id).inserted }
             state.topics.append(contentsOf: fresh)
             state.page = nextPage
             state.canLoadMore = more.count >= pageSize
         } catch {
+            guard feedGenerations[forum] == generation else { return }
             NetworkLogStore.shared.logAppError(
                 "social_load_more_failed forum=\(forum) page=\(nextPage) err=\(error.localizedDescription)"
             )
         }
+        guard feedGenerations[forum] == generation else { return }
         state.isLoadingMore = false
-        apply(state, to: tab)
+        apply(state, to: tab, section: section)
     }
 
-    private func stateFor(tab: SocialTab) -> ForumFeedState {
+    private func forumCode(for tab: SocialTab, section: DiscussionSection) -> String? {
+        tab == .discussions ? section.forum : tab.forum
+    }
+
+    private func stateFor(tab: SocialTab, section: DiscussionSection) -> ForumFeedState {
         switch tab {
-        case .discussions: return discussions
+        case .discussions: return discussionState(for: section)
         case .reviews:     return reviews
         case .friends:     return ForumFeedState()
         }
     }
 
-    private func apply(_ state: ForumFeedState, to tab: SocialTab) {
+    private func apply(_ state: ForumFeedState, to tab: SocialTab, section: DiscussionSection) {
         switch tab {
-        case .discussions: discussions = state
+        case .discussions: discussionFeeds[section] = state
         case .reviews:     reviews = state
         case .friends:     break
         }

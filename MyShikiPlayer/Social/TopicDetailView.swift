@@ -23,6 +23,7 @@ struct TopicDetailView: View {
     init(
         configuration: ShikimoriConfiguration,
         topic: Topic,
+        repository: SocialRepository? = nil,
         onClose: @escaping () -> Void,
         onOpenAnime: @escaping (Int) -> Void,
         onTitleResolved: @escaping (Int, String) -> Void = { _, _ in }
@@ -31,7 +32,9 @@ struct TopicDetailView: View {
         self.onClose = onClose
         self.onOpenAnime = onOpenAnime
         self.onTitleResolved = onTitleResolved
-        _vm = StateObject(wrappedValue: TopicDetailViewModel(topicId: topic.id, seed: topic))
+        _vm = StateObject(wrappedValue: TopicDetailViewModel(
+            topicId: topic.id, seed: topic, repository: repository
+        ))
     }
 
     /// History-restored entry: only the id (and last-known title) are known;
@@ -40,6 +43,7 @@ struct TopicDetailView: View {
         configuration: ShikimoriConfiguration,
         topicId: Int,
         title: String?,
+        repository: SocialRepository? = nil,
         onClose: @escaping () -> Void,
         onOpenAnime: @escaping (Int) -> Void,
         onTitleResolved: @escaping (Int, String) -> Void = { _, _ in }
@@ -53,7 +57,9 @@ struct TopicDetailView: View {
             createdAt: nil, commentsCount: nil, forum: nil, user: nil,
             type: nil, linkedId: nil, linkedType: nil, linked: nil
         ) }
-        _vm = StateObject(wrappedValue: TopicDetailViewModel(topicId: topicId, seed: stub))
+        _vm = StateObject(wrappedValue: TopicDetailViewModel(
+            topicId: topicId, seed: stub, repository: repository
+        ))
     }
 
     @State private var highlightedCommentId: Int?
@@ -243,6 +249,7 @@ extension TopicDetailView {
         }
         .buttonStyle(.plain)
         .help("Вернуться к ленте")
+        .accessibilityIdentifier("social.topic.back")
     }
 
     // MARK: - Hero
@@ -459,6 +466,4 @@ extension TopicDetailView {
         guard let created = topic.createdAt else { return "" }
         return SocialDateFormatters.relativeRu.localizedString(for: created, relativeTo: Date())
     }
-
 }
-

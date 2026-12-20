@@ -42,6 +42,7 @@ struct TopicCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("social.topic.\(topic.id)")
     }
 
     // MARK: - Header (avatar + nickname + date)
