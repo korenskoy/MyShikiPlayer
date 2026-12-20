@@ -1,4 +1,5 @@
 #if DEBUG
+import AppKit
 import Foundation
 
 /// Local UI test with no signed-in user, Kodik episodes or external browser.
@@ -43,6 +44,17 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
       hasSubscription: { _ in ProcessInfo.processInfo.arguments.contains("-anime365-active") }
     )
   }()
+
+  @MainActor static func lightboxImage(for url: URL) -> NSImage? {
+    guard ProcessInfo.processInfo.arguments.contains("-screenshots-ui-test") else { return nil }
+    let color: NSColor = url.absoluteString.contains("shot1") ? .systemBlue : .systemOrange
+    let size = NSSize(width: 640, height: 360)
+    return NSImage(size: size, flipped: false) { rect in
+      color.setFill()
+      rect.fill()
+      return true
+    }
+  }
 
   @MainActor private static var externalLinksAttempted = false
 
@@ -125,9 +137,20 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     let related = arguments.contains("-similar-ui-test") || fallbackRelated ? [Self.relatedItem] : []
     let relatedSource: AnimeDetailRepo.RelatedSource = fallbackRelated ? .genre : .similar
     let relatedFixture = arguments.contains("-related-ui-test")
+    let screenshots = arguments.contains("-screenshots-ui-test") ? [
+      AnimeScreenshotREST(
+        original: "https://fixture.test/shot1-original.png",
+        preview: "https://fixture.test/shot1-preview.png"
+      ),
+      AnimeScreenshotREST(original: nil, preview: "https://fixture.test/shot2-preview.png"),
+      AnimeScreenshotREST(
+        original: "https://fixture.test/shot3-original.png",
+        preview: "https://fixture.test/shot3-preview.png"
+      ),
+    ] : []
 
     return AnimeDetailRepo.Snapshot(
-      detail: detail, stats: nil, kodikCatalog: catalog, screenshots: [], videos: previews,
+      detail: detail, stats: nil, kodikCatalog: catalog, screenshots: screenshots, videos: previews,
       related: related,
       franchiseItems: relatedFixture ? [Self.relatedItem] : [],
       relatedSource: relatedSource,

@@ -125,7 +125,11 @@ struct AnimeDetailsView: View {
                 }
             }
 
-            ImageLightbox(urls: screenshotOriginalURLs, selectedIndex: $lightboxIndex)
+            ImageLightbox(
+                urls: screenshotOriginalURLs,
+                previews: vm.allScreenshots.map { ScreenshotsSection.urlFor(raw: $0.preview) },
+                selectedIndex: $lightboxIndex
+            )
         }
         .task {
             await vm.load()
@@ -466,9 +470,9 @@ extension AnimeDetailsView {
         return "Всего \(vm.gridEpisodeCount)"
     }
 
-    private var screenshotOriginalURLs: [URL] {
-        vm.allScreenshots.compactMap { shot in
-            ScreenshotsSection.urlFor(raw: shot.original ?? shot.preview)
+    private var screenshotOriginalURLs: [URL?] {
+        vm.allScreenshots.map { shot in
+            ScreenshotsSection.urlFor(raw: shot.original)
         }
     }
 }

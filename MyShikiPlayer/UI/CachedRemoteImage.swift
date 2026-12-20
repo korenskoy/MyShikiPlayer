@@ -96,7 +96,20 @@ actor ImageCacheStore {
         }
     }
 
+    nonisolated static func isAllowedRemoteURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              url.user == nil, url.password == nil, let host = url.host, !host.isEmpty else { return false }
+        return true
+    }
+
     func image(for url: URL) async -> NSImage? {
+        #if DEBUG
+        if url.host == "fixture.test", let image = await ShikicinemaFixture.lightboxImage(for: url) {
+            return image
+        }
+        #endif
+
+        guard Self.isAllowedRemoteURL(url) else { return nil }
         if let cached = memoryCache.object(forKey: url as NSURL) {
             return cached
         }

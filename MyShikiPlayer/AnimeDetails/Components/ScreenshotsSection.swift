@@ -36,7 +36,7 @@ struct ScreenshotsSection: View {
             onOpen(index)
         } label: {
             Group {
-                if let url = urlFor(raw: shot.preview ?? shot.original) {
+                if let url = Self.urlFor(raw: shot.preview) ?? Self.urlFor(raw: shot.original) {
                     CachedRemoteImage(
                         url: url,
                         contentMode: .fill,
@@ -56,27 +56,23 @@ struct ScreenshotsSection: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("screenshots.tile.\(index)")
     }
 
     static func urlFor(raw: String?) -> URL? {
-        guard let raw, !raw.isEmpty else { return nil }
-        if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
-            return URL(string: raw)
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let lower = trimmed.lowercased()
+        let url: URL?
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+            url = URL(string: trimmed)
+        } else if trimmed.hasPrefix("/") {
+            url = ShikimoriURL.media(path: trimmed)
+        } else {
+            return nil
         }
-        if raw.hasPrefix("/") {
-            return ShikimoriURL.media(path: raw)
-        }
-        return URL(string: raw)
-    }
-
-    private func urlFor(raw: String?) -> URL? {
-        guard let raw, !raw.isEmpty else { return nil }
-        if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
-            return URL(string: raw)
-        }
-        if raw.hasPrefix("/") {
-            return ShikimoriURL.media(path: raw)
-        }
-        return URL(string: raw)
+        guard let url, ImageCacheStore.isAllowedRemoteURL(url) else { return nil }
+        return url
     }
 }
