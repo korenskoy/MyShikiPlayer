@@ -91,7 +91,7 @@ struct AnimeDetailsView: View {
                 proxy.scrollTo("episode.target.\(target.episode)", anchor: .center)
             }
         }
-        .onChange(of: vm.episodeCount) { episodeJump = nil }
+        .onChange(of: vm.gridEpisodeCount) { episodeJump = nil }
     }
 
     private var content: some View {
@@ -269,14 +269,18 @@ extension AnimeDetailsView {
                 if !episodesCollapsed {
                     EpisodeGrid(
                         jump: $episodeJump,
-                        episodeCount: vm.episodeCount,
+                        episodeCount: vm.gridEpisodeCount,
                         watchedUpTo: vm.userEpisodesWatched,
                         availability: vm.episodeAvailability,
                         episodePreviews: vm.episodePreviews,
                         episodeDurationMinutes: vm.detail?.duration,
                         onTap: openEpisode(_:),
                         canMarkWatched: { editorUserId == vm.currentUserId && vm.canMarkWatched(upTo: $0) },
-                        onMarkWatched: { pendingMarkEpisode = (vm.userEpisodesWatched, $0) }
+                        onMarkWatched: { pendingMarkEpisode = (vm.userEpisodesWatched, $0) },
+                        gridAvailability: vm.episodeGridAvailability,
+                        onServiceFailureTap: { episode in
+                            vm.playback.prompt = .alternatives(episode)
+                        }
                     )
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
@@ -413,8 +417,8 @@ extension AnimeDetailsView {
                 )
             )
 
-            if vm.episodeCount > 1, !episodesCollapsed {
-                EpisodeJumpField(count: vm.episodeCount, jump: $episodeJump)
+            if vm.gridEpisodeCount > 1, !episodesCollapsed {
+                EpisodeJumpField(count: vm.gridEpisodeCount, jump: $episodeJump)
             }
 
             if vm.canWatch {
@@ -426,10 +430,10 @@ extension AnimeDetailsView {
     // MARK: - Derived data
 
     private var episodesAction: String? {
-        guard vm.episodeCount > 0 else { return nil }
+        guard vm.gridEpisodeCount > 0 else { return nil }
         let count = vm.translations.options(for: vm.nextEpisodeToWatch).count
         if count > 0 { return "Серия \(vm.nextEpisodeToWatch) · \(count) \(EpisodesLoader.translationWord(count))" }
-        return "Всего \(vm.episodeCount)"
+        return "Всего \(vm.gridEpisodeCount)"
     }
 
     private var screenshotOriginalURLs: [URL] {

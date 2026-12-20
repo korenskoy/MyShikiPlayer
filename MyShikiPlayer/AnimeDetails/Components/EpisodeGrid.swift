@@ -28,6 +28,8 @@ struct EpisodeGrid: View {
     let onTap: (Int) -> Void
     let canMarkWatched: (Int) -> Bool
     let onMarkWatched: (Int) -> Void
+    var gridAvailability: EpisodeGridAvailability = .empty
+    var onServiceFailureTap: ((Int) -> Void)? = nil
 
     /// Chunk size for long titles.
     private let chunkSize = 40
@@ -187,18 +189,30 @@ struct EpisodeGrid: View {
     private func compactTile(for episode: Int) -> some View {
         let watched = episode <= watchedUpTo
         let available = availability.canPlay(episode)
+        let reason = gridAvailability.reason(for: episode, availability: availability)
         let current = episode == (watchedUpTo + 1) && available
 
         return Button {
-            guard available else { return }
-            onTap(episode)
+            if available {
+                onTap(episode)
+            } else if reason == .serviceFailed {
+                onServiceFailureTap?(episode)
+            }
         } label: {
             VStack(spacing: 4) {
                 Text(String(format: "%02d", episode))
                     .font(.dsMono(15, weight: current ? .bold : .semibold))
                     .foregroundStyle(compactForeground(watched: watched, available: available, current: current))
-                statusLabel(watched: watched, current: current, available: available)
-                if let minutes = episodeDurationMinutes, minutes > 0 {
+                statusLabel(watched: watched, current: current, available: available, reason: reason, episode: episode)
+                if reason == .notAired, let release = gridAvailability.release(for: episode) {
+                    Text(EpisodeReleaseText.string(from: release.date))
+                        .font(.dsLabel(8))
+                        .tracking(0.3)
+                        .foregroundStyle(theme.fg2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityIdentifier("episode.release.\(episode)")
+                } else if let minutes = episodeDurationMinutes, minutes > 0 {
                     Text("\(minutes) мин")
                         .font(.dsLabel(8))
                         .tracking(0.6)
@@ -216,22 +230,31 @@ struct EpisodeGrid: View {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .stroke(current ? theme.accent : theme.line, lineWidth: 1)
             )
-            .opacity(available ? 1 : 0.55)
         }
         .buttonStyle(.plain)
-        .episodeActions(episode, availability, onMark: canMarkWatched(episode) ? onMarkWatched : nil)
+        .episodeActions(
+            episode, availability, reason: reason,
+            retryService: onServiceFailureTap == nil ? nil : gridAvailability.failedService(for: episode),
+            onMark: canMarkWatched(episode) ? onMarkWatched : nil
+        )
     }
 
     @ViewBuilder
-    private func statusLabel(watched: Bool, current: Bool, available: Bool) -> some View {
+    private func statusLabel(
+        watched: Bool, current: Bool, available: Bool,
+        reason: EpisodeAccessReason?, episode: Int
+    ) -> some View {
         if watched {
             DSIcon(name: .check, size: 10, weight: .bold)
                 .foregroundStyle(theme.good)
         } else if !available {
-            Text("нет")
+            Text(reason?.compactLabel ?? "нет")
                 .font(.dsLabel(8))
-                .tracking(1)
-                .foregroundStyle(theme.fg3)
+                .tracking(0.2)
+                .foregroundStyle(reason == .serviceFailed ? theme.accent : theme.fg2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .accessibilityIdentifier("episode.status.\(episode)")
         } else if current {
             Text("сейчас")
                 .font(.dsLabel(8))
@@ -273,12 +296,16 @@ private extension EpisodeGrid {
     func card(for episode: Int) -> some View {
         let watched = episode <= watchedUpTo
         let available = availability.canPlay(episode)
+        let reason = gridAvailability.reason(for: episode, availability: availability)
         let current = episode == (watchedUpTo + 1) && available
         let preview = episodePreviews[episode]
 
         return Button {
-            guard available else { return }
-            onTap(episode)
+            if available {
+                onTap(episode)
+            } else if reason == .serviceFailed {
+                onServiceFailureTap?(episode)
+            }
         } label: {
             HStack(spacing: 12) {
                 thumbnail(preview: preview, watched: watched, current: current, episode: episode)
@@ -290,8 +317,17 @@ private extension EpisodeGrid {
                         .font(.dsBody(13, weight: current ? .bold : .semibold))
                         .foregroundStyle(current ? theme.accent : theme.fg)
                         .lineLimit(1)
-                    cardStatusText(watched: watched, current: current, available: available)
-                    if let minutes = episodeDurationMinutes, minutes > 0 {
+                    cardStatusText(
+                        watched: watched, current: current, available: available,
+                        reason: reason, episode: episode
+                    )
+                    if reason == .notAired, let release = gridAvailability.release(for: episode) {
+                        Text(EpisodeReleaseText.string(from: release.date))
+                            .font(.dsMono(10))
+                            .foregroundStyle(theme.fg3)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("episode.release.\(episode)")
+                    } else if let minutes = episodeDurationMinutes, minutes > 0 {
                         Text("\(minutes) мин")
                             .font(.dsMono(10))
                             .foregroundStyle(theme.fg3)
@@ -309,15 +345,21 @@ private extension EpisodeGrid {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(current ? theme.accent : theme.line, lineWidth: 1)
             )
-            .opacity(available ? 1 : 0.6)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .episodeActions(episode, availability, onMark: canMarkWatched(episode) ? onMarkWatched : nil)
+        .episodeActions(
+            episode, availability, reason: reason,
+            retryService: onServiceFailureTap == nil ? nil : gridAvailability.failedService(for: episode),
+            onMark: canMarkWatched(episode) ? onMarkWatched : nil
+        )
     }
 
     @ViewBuilder
-    func cardStatusText(watched: Bool, current: Bool, available: Bool) -> some View {
+    func cardStatusText(
+        watched: Bool, current: Bool, available: Bool,
+        reason: EpisodeAccessReason?, episode: Int
+    ) -> some View {
         if watched {
             Text("ПРОСМОТРЕНО")
                 .font(.dsLabel(9))
@@ -329,10 +371,13 @@ private extension EpisodeGrid {
                 .tracking(1.4)
                 .foregroundStyle(theme.accent)
         } else if !available {
-            Text("НЕТ ИСТОЧНИКА")
+            Text(reason?.cardLabel ?? "НЕТ ИСТОЧНИКА")
                 .font(.dsLabel(9))
-                .tracking(1.2)
-                .foregroundStyle(theme.fg3)
+                .tracking(0.4)
+                .foregroundStyle(reason == .serviceFailed ? theme.accent : theme.fg2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .accessibilityIdentifier("episode.status.\(episode)")
         }
     }
 
@@ -381,11 +426,23 @@ private extension EpisodeGrid {
 }
 
 private extension View {
-    func episodeActions(_ episode: Int, _ availability: EpisodeAvailability, onMark: ((Int) -> Void)?) -> some View {
+    func episodeActions(
+        _ episode: Int,
+        _ availability: EpisodeAvailability,
+        reason: EpisodeAccessReason?,
+        retryService: String?,
+        onMark: ((Int) -> Void)?
+    ) -> some View {
         let alternative = availability.hasAlternative(episode)
         let unchecked = availability.isUnchecked(episode)
         let action = alternative ? "Выбрать другой перевод" : "Проверить наличие перевода"
-        let hint = alternative || unchecked ? action : (availability.canPlay(episode) ? "Смотреть" : "Нет источника")
+        let allowsRetryTap = reason == .serviceFailed && retryService != nil
+        let hint: String
+        if allowsRetryTap, let retryService {
+            hint = "Не удалось загрузить переводы из \(retryService). Откройте список и нажмите «Повторить»."
+        } else {
+            hint = reason?.explanation ?? (alternative || unchecked ? action : "Смотреть")
+        }
 
         return overlay(alignment: .topTrailing) {
             if alternative || unchecked {
@@ -396,7 +453,7 @@ private extension View {
                     .accessibilityHidden(true)
             }
         }
-        .disabled(!availability.canPlay(episode) && onMark == nil)
+        .disabled(!availability.canPlay(episode) && onMark == nil && !allowsRetryTap)
         .contextMenu {
             if let onMark {
                 Button("Просмотрено по \(episode)-ю включительно") { onMark(episode) }

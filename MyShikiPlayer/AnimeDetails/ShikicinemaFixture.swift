@@ -68,10 +68,19 @@ final class ShikicinemaFixture: AnimeDetailsRepository, ShikicinemaServing {
     let tags = arguments.contains("-quick-catalog-ui-test")
       ? #","genres":[{"id":10,"name":"Action","russian":"Экшен"}],"studios":[{"id":20,"name":"Studio MAPPA"}]"#
       : ""
+    let upcoming = arguments.contains("-upcoming-episode-ui-test")
+    let status = upcoming ? "ongoing" : "released"
+    let totalCount = upcoming ? 5 : count
+    let airedCount = upcoming ? 2 : count
+    let ongoing = upcoming ? #","ongoing":true"# : ""
+    let nextEpisode = upcoming ? #","nextEpisodeAt":"2099-12-25T15:00:00Z""# : ""
     let json = """
-    {"id":\(id),"name":"Offline","russian":"Тестовый сериал","status":"released","episodes":\(count)\(rate)\(tags)}
+    {"id":\(id),"name":"Offline","russian":"Тестовый сериал","status":"\(status)",
+    "episodes":\(totalCount),"episodesAired":\(airedCount)\(ongoing)\(rate)\(tags)\(nextEpisode)}
     """
-    let detail = try JSONDecoder().decode(AnimeDetail.self, from: Data(json.utf8))
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    let detail = try decoder.decode(AnimeDetail.self, from: Data(json.utf8))
 
     let failed = arguments.contains("-kodik-failed")
     let catalog = !failed && arguments.contains("-with-kodik") ? [Self.kodik] : []

@@ -77,6 +77,7 @@ enum ShikimoriGraphQLQueries {
         poster { id originalUrl mainUrl }
         scoresStats { score count }
         statusesStats { status count }
+        nextEpisodeAt
       }
     }
     """#

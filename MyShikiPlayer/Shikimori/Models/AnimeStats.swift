@@ -26,6 +26,7 @@ struct GraphQLAnimeStatsEntry: Codable, Sendable {
     let poster: GraphQLPoster?
     let scoresStats: [AnimeScoresStat]?
     let statusesStats: [AnimeStatusesStat]?
+    let nextEpisodeAt: Date?
 }
 
 struct GraphQLAnimeStatsData: Codable, Sendable {
