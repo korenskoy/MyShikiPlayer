@@ -38,6 +38,9 @@ final class WatchHistoryStore: ObservableObject {
         let position: Double
         let duration: Double
         let occurredAt: Date
+        /// Romanized title kept beside the Russian/fallback `title`.
+        /// Optional for decoding journals written before this field.
+        var titleRomaji: String? = nil
     }
 
     @Published private(set) var events: [Event] = []
@@ -59,7 +62,14 @@ final class WatchHistoryStore: ObservableObject {
 
     // MARK: - Recording
 
-    func recordStarted(shikimoriId: Int, episode: Int, title: String, position: Double, duration: Double) {
+    func recordStarted(
+        shikimoriId: Int,
+        episode: Int,
+        title: String,
+        titleRomaji: String? = nil,
+        position: Double,
+        duration: Double
+    ) {
         append(Event(
             id: UUID(),
             shikimoriId: shikimoriId,
@@ -68,11 +78,19 @@ final class WatchHistoryStore: ObservableObject {
             action: .started,
             position: position,
             duration: duration,
-            occurredAt: Date()
+            occurredAt: Date(),
+            titleRomaji: titleRomaji
         ))
     }
 
-    func recordProgress(shikimoriId: Int, episode: Int, title: String, position: Double, duration: Double) {
+    func recordProgress(
+        shikimoriId: Int,
+        episode: Int,
+        title: String,
+        titleRomaji: String? = nil,
+        position: Double,
+        duration: Double
+    ) {
         let key = throttleKey(shikimoriId: shikimoriId, episode: episode)
         if let last = lastProgressAt[key], Date().timeIntervalSince(last) < progressThrottle {
             return
@@ -86,11 +104,19 @@ final class WatchHistoryStore: ObservableObject {
             action: .progress,
             position: position,
             duration: duration,
-            occurredAt: Date()
+            occurredAt: Date(),
+            titleRomaji: titleRomaji
         ))
     }
 
-    func recordCompleted(shikimoriId: Int, episode: Int, title: String, position: Double, duration: Double) {
+    func recordCompleted(
+        shikimoriId: Int,
+        episode: Int,
+        title: String,
+        titleRomaji: String? = nil,
+        position: Double,
+        duration: Double
+    ) {
         append(Event(
             id: UUID(),
             shikimoriId: shikimoriId,
@@ -99,7 +125,8 @@ final class WatchHistoryStore: ObservableObject {
             action: .completed,
             position: position,
             duration: duration,
-            occurredAt: Date()
+            occurredAt: Date(),
+            titleRomaji: titleRomaji
         ))
     }
 
@@ -169,4 +196,8 @@ final class WatchHistoryStore: ObservableObject {
             )
         }
     }
+}
+
+extension WatchHistoryStore.Event: BilingualTitleModel {
+    var titleRussian: String? { title }
 }

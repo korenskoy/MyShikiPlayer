@@ -47,15 +47,17 @@ struct LibraryLoader {
         )
         let items: [AnimeListViewModel.Item] = rates.compactMap { rate in
             let anime = animeById[rate.targetId]
-            let title = anime?.russian?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                ? anime?.russian ?? ""
-                : (anime?.name ?? "Anime #\(rate.targetId)")
+            let titles = Self.titles(
+                russian: anime?.russian,
+                romaji: anime?.name,
+                fallbackId: rate.targetId
+            )
             let kind = (anime?.kind ?? "").uppercased()
             let year = Self.extractYear(from: anime?.releasedOn?.date ?? anime?.airedOn?.date)
             return AnimeListViewModel.Item(
                 id: rate.id,
                 shikimoriId: rate.targetId,
-                title: title,
+                title: titles.title,
                 kind: kind.isEmpty ? "ANIME" : kind,
                 year: year,
                 status: rate.status,
@@ -67,7 +69,8 @@ struct LibraryLoader {
                 animeSeason: anime?.season,
                 animeScore: anime?.score,
                 animeEpisodes: anime?.episodes,
-                animeEpisodesAired: anime?.episodesAired
+                animeEpisodesAired: anime?.episodesAired,
+                titleRomaji: titles.titleRomaji
             )
         }
         .sorted { $0.updatedAt > $1.updatedAt }
@@ -149,6 +152,21 @@ struct LibraryLoader {
     }
 
     // MARK: - Static helpers
+
+    static func titles(
+        russian: String?,
+        romaji: String?,
+        fallbackId: Int
+    ) -> (title: String, titleRomaji: String?) {
+        let russianTitle = russian?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let romajiTitle = romaji?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedRussian = russianTitle.flatMap { $0.isEmpty ? nil : $0 }
+        let normalizedRomaji = romajiTitle.flatMap { $0.isEmpty ? nil : $0 }
+        return (
+            title: normalizedRussian ?? normalizedRomaji ?? "Anime #\(fallbackId)",
+            titleRomaji: normalizedRomaji
+        )
+    }
 
     private static func extractYear(from dateString: String?) -> String {
         guard let dateString, dateString.count >= 4 else { return "—" }

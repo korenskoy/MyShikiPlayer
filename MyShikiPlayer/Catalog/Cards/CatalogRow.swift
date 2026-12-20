@@ -10,6 +10,7 @@ import SwiftUI
 
 struct CatalogRow: View {
     @Environment(\.appTheme) private var theme
+    @AppStorage(SettingsKeys.titleLanguage) private var titleLanguage: TitleLanguage = .russian
     let item: AnimeListItem
     /// Library rows show watch progress in the episode column.
     var progress: PosterProgressBadge?
@@ -26,15 +27,20 @@ struct CatalogRow: View {
                     .zIndex(1)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    if item.name.caseInsensitiveCompare(displayTitle) != .orderedSame {
-                        Text(item.name)
+                    if let alternateTitle {
+                        Text(alternateTitle)
                             .dsMonoLabel(size: 9, tracking: 1.2)
                             .foregroundStyle(theme.fg3)
                             .lineLimit(1)
                     }
 
-                    CatalogCardTitle(title: displayTitle, size: 14, isPinned: isPinned)
-                        .lineLimit(1)
+                    CatalogCardTitle(
+                        title: displayTitle,
+                        size: 14,
+                        isPinned: isPinned,
+                        titleIdentifier: "catalog.title.\(item.id)"
+                    )
+                    .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -69,8 +75,11 @@ struct CatalogRow: View {
     }
 
     private var displayTitle: String {
-        if let russian = item.russian, !russian.isEmpty { return russian }
-        return item.name
+        item.displayTitle(for: titleLanguage)
+    }
+
+    private var alternateTitle: String? {
+        item.alternateTitle(for: titleLanguage)
     }
 
     private var seasonText: String {

@@ -6,7 +6,8 @@ import SwiftUI
 /// network. Launch with `-library-ui-test`; add `-library-mutation-fail-once`
 /// to check the error banner and retry.
 enum LibraryFixture {
-    static let enabled = ProcessInfo.processInfo.arguments.contains("-library-ui-test")
+    static let titleLanguageEnabled = ProcessInfo.processInfo.arguments.contains("-title-language-ui-test")
+    static let enabled = ProcessInfo.processInfo.arguments.contains("-library-ui-test") || titleLanguageEnabled
     static let detailsEnabled = ProcessInfo.processInfo.arguments.contains("-library-details-rate-ui-test")
     static let profileNavigationEnabled = ProcessInfo.processInfo.arguments.contains("-library-profile-navigation-ui-test")
     static let filteredEnabled = ProcessInfo.processInfo.arguments.contains("-library-filtered-ui-test")
@@ -58,7 +59,8 @@ enum LibraryFixture {
             animeSeason: "2026",
             animeScore: 8.5,
             animeEpisodes: 3,
-            animeEpisodesAired: 3
+            animeEpisodesAired: 3,
+            titleRomaji: titleLanguageEnabled ? "Beta Test" : nil
         ),
         AnimeListViewModel.Item(
             id: 2,
@@ -75,7 +77,8 @@ enum LibraryFixture {
             animeSeason: "2026",
             animeScore: 7.0,
             animeEpisodes: 10,
-            animeEpisodesAired: 0
+            animeEpisodesAired: 0,
+            titleRomaji: titleLanguageEnabled ? "Zeta Ten" : nil
         ),
         AnimeListViewModel.Item(
             id: 3,
@@ -92,7 +95,8 @@ enum LibraryFixture {
             animeSeason: "2026",
             animeScore: 8.0,
             animeEpisodes: 12,
-            animeEpisodesAired: 5
+            animeEpisodesAired: 5,
+            titleRomaji: titleLanguageEnabled ? "Alpha Ongoing" : nil
         )
     ]
 }
@@ -311,9 +315,33 @@ struct LibraryProfileFixtureHost: View {
 
 struct LibraryFixtureHost: View {
     let auth: ShikimoriAuthController
+    let showsTitleLanguagePicker: Bool
     @State private var openedId: Int?
 
+    init(auth: ShikimoriAuthController, showsTitleLanguagePicker: Bool = false) {
+        self.auth = auth
+        self.showsTitleLanguagePicker = showsTitleLanguagePicker
+    }
+
     var body: some View {
+        if showsTitleLanguagePicker {
+            VStack(spacing: 0) {
+                HStack(alignment: .top) {
+                    TitleLanguagePicker()
+                        .frame(maxWidth: 420, alignment: .leading)
+                    Spacer()
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
+                Divider()
+                library
+            }
+        } else {
+            library
+        }
+    }
+
+    private var library: some View {
         LibraryView(auth: auth) { openedId = $0 }
             .overlay(alignment: .bottomLeading) {
                 if let openedId {

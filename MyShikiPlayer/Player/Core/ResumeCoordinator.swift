@@ -36,11 +36,12 @@ final class ResumeCoordinator {
     /// Records that the user just opened an episode (used by the history
     /// feed to surface "watch in progress" entries even before any
     /// position update).
-    func recordStarted(shikimoriId: Int, episode: Int, title: String) {
+    func recordStarted(shikimoriId: Int, episode: Int, title: String, titleRomaji: String? = nil) {
         historyStore.recordStarted(
             shikimoriId: shikimoriId,
             episode: episode,
             title: title,
+            titleRomaji: titleRomaji,
             position: 0,
             duration: 0
         )
@@ -54,6 +55,7 @@ final class ResumeCoordinator {
         shikimoriId: Int,
         episode: Int,
         title: String,
+        titleRomaji: String? = nil,
         position: Double,
         duration: Double
     ) {
@@ -66,6 +68,7 @@ final class ResumeCoordinator {
             shikimoriId: shikimoriId,
             episode: episode,
             title: title,
+            titleRomaji: titleRomaji,
             position: position,
             duration: duration
         )
@@ -94,6 +97,7 @@ final class ResumeCoordinator {
         shikimoriId: Int,
         episode: Int,
         title: String,
+        titleRomaji: String? = nil,
         position: Double,
         duration: Double
     ) {
@@ -101,6 +105,7 @@ final class ResumeCoordinator {
             shikimoriId: shikimoriId,
             episode: episode,
             title: title,
+            titleRomaji: titleRomaji,
             position: position,
             duration: duration
         )

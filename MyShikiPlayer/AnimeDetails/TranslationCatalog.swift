@@ -27,6 +27,7 @@ final class TranslationCatalog {
   private(set) var availableEpisodes: [Int] = []
 
   private(set) var title = ""
+  private(set) var titleRomaji = ""
   private(set) var kodik: [KodikCatalogEntry] = []
   private(set) var kodikFailed = false
   private(set) var kodikLoading = false
@@ -74,11 +75,12 @@ final class TranslationCatalog {
   }
 
   func update(
-    title: String, kodik: [KodikCatalogEntry], fallbackCount: Int, episode: Int = 1,
-    kodikFailed: Bool = false
+    title: String, titleRomaji: String = "", kodik: [KodikCatalogEntry], fallbackCount: Int,
+    episode: Int = 1, kodikFailed: Bool = false
   ) {
     catalogEpisode = episode
     self.title = title
+    self.titleRomaji = titleRomaji
     self.fallbackCount = fallbackCount
     kodikRequest += 1
     kodikLoading = false

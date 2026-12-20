@@ -57,11 +57,7 @@ enum ScheduleFiltering {
 
     private static func matches(_ anime: AnimeListItem, needle: String) -> Bool {
         guard !needle.isEmpty else { return true }
-        return [anime.russian, anime.name].contains { title in
-            guard let title else { return false }
-            let normalizedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return normalizedTitle.contains(needle)
-        }
+        return anime.matchesTitle(needle)
     }
 
     private static func normalized(_ query: String) -> String {

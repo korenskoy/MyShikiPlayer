@@ -300,6 +300,65 @@ final class AnimeDetailsViewModelTests: XCTestCase {
 
         XCTAssertEqual(viewModel.trailerVideos.map(\.id), [1, 3])
     }
+}
+
+extension AnimeDetailsViewModelTests {
+    func testDetailsRomajiTitleFlowsThroughCatalogPlaybackAndHistory() async throws {
+        let filename = "details-title-romaji-\(UUID().uuidString).json"
+        let history = WatchHistoryStore(filename: filename)
+        addTeardownBlock {
+            let file = URL.cachesDirectory.appending(path: "MyShikiPlayer").appending(path: filename)
+            try? FileManager.default.removeItem(at: file)
+        }
+        let session = PlaybackSession(
+            sourceRegistry: SourceRegistry(adapters: [.kodik: DetailsTitleSourceMock()]),
+            progressStore: WatchProgressStore(defaults: nil),
+            historyStore: history
+        )
+        defer { session.closePlayback() }
+        let repo = StubAnimeDetailsRepository()
+        repo.snapshotResult = .success(
+            makeSnapshot(
+                detail: makeDetail(id: 42, name: "Cowboy Bebop", russian: "Ковбой Бибоп"),
+                catalog: [makeCatalogEntry(translationId: 7, episodes: [1])]
+            )
+        )
+        let viewModel = AnimeDetailsViewModel(
+            shikimoriId: 42,
+            configuration: .testing(),
+            currentUserId: nil,
+            session: session,
+            repository: repo,
+            mutations: StubUserRateMutating(),
+            settingsDefaults: UserDefaults(suiteName: "DetailsTitleRomaji.\(UUID().uuidString)")!
+        )
+
+        await viewModel.load()
+
+        XCTAssertEqual(viewModel.title, "Ковбой Бибоп")
+        XCTAssertEqual(viewModel.romajiTitle, "Cowboy Bebop")
+        XCTAssertEqual(viewModel.translations.title, "Ковбой Бибоп")
+        XCTAssertEqual(viewModel.translations.titleRomaji, "Cowboy Bebop")
+
+        let option = TranslationOption(
+            provider: .kodik, studioId: 7, author: "Studio", language: "ru", kind: "озвучка"
+        )
+        try await viewModel.playback.start(episode: 1, option: option)
+
+        XCTAssertEqual(history.events.last?.action, .started)
+        XCTAssertEqual(history.events.last?.title, "Ковбой Бибоп")
+        XCTAssertEqual(history.events.last?.titleRomaji, "Cowboy Bebop")
+
+        session.persistProgressIfDue(position: 100, duration: 1_000)
+        let progress = history.events.last { $0.action == .progress }
+        XCTAssertEqual(progress?.title, "Ковбой Бибоп")
+        XCTAssertEqual(progress?.titleRomaji, "Cowboy Bebop")
+
+        session.reportWatchedIfSufficient(episode: 1, position: 900, duration: 1_000)
+        let completed = history.events.last { $0.action == .completed }
+        XCTAssertEqual(completed?.title, "Ковбой Бибоп")
+        XCTAssertEqual(completed?.titleRomaji, "Cowboy Bebop")
+    }
 
     // MARK: - Helpers
 
@@ -682,6 +741,23 @@ extension AnimeDetailsViewModelTests {
 }
 
 // MARK: - Test doubles
+
+private actor DetailsTitleSourceMock: SourceAdapter {
+    nonisolated let provider: SourceProvider = .kodik
+
+    func resolve(request: SourceResolutionRequest) async throws -> SourceResolutionResult {
+        SourceResolutionResult(streams: [
+            SourceStream(
+                qualityLabel: "720p",
+                studioLabel: "Studio",
+                studioId: request.preferredTranslationId ?? 7,
+                url: URL(fileURLWithPath: "/sample/\(request.episode)"),
+                openingRangeSeconds: nil,
+                endingRangeSeconds: nil
+            ),
+        ])
+    }
+}
 
 @MainActor
 final class StubAnimeDetailsRepository: AnimeDetailsRepository {

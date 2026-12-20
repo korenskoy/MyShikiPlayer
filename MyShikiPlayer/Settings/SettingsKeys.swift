@@ -22,6 +22,10 @@ enum SettingsKeys {
     /// watched threshold. Missing/invalid values behave as `.addWhileWatching`.
     static let autoWatchSyncMode = "settings.autoWatchSyncMode"
 
+    /// Preferred language for anime titles: `russian` or `romaji`.
+    /// Missing/invalid values behave as `.russian`.
+    static let titleLanguage = "settings.titleLanguage"
+
     // MARK: - Subtitles
 
     static let subtitlesPreferredLanguage = "subtitlesPreferredLanguage"

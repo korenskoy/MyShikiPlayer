@@ -81,8 +81,13 @@ final class AnimeListViewModel: ObservableObject {
     var canQueueEpisode: Bool { !isLoading && (!isUpdating || episodeSync.activeKey != nil) }
 
     var mutationError: String? {
+        mutationMessage(for: .russian)
+    }
+
+    func mutationMessage(for titleLanguage: TitleLanguage) -> String? {
         guard let pendingMutation = failedChanges.first else { return nil }
-        return "Не удалось сохранить изменения для «\(pendingMutation.item.title)»."
+        let title = pendingMutation.item.displayTitle(for: titleLanguage)
+        return "Не удалось сохранить изменения для «\(title)»."
     }
 
     /// `LibraryView` owns this model through `@StateObject`, and `AppShellView`

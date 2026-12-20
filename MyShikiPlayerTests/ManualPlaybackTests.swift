@@ -114,6 +114,28 @@ final class ManualPlaybackTests: XCTestCase {
     XCTAssertEqual(history.events.map(\.episode), [1, 3])
   }
 
+  func testCanceledNewTitleDoesNotLeakRomajiIntoHistory() async {
+    let source = ManualSourceMock()
+    let (session, history) = makeSession(source)
+    await session.prepare(
+      shikimoriId: 31, title: "Первый", titleRomaji: "First", translation: selection(1)
+    )
+    let delayed = Task {
+      await session.prepare(
+        shikimoriId: 32, title: "Второй", titleRomaji: "Second", episode: 2, translation: selection(2)
+      )
+    }
+    await source.waitForSecondEpisode()
+    session.closePlayback()
+    await source.release()
+    let accepted = await delayed.value
+
+    XCTAssertFalse(accepted)
+    XCTAssertEqual(history.events.count, 1)
+    XCTAssertEqual(history.events.first?.titleRomaji, "First")
+    XCTAssertEqual(session.currentShikimoriId, 31)
+  }
+
   func testCloseInvalidatesPendingRequest() async {
     let source = ManualSourceMock()
     let (session, history) = makeSession(source)

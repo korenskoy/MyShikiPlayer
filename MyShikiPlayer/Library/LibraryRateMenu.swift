@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct LibraryRateMenu: View {
+    @AppStorage(SettingsKeys.titleLanguage) private var titleLanguage: TitleLanguage = .russian
     let model: AnimeListViewModel
     let item: AnimeListViewModel.Item
     let configuration: ShikimoriConfiguration
@@ -24,7 +25,7 @@ struct LibraryRateMenu: View {
                 userId: userId,
                 animeId: item.shikimoriId,
                 rateId: item.id,
-                title: item.title,
+                title: item.displayTitle(for: titleLanguage),
                 episodeLimit: item.episodeLimit,
                 mutations: editorService
             )

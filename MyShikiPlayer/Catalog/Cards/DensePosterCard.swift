@@ -10,6 +10,7 @@ import SwiftUI
 
 struct DensePosterCard: View {
     @Environment(\.appTheme) private var theme
+    @AppStorage(SettingsKeys.titleLanguage) private var titleLanguage: TitleLanguage = .russian
     let item: AnimeListItem
     /// "watched / out" chip, library screens only.
     var progress: PosterProgressBadge?
@@ -22,8 +23,13 @@ struct DensePosterCard: View {
                 CatalogPoster(item: item, cornerRadius: 6, showsListStatus: true, progress: progress)
                     .aspectRatio(2.0/3.0, contentMode: .fit)
 
-                CatalogCardTitle(title: displayTitle, size: 10, isPinned: isPinned)
-                    .lineLimit(1)
+                CatalogCardTitle(
+                    title: displayTitle,
+                    size: 10,
+                    isPinned: isPinned,
+                    titleIdentifier: "catalog.title.\(item.id)"
+                )
+                .lineLimit(1)
 
                 Text(metaText)
                     .font(.dsMono(9))
@@ -37,8 +43,7 @@ struct DensePosterCard: View {
     }
 
     private var displayTitle: String {
-        if let russian = item.russian, !russian.isEmpty { return russian }
-        return item.name
+        item.displayTitle(for: titleLanguage)
     }
 
     private var metaText: String {

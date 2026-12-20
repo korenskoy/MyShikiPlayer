@@ -11,6 +11,7 @@ import SwiftUI
 
 struct HistoryRow: View {
     @Environment(\.appTheme) private var theme
+    @AppStorage(SettingsKeys.titleLanguage) private var titleLanguage: TitleLanguage = .russian
     @ObservedObject private var posterEnricher = PosterEnricher.shared
     @State private var isHovered = false
     @FocusState private var isFocused: Bool
@@ -23,7 +24,7 @@ struct HistoryRow: View {
         HStack(alignment: .center, spacing: 12) {
             poster
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.title)
+                Text(item.displayTitle(for: titleLanguage))
                     .font(.dsBody(13, weight: .semibold))
                     .foregroundStyle(theme.fg)
                     .lineLimit(1)

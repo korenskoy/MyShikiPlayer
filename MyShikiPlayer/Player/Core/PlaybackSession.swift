@@ -77,6 +77,7 @@ final class PlaybackSession: ObservableObject {
     private var fallbackHintDismissTask: Task<Void, Never>?
     @Published private(set) var currentShikimoriId: Int?
     @Published private(set) var currentEpisode: Int = 1
+    private var currentTitleRomaji: String?
     @Published private(set) var preferredTranslationId: Int?
     /// Explicit manual quality choice for this title/session. Distinct from
     /// `selectedSource?.qualityLabel`, which may be a temporary fallback.
@@ -201,6 +202,7 @@ extension PlaybackSession {
     func prepare(
         shikimoriId: Int,
         title: String,
+        titleRomaji: String = "",
         episode: Int = 1,
         preferredTranslationId: Int? = nil,
         availableEpisodes: [Int]? = nil,
@@ -257,6 +259,9 @@ extension PlaybackSession {
             if selectedSource == nil {
                 currentShikimoriId = shikimoriId
                 currentEpisode = episode
+                currentTitleRomaji = resolvedTitleRomaji(
+                    incoming: titleRomaji, sameTitle: sameTitle
+                )
                 if !sameTitle { preferredQualityLabel = nil }
             }
 
@@ -280,8 +285,10 @@ extension PlaybackSession {
         prefetchCoordinator.resetTriggerFlag()
         resetAutoSkipFlags()
         resetProgressSaveThrottle()
+        let nextTitleRomaji = resolvedTitleRomaji(incoming: titleRomaji, sameTitle: sameTitle)
         currentShikimoriId = shikimoriId
         currentEpisode = episode
+        currentTitleRomaji = nextTitleRomaji
         self.pinnedAdapter = adapter
         if translation != nil || !sameTitle || selectedSource?.episode != episode {
             pendingTranslation = translation
@@ -300,7 +307,12 @@ extension PlaybackSession {
         let matching = StreamSelector.match(in: loaded, qualityHints: [preferredQualityLabel, previous])
         applySource(matching ?? first)
         if loadedEpisode != episode {
-            resumeCoordinator.recordStarted(shikimoriId: shikimoriId, episode: episode, title: title)
+            resumeCoordinator.recordStarted(
+                shikimoriId: shikimoriId,
+                episode: episode,
+                title: title,
+                titleRomaji: nextTitleRomaji
+            )
         }
 
         return true
@@ -480,6 +492,7 @@ extension PlaybackSession {
         loadedEpisode = nil
         pinnedAdapter = nil
         pendingTranslation = nil
+        currentTitleRomaji = nil
     }
 
     /// Throttled flush driven by the engine clock, so a crash or force-quit
@@ -519,6 +532,7 @@ extension PlaybackSession {
                 shikimoriId: id,
                 episode: currentEpisode,
                 title: selectedSource?.title ?? "",
+                titleRomaji: currentTitleRomaji,
                 position: position,
                 duration: duration
             )
@@ -552,6 +566,7 @@ extension PlaybackSession {
                 shikimoriId: id,
                 episode: episode,
                 title: selectedSource?.title ?? "",
+                titleRomaji: currentTitleRomaji,
                 position: position,
                 duration: duration
             )
@@ -596,6 +611,12 @@ extension PlaybackSession {
         await resolveAndLoad(episode: currentEpisode)
     }
 
+    private func resolvedTitleRomaji(incoming: String, sameTitle: Bool) -> String? {
+        let trimmed = incoming.trimmingCharacters(in: .whitespacesAndNewlines)
+        if sameTitle, trimmed.isEmpty { return currentTitleRomaji }
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     private func resolveAndLoad(episode: Int) async {
         guard let shikimoriId = currentShikimoriId else { return }
         let title = selectedSource?.title ?? "Плеер"
@@ -603,6 +624,7 @@ extension PlaybackSession {
         guard await prepare(
             shikimoriId: shikimoriId,
             title: title,
+            titleRomaji: currentTitleRomaji ?? "",
             episode: episode,
             preferredTranslationId: preferredTranslationId
         ) else {

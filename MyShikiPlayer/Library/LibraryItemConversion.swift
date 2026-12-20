@@ -33,15 +33,22 @@ extension AnimeListViewModel {
         /// Episodes out so far. Shikimori leaves it at 0 for many finished
         /// titles — see `progressBadge` for how that is handled.
         let animeEpisodesAired: Int?
+        /// Romanized title kept alongside the Russian/fallback `title`.
+        /// Optional for decoding library caches written before this field.
+        var titleRomaji: String? = nil
     }
+}
+
+extension AnimeListViewModel.Item: BilingualTitleModel {
+    var titleRussian: String? { title }
 }
 
 extension AnimeListViewModel.Item {
     var asAnimeListItem: AnimeListItem {
         AnimeListItem(
             id: shikimoriId,
-            name: title,
-            russian: nil,
+            name: displayTitle(for: .romaji),
+            russian: title,
             image: AnimeImageURLs(
                 original: posterURL?.absoluteString,
                 preview: posterURL?.absoluteString,
@@ -86,7 +93,8 @@ extension AnimeListViewModel.Item {
             animeSeason: animeSeason,
             animeScore: animeScore,
             animeEpisodes: animeEpisodes,
-            animeEpisodesAired: animeEpisodesAired
+            animeEpisodesAired: animeEpisodesAired,
+            titleRomaji: titleRomaji
         )
     }
 

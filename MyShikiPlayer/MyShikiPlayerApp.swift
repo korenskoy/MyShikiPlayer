@@ -29,6 +29,11 @@ struct MyShikiPlayerApp: App {
                 HomeFixtureHost(auth: shikimoriAuth)
                 .frame(minWidth: 1180, minHeight: 720)
                 .appTheme(.midnight)
+            } else if LibraryFixture.titleLanguageEnabled {
+                LibraryFixtureHost(auth: shikimoriAuth, showsTitleLanguagePicker: true)
+                .defaultAppStorage(UserDefaults(suiteName: "MyShikiPlayer.TitleLanguageUITests")!)
+                .frame(minWidth: 1180, minHeight: 720)
+                .appTheme(.midnight)
             } else if LibraryFixture.profileNavigationEnabled {
                 LibraryProfileFixtureHost(auth: shikimoriAuth)
                 .frame(minWidth: 1180, minHeight: 720)

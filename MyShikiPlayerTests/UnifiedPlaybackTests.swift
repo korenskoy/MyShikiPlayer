@@ -127,6 +127,53 @@ final class UnifiedPlaybackTests: XCTestCase {
     XCTAssertEqual(paidRequests, [1, 2, 2, 4])
   }
 
+  func testTitleRomajiFollowsEpisodeTranslationAndTitleChanges() async throws {
+    let url = try silentAudio()
+    let (session, history) = makeSession(
+      TranslationSourceMock(.kodik, media: url), TranslationSourceMock(.anime365, media: url)
+    )
+    defer { session.closePlayback() }
+
+    await session.prepare(
+      shikimoriId: animeId, title: "Атака", titleRomaji: "Shingeki", translation: option(.kodik)
+    )
+    XCTAssertEqual(history.events.last { $0.action == .started }?.titleRomaji, "Shingeki")
+    session.loadSelectedSource(autoPlay: false)
+    try await waitUntil { session.engine.canStartPlayback }
+
+    await session.selectEpisodeAndLoad(2)
+    try await waitUntil {
+      session.selectedSource?.episode == 2 && session.engine.canStartPlayback
+    }
+    XCTAssertEqual(
+      history.events.last { $0.action == .started && $0.episode == 2 }?.titleRomaji,
+      "Shingeki"
+    )
+
+    try await session.switchTranslation(option(.anime365, id: 8))
+    session.persistProgressIfDue(position: 100, duration: 1_000)
+    XCTAssertEqual(history.events.last { $0.action == .progress }?.titleRomaji, "Shingeki")
+    session.reportWatchedIfSufficient(episode: 2, position: 900, duration: 1_000)
+    XCTAssertEqual(
+      history.events.last { $0.action == .completed && $0.episode == 2 }?.titleRomaji,
+      "Shingeki"
+    )
+
+    await session.prepare(
+      shikimoriId: animeId + 1, title: "Другое", titleRomaji: "Second", translation: option(.kodik)
+    )
+    XCTAssertEqual(history.events.last { $0.action == .started }?.titleRomaji, "Second")
+    session.persistProgressIfDue(position: 100, duration: 1_000)
+    XCTAssertEqual(history.events.last { $0.action == .progress }?.titleRomaji, "Second")
+
+    await session.prepare(
+      shikimoriId: animeId + 2, title: "Без ромадзи", translation: option(.kodik)
+    )
+    XCTAssertNil(history.events.last { $0.action == .started }?.titleRomaji)
+    session.reportWatchedIfSufficient(episode: 1, position: 900, duration: 1_000)
+    XCTAssertNil(history.events.last { $0.action == .completed }?.titleRomaji)
+  }
+
   func testFailedKodikDoesNotStartAnime365() async {
     let url = URL(fileURLWithPath: "/sample")
     let kodik = TranslationSourceMock(.kodik, media: url)

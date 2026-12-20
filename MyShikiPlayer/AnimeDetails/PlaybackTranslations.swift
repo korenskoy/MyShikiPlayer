@@ -199,7 +199,8 @@ final class PlaybackTranslations {
     var episodes = catalog.availableEpisodes
     if !episodes.contains(episode) { episodes.append(episode) }
     guard await session.prepare(
-      shikimoriId: catalog.animeId, title: catalog.title, episode: episode,
+      shikimoriId: catalog.animeId, title: catalog.title, titleRomaji: catalog.titleRomaji,
+      episode: episode,
       preferredTranslationId: option.provider == .kodik ? option.studioId : nil,
       availableEpisodes: episodes, translation: option
     ) else { throw session.lastError ?? PlayerError.noStreamFound }

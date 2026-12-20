@@ -10,6 +10,7 @@ import SwiftUI
 
 struct CatalogCard: View {
     @Environment(\.appTheme) private var theme
+    @AppStorage(SettingsKeys.titleLanguage) private var titleLanguage: TitleLanguage = .russian
     let item: AnimeListItem
     /// Ongoings grid shows "aired / total" on the poster; the catalog doesn't.
     var showsEpisodesBadge: Bool = false
@@ -28,12 +29,17 @@ struct CatalogCard: View {
                 )
                 .aspectRatio(2.0/3.0, contentMode: .fit)
 
-                CatalogCardTitle(title: displayTitle, size: 13, isPinned: isPinned)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
+                CatalogCardTitle(
+                    title: displayTitle,
+                    size: 13,
+                    isPinned: isPinned,
+                    titleIdentifier: "catalog.title.\(item.id)"
+                )
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
 
-                if let romaji {
-                    Text(romaji)
+                if let alternateTitle {
+                    Text(alternateTitle)
                         .font(.dsMono(10, weight: .medium))
                         .foregroundStyle(theme.fg3)
                         .lineLimit(1)
@@ -51,14 +57,12 @@ struct CatalogCard: View {
     }
 
     private var displayTitle: String {
-        if let russian = item.russian, !russian.isEmpty { return russian }
-        return item.name
+        item.displayTitle(for: titleLanguage)
     }
 
-    // Hide the romanized line when it duplicates the title (e.g. Library items
-    // carry no separate russian/romaji, so both would render item.name).
-    private var romaji: String? {
-        item.name.caseInsensitiveCompare(displayTitle) == .orderedSame ? nil : item.name
+    // Show the other language only when it differs and is available.
+    private var alternateTitle: String? {
+        item.alternateTitle(for: titleLanguage)
     }
 
     private var metaText: String {
@@ -81,6 +85,7 @@ struct CatalogCardTitle: View {
     let title: String
     let size: CGFloat
     let isPinned: Bool
+    var titleIdentifier: String = ""
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -96,6 +101,7 @@ struct CatalogCardTitle: View {
             Text(title)
                 .font(.dsBody(size, weight: .semibold))
                 .foregroundStyle(theme.fg)
+                .accessibilityIdentifier(titleIdentifier)
         }
     }
 }

@@ -98,10 +98,14 @@ struct SettingsView: View {
 
     private var appearanceSection: some View {
         SettingsSection(
-            title: "Тема",
-            description: "Плеер всегда остаётся в тёмной палитре независимо от выбора."
+            title: "Оформление",
+            description: "Тема интерфейса и язык названий. Плеер всегда остаётся в тёмной палитре независимо от выбора."
         ) {
-            SettingsThemePicker()
+            VStack(alignment: .leading, spacing: 14) {
+                SettingsThemePicker()
+                Divider()
+                TitleLanguagePicker()
+            }
         }
     }
 

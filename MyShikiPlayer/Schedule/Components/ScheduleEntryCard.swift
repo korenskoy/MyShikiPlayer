@@ -9,6 +9,7 @@ import SwiftUI
 
 struct ScheduleEntryCard: View {
     @Environment(\.appTheme) private var theme
+    @AppStorage(SettingsKeys.titleLanguage) private var titleLanguage: TitleLanguage = .russian
     let entry: CalendarEntry
     let onTap: () -> Void
 
@@ -56,8 +57,7 @@ struct ScheduleEntryCard: View {
     }
 
     private var title: String {
-        if let r = entry.anime.russian, !r.isEmpty { return r }
-        return entry.anime.name
+        entry.anime.displayTitle(for: titleLanguage)
     }
 
     private var metaText: String {

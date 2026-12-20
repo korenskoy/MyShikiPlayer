@@ -320,7 +320,7 @@ final class AnimeDetailsViewModel: ObservableObject {
         clearAutoWatchFailureIfStateChanged()
 
         translations.update(
-            title: title, kodik: snapshot.kodikCatalog,
+            title: title, titleRomaji: romajiTitle, kodik: snapshot.kodikCatalog,
             fallbackCount: snapshot.detail.episodeCountForPickerFallback ?? max(12, userEpisodesWatched + 4),
             episode: catalogEpisode ?? 1,
             kodikFailed: snapshot.kodikFailed

@@ -27,7 +27,10 @@ struct AnimeListItem: Codable, Sendable, Equatable {
     let releasedOn: String?
 }
 
-extension AnimeListItem {
+extension AnimeListItem: BilingualTitleModel {
+    var titleRussian: String? { russian }
+    var titleRomaji: String? { name }
+
     /// "12 / 24" — aired episodes over the planned total, for the card badge.
     /// Falls back to the aired count alone when the total is unknown, and to
     /// nil when even that is missing. Shikimori sends 0 rather than null for

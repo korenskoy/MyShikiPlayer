@@ -19,6 +19,7 @@ struct LibraryView: View {
     @State private var editor: UserRateEditorViewModel?
 
     @AppStorage("library.variant") private var variantRaw: String = CatalogVariant.grid.rawValue
+    @AppStorage(SettingsKeys.titleLanguage) private var titleLanguage: TitleLanguage = .russian
 
     @State private var profileTab: AnimeListViewModel.StatusTab?
     let requestedTab: AnimeListViewModel.StatusTab?
@@ -118,7 +119,7 @@ struct LibraryView: View {
                         )
                         .accessibilityIdentifier("library.filterNotice")
                 }
-                if let message = model.mutationError {
+                if let message = model.mutationMessage(for: titleLanguage) {
                     mutationErrorBanner(message)
                 }
                 content(items: items)
@@ -244,7 +245,8 @@ struct LibraryView: View {
             criteria: criteria,
             sort: filter.selectedLibrarySort,
             ascending: filter.selectedAscending,
-            pinnedIds: model.pinnedIds(in: activeTab)
+            pinnedIds: model.pinnedIds(in: activeTab),
+            titleLanguage: titleLanguage
         )
     }
 

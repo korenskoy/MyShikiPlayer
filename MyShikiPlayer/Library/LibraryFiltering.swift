@@ -99,10 +99,12 @@ enum LibraryFiltering {
     static func sort(
         _ items: [AnimeListViewModel.Item],
         by order: LibrarySort,
-        ascending: Bool
+        ascending: Bool,
+        titleLanguage: TitleLanguage = .russian
     ) -> [AnimeListViewModel.Item] {
         func byTitle(_ lhs: AnimeListViewModel.Item, _ rhs: AnimeListViewModel.Item) -> Bool {
-            let comparison = lhs.title.localizedStandardCompare(rhs.title)
+            let comparison = lhs.displayTitle(for: titleLanguage)
+                .localizedStandardCompare(rhs.displayTitle(for: titleLanguage))
             if comparison == .orderedSame { return lhs.id < rhs.id }
 
             // Titles used as a tie-breaker always run from A to Z.
@@ -139,10 +141,11 @@ enum LibraryFiltering {
         criteria: Criteria,
         sort: LibrarySort,
         ascending: Bool,
-        pinnedIds: [Int] = []
+        pinnedIds: [Int] = [],
+        titleLanguage: TitleLanguage = .russian
     ) -> [AnimeListViewModel.Item] {
         let filtered = filter(items, criteria: criteria)
-        let sorted = Self.sort(filtered, by: sort, ascending: ascending)
+        let sorted = Self.sort(filtered, by: sort, ascending: ascending, titleLanguage: titleLanguage)
         return LibraryPins.ordered(sorted, pinnedIds: pinnedIds)
     }
 

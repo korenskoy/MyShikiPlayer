@@ -78,7 +78,8 @@ enum HistoryMerger {
                 title: representative.title,
                 posterURL: nil,
                 occurredAt: latest,
-                source: .local(action: mostAdvanced, eventIds: group.map(\.id))
+                source: .local(action: mostAdvanced, eventIds: group.map(\.id)),
+                titleRomaji: representative.titleRomaji
             )
         }
     }
@@ -94,11 +95,11 @@ enum HistoryMerger {
     static func mapRemote(_ entry: UserHistoryEntry) -> MergedHistoryItem? {
         guard let target = entry.target, let createdAt = entry.createdAt else { return nil }
         let plain = ShikimoriText.toPlain(entry.description ?? "")
-        let title: String = {
-            if let r = target.russian, !r.isEmpty { return r }
-            if let n = target.name, !n.isEmpty { return n }
-            return "—"
-        }()
+        let russian = target.russian?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let romaji = target.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let titleRussian = russian.flatMap { $0.isEmpty ? nil : $0 }
+        let titleRomaji = romaji.flatMap { $0.isEmpty ? nil : $0 }
+        let title = titleRussian ?? titleRomaji ?? "—"
         let posterRaw = target.image?.preview ?? target.image?.original
         let posterURL: String? = {
             guard let raw = posterRaw, !raw.isEmpty, !raw.contains("missing_") else { return nil }
@@ -114,7 +115,8 @@ enum HistoryMerger {
             title: title,
             posterURL: posterURL,
             occurredAt: createdAt,
-            source: .remote(rawDescription: plain)
+            source: .remote(rawDescription: plain),
+            titleRomaji: titleRomaji
         )
     }
 

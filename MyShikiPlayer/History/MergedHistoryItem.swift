@@ -32,6 +32,8 @@ struct MergedHistoryItem: Identifiable, Equatable {
     let posterURL: String?
     let occurredAt: Date
     let source: Source
+    /// Original romanized title kept beside the Russian/fallback `title`.
+    var titleRomaji: String? = nil
 
     var isLocal: Bool {
         if case .local = source { return true }
@@ -44,4 +46,8 @@ struct MergedHistoryItem: Identifiable, Equatable {
         if case let .local(_, ids) = source { return ids }
         return []
     }
+}
+
+extension MergedHistoryItem: BilingualTitleModel {
+    var titleRussian: String? { title }
 }
