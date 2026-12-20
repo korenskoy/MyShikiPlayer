@@ -16,6 +16,7 @@ import SwiftUI
 struct PlayerView: View {
     @ObservedObject var session: PlaybackSession
     @ObservedObject var windowMode: PlayerWindowModeController
+    @StateObject private var downloadModel: PlayerEpisodeDownloadModel
     @State private var translations: PlaybackTranslations
     let auth: ShikimoriAuthController
     @ObservedObject var autoWatchStatus: AutoWatchSyncStatus
@@ -41,10 +42,12 @@ struct PlayerView: View {
         autoWatchStatus: AutoWatchSyncStatus,
         onRetryAutoWatch: @escaping () -> Void,
         onRequestClose: (() -> Void)? = nil,
-        windowMode: PlayerWindowModeController
+        windowMode: PlayerWindowModeController,
+        downloadModel: PlayerEpisodeDownloadModel? = nil
     ) {
         self.auth = auth
         _translations = State(initialValue: PlaybackTranslations(catalog: catalog, session: session, inPlayer: true))
+        _downloadModel = StateObject(wrappedValue: downloadModel ?? PlayerEpisodeDownloadModel())
         self.session = session
         self.windowMode = windowMode
         self.autoWatchStatus = autoWatchStatus
@@ -67,6 +70,8 @@ struct PlayerView: View {
                 CompactPlayerOverlay(
                     engine: session.engine,
                     isVisible: isOverlayVisible,
+                    canSaveEpisode: downloadSourceIdentity != nil && !downloadModel.isActive,
+                    onSaveEpisode: { downloadModel.save(from: session) },
                     onTogglePlay: {
                         session.engine.playOrPause()
                         revealOverlayAndScheduleHide()
@@ -85,6 +90,9 @@ struct PlayerView: View {
                         episode: session.selectedSource?.episode,
                         configuration: auth.configuration
                     ),
+                    canSaveEpisode: downloadSourceIdentity != nil,
+                    isSavingEpisode: downloadModel.isActive,
+                    onSaveEpisode: { downloadModel.save(from: session) },
                     onRequestClose: requestClose,
                     onToggleAlwaysOnTop: { alwaysOnTop.toggle() },
                     onToggleCompact: { windowMode.enterCompact() }
@@ -184,7 +192,11 @@ struct PlayerView: View {
         .onChange(of: isOverlayVisible) { _, visible in
             setTrafficLightsVisible(visible)
         }
+        .onChange(of: downloadSourceIdentity) { old, new in
+            if old != new { downloadModel.reset() }
+        }
         .onDisappear {
+            downloadModel.reset()
             cancelAutoHide()
             seekFeedbackTask?.cancel()
             seekFeedbackTask = nil
@@ -205,17 +217,24 @@ struct PlayerView: View {
             if failure != nil { revealOverlayAndScheduleHide() }
         }
         .overlay(alignment: .top) {
-            if !windowMode.isCompact, isOverlayVisible, let failure = autoWatchStatus.failure {
-                AutoWatchSyncBanner(
-                    failure: failure,
-                    accessibilityPrefix: "player.autoWatch",
-                    onRetry: onRetryAutoWatch
-                )
-                .frame(maxWidth: 560)
-                .padding(.top, 56)
-                .padding(.horizontal, 20)
-                .appTheme(.midnight)
+            VStack(spacing: 8) {
+                if !windowMode.isCompact, isOverlayVisible, let failure = autoWatchStatus.failure {
+                    AutoWatchSyncBanner(
+                        failure: failure,
+                        accessibilityPrefix: "player.autoWatch",
+                        onRetry: onRetryAutoWatch
+                    )
+                    .frame(maxWidth: 560)
+                    .appTheme(.midnight)
+                }
+                if downloadModel.phase != .idle {
+                    PlayerEpisodeDownloadBanner(model: downloadModel)
+                        .frame(maxWidth: 480)
+                        .appTheme(.midnight)
+                }
             }
+            .padding(.top, 56)
+            .padding(.horizontal, 20)
         }
         .overlay(alignment: .topTrailing) {
             if !windowMode.isCompact, let seekFeedback {
@@ -225,21 +244,6 @@ struct PlayerView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .appTheme(.midnight)
             }
-        }
-    }
-
-    private func showSeekFeedback(target: Double, delta: Double) {
-        seekFeedbackTask?.cancel()
-        withAnimation(.easeInOut(duration: 0.12)) {
-            seekFeedback = PlayerSeekFeedback(target: target, delta: delta)
-        }
-        seekFeedbackTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 0.2)) {
-                seekFeedback = nil
-            }
-            seekFeedbackTask = nil
         }
     }
 
@@ -263,7 +267,12 @@ struct PlayerView: View {
             }
     }
 
+    private var downloadSourceIdentity: EpisodeDownloadSource? {
+        EpisodeDownloadSource.current(in: session)
+    }
+
     private func requestClose() {
+        downloadModel.reset()
         if let onRequestClose {
             // Do not call stopAndUnload before the window closes: windowWillClose
             // invokes saveProgressSnapshot, which needs the live currentTime/duration.
@@ -344,5 +353,22 @@ struct PlayerView: View {
             // if a later show set alphaValue back to 1, leave them interactive.
             buttons.forEach { if $0.alphaValue == 0 { $0.isHidden = true } }
         })
+    }
+}
+
+private extension PlayerView {
+    func showSeekFeedback(target: Double, delta: Double) {
+        seekFeedbackTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.12)) {
+            seekFeedback = PlayerSeekFeedback(target: target, delta: delta)
+        }
+        seekFeedbackTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.2)) {
+                seekFeedback = nil
+            }
+            seekFeedbackTask = nil
+        }
     }
 }

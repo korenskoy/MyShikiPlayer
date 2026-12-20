@@ -12,6 +12,8 @@ import SwiftUI
 struct CompactPlayerOverlay: View {
     @ObservedObject var engine: PlayerEngine
     let isVisible: Bool
+    let canSaveEpisode: Bool
+    let onSaveEpisode: () -> Void
     let onTogglePlay: () -> Void
     let onExitCompact: () -> Void
 
@@ -28,6 +30,14 @@ struct CompactPlayerOverlay: View {
             .allowsHitTesting(false)
 
             HStack(spacing: 6) {
+                if canSaveEpisode {
+                    controlButton(
+                        symbol: "arrow.down.circle",
+                        label: "Сохранить серию…",
+                        identifier: "player.save.episode",
+                        action: onSaveEpisode
+                    )
+                }
                 controlButton(
                     symbol: engine.isPlaying ? "pause.fill" : "play.fill",
                     label: engine.isPlaying ? "Пауза" : "Возобновить",

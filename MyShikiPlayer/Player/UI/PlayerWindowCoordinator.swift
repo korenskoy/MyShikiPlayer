@@ -14,6 +14,7 @@ final class PlayerWindowCoordinator: NSObject {
     private var currentSession: PlaybackSession?
     private var onClose: (() -> Void)?
     private var sessionObserver: AnyCancellable?
+    private var downloadModel: PlayerEpisodeDownloadModel?
 
     /// Opens the player. `windowWillClose` drops `playerWindow`, so every open
     /// after a close builds a fresh NSWindow — the reuse branch below only
@@ -26,6 +27,7 @@ final class PlayerWindowCoordinator: NSObject {
         auth: ShikimoriAuthController,
         autoWatchStatus: AutoWatchSyncStatus,
         onRetryAutoWatch: @escaping () -> Void,
+        downloadModel: PlayerEpisodeDownloadModel? = nil,
         onClose: @escaping () -> Void
     ) {
         if let currentSession, currentSession !== session {
@@ -33,6 +35,7 @@ final class PlayerWindowCoordinator: NSObject {
         }
 
         self.onClose = onClose
+        self.downloadModel = downloadModel
 
         if let playerWindow, let windowMode {
             currentSession = session
@@ -40,7 +43,7 @@ final class PlayerWindowCoordinator: NSObject {
                 hosting.rootView = makePlayerView(
                     session: session, catalog: catalog, auth: auth,
                     autoWatchStatus: autoWatchStatus, onRetryAutoWatch: onRetryAutoWatch,
-                    windowMode: windowMode
+                    windowMode: windowMode, downloadModel: downloadModel
                 )
             }
             bindWindowTitle(to: session)
@@ -49,7 +52,7 @@ final class PlayerWindowCoordinator: NSObject {
             NSApp.activate(ignoringOtherApps: true)
             return
         }
-        if let playerWindow {
+        if playerWindow != nil {
             closeWindow()
         }
 
@@ -59,7 +62,7 @@ final class PlayerWindowCoordinator: NSObject {
         let rootView = makePlayerView(
             session: session, catalog: catalog, auth: auth,
             autoWatchStatus: autoWatchStatus, onRetryAutoWatch: onRetryAutoWatch,
-            windowMode: windowMode
+            windowMode: windowMode, downloadModel: downloadModel
         )
         let hosting = NSHostingController(rootView: rootView)
 
@@ -100,6 +103,8 @@ extension PlayerWindowCoordinator: NSWindowDelegate {
         if let window = notification.object as? NSWindow {
             windowMode?.detach(from: window)
         }
+        downloadModel?.reset()
+        downloadModel = nil
         currentSession?.closePlayback()
         onClose?()
         sessionObserver?.cancel()
@@ -117,13 +122,15 @@ private extension PlayerWindowCoordinator {
         auth: ShikimoriAuthController,
         autoWatchStatus: AutoWatchSyncStatus,
         onRetryAutoWatch: @escaping () -> Void,
-        windowMode: PlayerWindowModeController
+        windowMode: PlayerWindowModeController,
+        downloadModel: PlayerEpisodeDownloadModel?
     ) -> PlayerView {
         PlayerView(
             session: session, catalog: catalog, auth: auth,
             autoWatchStatus: autoWatchStatus, onRetryAutoWatch: onRetryAutoWatch,
             onRequestClose: { [weak self] in self?.closeWindow() },
-            windowMode: windowMode
+            windowMode: windowMode,
+            downloadModel: downloadModel
         )
     }
 

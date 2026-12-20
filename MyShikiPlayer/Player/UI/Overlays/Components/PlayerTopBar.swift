@@ -15,6 +15,9 @@ struct PlayerTopBar: View {
     let isAlwaysOnTop: Bool
     let shareContent: PlayerShareContent?
     let shareCurrentTime: () -> Double
+    let canSaveEpisode: Bool
+    let isSavingEpisode: Bool
+    let onSaveEpisode: () -> Void
     let onBack: () -> Void
     let onToggleAlwaysOnTop: () -> Void
     let onToggleCompact: () -> Void
@@ -51,6 +54,27 @@ struct PlayerTopBar: View {
             // stays visually centered.
             HStack(spacing: 6) {
                 Spacer(minLength: 0)
+                if canSaveEpisode {
+                    Button(action: onSaveEpisode) {
+                        Image(systemName: "arrow.down.circle")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(isSavingEpisode ? 0.3 : 0.7))
+                            .frame(width: 30, height: 30)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(Color.white.opacity(0.06))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .stroke(Color.white.opacity(0.15), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isSavingEpisode)
+                    .help("Сохранить серию…")
+                    .accessibilityLabel("Сохранить серию…")
+                    .accessibilityIdentifier("player.save.episode")
+                }
                 PlayerShareMenu(content: shareContent, currentTime: shareCurrentTime)
                 Button(action: onToggleAlwaysOnTop) {
                     DSIcon(
