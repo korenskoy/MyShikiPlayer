@@ -8,9 +8,10 @@ import SwiftUI
 
 @MainActor
 struct ContentView: View {
-    private enum StartupPhase {
+    private enum StartupPhase: Equatable {
         case loading
         case auth
+        case guest
         case app
     }
 
@@ -20,12 +21,18 @@ struct ContentView: View {
     @ObservedObject private var updates = UpdateCheckService.shared
     @ObservedObject private var redirectConsent = OAuthRedirectConsentCoordinator.shared
     @State private var isLogPanelExpanded = false
+    @State private var guestEntry = GuestEntryState()
+    @State private var guestSessionId = UUID()
     @AppStorage("app.theme") private var themeId: String = AppTheme.autoOtakuId
     @AppStorage("settings.networkLogsEnabled") private var networkLogsEnabled: Bool = false
     @Environment(\.colorScheme) private var systemScheme
 
     private var theme: AppTheme {
         AppTheme.resolve(id: themeId, systemScheme: systemScheme)
+    }
+
+    private var guestCatalogConfiguration: ShikimoriConfiguration? {
+        ShikimoriConfiguration.publicGuest()
     }
 
     var body: some View {
@@ -37,16 +44,24 @@ struct ContentView: View {
             case .auth:
                 authView
                     .transition(.opacity)
-            case .app:
-                AppShellView(auth: shikimoriAuth, updates: updates)
+            case .guest:
+                guestCatalogView
                     .transition(.opacity)
+            case .app:
+                AppShellView(
+                    auth: shikimoriAuth,
+                    updates: updates,
+                    initialDetailId: guestEntry.pendingDetailId,
+                    onInitialDetailHandled: { _ = guestEntry.consumePendingDetailId() }
+                )
+                .transition(.opacity)
             }
         }
         .background(theme.bg)
         .appTheme(theme)
-        .animation(.easeInOut(duration: 0.2), value: startupPhaseTag)
+        .animation(.easeInOut(duration: 0.2), value: startupPhase)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if networkLogsEnabled {
+            if networkLogsEnabled, shikimoriAuth.isLoggedIn {
                 NetworkLogPanel(
                     logs: networkLogs,
                     isExpanded: $isLogPanelExpanded
@@ -70,6 +85,13 @@ struct ContentView: View {
         .onDisappear {
             // Closing the main window should not leave OAuth callback wait hanging.
             shikimoriAuth.cancelPendingSignIn()
+        }
+        .onChange(of: shikimoriAuth.isLoggedIn) { _, isLoggedIn in
+            if isLoggedIn {
+                guestEntry.signInEnded(success: true)
+            } else {
+                guestEntry.signedOut()
+            }
         }
         .onOpenURL { url in
             shikimoriAuth.handleOAuthCallback(url)
@@ -101,44 +123,79 @@ struct ContentView: View {
             if !shikimoriAuth.isConfigured {
                 AuthGateView(
                     title: "Shikimori не настроен",
-                    message: "Missing client_id / client_secret in the build. Fill Configuration/Secrets.xcconfig and rebuild the app.",
+                    message: "В этой сборке вход в аккаунт недоступен.",
                     isBusy: false,
                     buttonTitle: nil,
-                    buttonAction: nil
+                    buttonAction: nil,
+                    secondaryButtonTitle: guestCatalogButtonTitle,
+                    secondaryButtonAction: { enterGuestCatalog() }
                 )
             } else if shikimoriAuth.requiresReauth {
                 AuthGateView(
                     title: "Сессия истекла",
-                    message: "Войдите в Shikimori заново — токен больше не действителен.",
+                    message: "Войдите в Shikimori заново, чтобы продолжить просмотр.",
                     isBusy: shikimoriAuth.isAuthorizing,
                     buttonTitle: "Войти заново",
-                    buttonAction: { Task { await shikimoriAuth.signIn() } }
+                    buttonAction: { Task { await shikimoriAuth.signIn() } },
+                    secondaryButtonTitle: guestCatalogButtonTitle,
+                    secondaryButtonAction: { enterGuestCatalog() }
                 )
             } else {
                 AuthGateView(
                     title: "Вход в Shikimori",
-                    message: "Чтобы продолжить, авторизуйтесь через OAuth2.",
+                    message: "Войдите, чтобы смотреть аниме и вести свои списки. Каталог доступен без входа.",
                     isBusy: shikimoriAuth.isAuthorizing,
                     buttonTitle: "Войти через Shikimori",
-                    buttonAction: { Task { await shikimoriAuth.signIn() } }
+                    buttonAction: { Task { await shikimoriAuth.signIn() } },
+                    secondaryButtonTitle: guestCatalogButtonTitle,
+                    secondaryButtonAction: { enterGuestCatalog() }
                 )
             }
         }
+    }
+
+    private var guestCatalogButtonTitle: String? {
+        guestCatalogConfiguration == nil ? nil : "Смотреть каталог без входа"
+    }
+
+    @ViewBuilder
+    private var guestCatalogView: some View {
+        if let configuration = guestCatalogConfiguration {
+            GuestCatalogView(
+                configuration: configuration,
+                isSigningIn: shikimoriAuth.isAuthorizing,
+                onBackToSignIn: { guestEntry.leaveGuestCatalog() },
+                onSignIn: { detailId in
+                    Task { await requestSignIn(returnToDetailId: detailId) }
+                },
+                onCancelSignIn: shikimoriAuth.isWaitingForBrowser ? { shikimoriAuth.cancelPendingSignIn() } : nil
+            )
+            .id(guestSessionId)
+        } else {
+            authView
+        }
+    }
+
+    private func enterGuestCatalog() {
+        guestSessionId = UUID()
+        guestEntry.enterGuestCatalog()
+    }
+
+    private func requestSignIn(returnToDetailId: Int?) async {
+        guard !shikimoriAuth.isAuthorizing else { return }
+        guestEntry.requestSignIn(returnToDetailId: returnToDetailId)
+        await shikimoriAuth.signIn()
+        guestEntry.signInEnded(success: shikimoriAuth.isLoggedIn)
     }
 
     private var startupPhase: StartupPhase {
         if shikimoriAuth.isRestoringSession {
             return .loading
         }
-        return shikimoriAuth.isLoggedIn ? .app : .auth
-    }
-
-    private var startupPhaseTag: Int {
-        switch startupPhase {
-        case .loading: return 0
-        case .auth: return 1
-        case .app: return 2
+        if shikimoriAuth.isLoggedIn {
+            return .app
         }
+        return guestEntry.isBrowsingCatalog ? .guest : .auth
     }
 }
 
@@ -346,6 +403,8 @@ private struct AuthGateView: View {
     let isBusy: Bool
     let buttonTitle: String?
     let buttonAction: (() -> Void)?
+    let secondaryButtonTitle: String?
+    let secondaryButtonAction: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 14) {
@@ -368,6 +427,15 @@ private struct AuthGateView: View {
                 }
                 .buttonStyle(.accent)
                 .disabled(isBusy)
+            }
+
+            if let secondaryButtonTitle, let secondaryButtonAction {
+                DSButton(variant: .secondary, action: secondaryButtonAction) {
+                    Text(secondaryButtonTitle)
+                        .frame(minWidth: 210)
+                }
+                .disabled(isBusy)
+                .accessibilityIdentifier("auth.guestCatalog")
             }
 
             Group {

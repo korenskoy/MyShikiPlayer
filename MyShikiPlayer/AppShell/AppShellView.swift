@@ -17,9 +17,12 @@ import SwiftUI
 struct AppShellView: View {
     @ObservedObject var auth: ShikimoriAuthController
     @ObservedObject var updates: UpdateCheckService
+    var initialDetailId: Int? = nil
+    var onInitialDetailHandled: () -> Void = {}
     @StateObject private var navigation = NavigationState()
     @StateObject private var history = NavigationHistoryStore()
     @StateObject private var socialNav = SocialNavigationState()
+    @State private var didHandleInitialDetail = false
     @State private var pendingSearchFocus = false
     @State private var searchOpenedDetailId: Int?
     @State private var watchRequest: HomeWatchRequest?
@@ -107,8 +110,14 @@ struct AppShellView: View {
         .onAppear {
             seedHistoryIfNeeded()
             installNavigationEventsMonitor()
+            handleInitialDetailIfNeeded()
         }
         .onDisappear { removeNavigationEventsMonitor() }
+        .onChange(of: auth.isLoggedIn) { _, isLoggedIn in
+            guard !isLoggedIn else { return }
+            watchRequest = nil
+            searchOpenedDetailId = nil
+        }
         .onChange(of: navigation.selectedBranch) { _, newBranch in
             if newBranch != .myLists {
                 requestedLibraryTab = nil
@@ -132,6 +141,14 @@ struct AppShellView: View {
 }
 
 private extension AppShellView {
+    func handleInitialDetailIfNeeded() {
+        guard !didHandleInitialDetail else { return }
+        guard let id = initialDetailId, id > 0 else { return }
+        didHandleInitialDetail = true
+        openDetails(id)
+        onInitialDetailHandled()
+    }
+
     func openDetails(_ id: Int) {
         watchRequest = nil
         searchOpenedDetailId = id

@@ -15,6 +15,7 @@ final class ShikimoriAuthController: ObservableObject {
     @Published private(set) var profile: CurrentUser?
     @Published private(set) var isBusy: Bool = false
     @Published private(set) var isAuthorizing: Bool = false
+    @Published private(set) var isWaitingForBrowser = false
     @Published private(set) var isRestoringSession: Bool = true
     /// Set when refresh fails or the refresh token disappears. UI should ask
     /// the user to log in again. The Keychain entry is intentionally LEFT
@@ -248,6 +249,8 @@ final class ShikimoriAuthController: ObservableObject {
             requiresReauth = false
             alertMessage = nil
             NetworkLogStore.shared.logOAuthEvent("sign_in_success")
+        } catch ShikimoriOAuthBrowserLoginError.userCancelled {
+            return
         } catch let loginError as ShikimoriOAuthBrowserLoginError {
             NetworkLogStore.shared.logOAuthEvent("sign_in_failed \(loginError.localizedDescription)")
             alertMessage = loginError.localizedDescription
@@ -302,18 +305,23 @@ final class ShikimoriAuthController: ObservableObject {
         }
     }
 
-    private func waitForOAuthCallbackCode(timeoutSeconds: TimeInterval = 180) async throws -> String {
-        let timeoutNanos = UInt64(timeoutSeconds * 1_000_000_000)
-        return try await withCheckedThrowingContinuation { continuation in
-            oauthCodeContinuation = continuation
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: timeoutNanos)
-                guard let pending = oauthCodeContinuation else { return }
-                oauthCodeContinuation = nil
-                pendingOAuthPKCE = nil
-                pending.resume(throwing: ShikimoriOAuthBrowserLoginError.callbackTimeout)
-            }
+    func waitForOAuthCallbackCode(timeoutSeconds: TimeInterval = 180) async throws -> String {
+        guard oauthCodeContinuation == nil else { throw ShikimoriOAuthBrowserLoginError.userCancelled }
+
+        isWaitingForBrowser = true
+        let timeout = Task { @MainActor in
+            try await Task.sleep(for: .seconds(timeoutSeconds))
+            guard let pending = oauthCodeContinuation else { return }
+            oauthCodeContinuation = nil
+            pendingOAuthPKCE = nil
+            pending.resume(throwing: ShikimoriOAuthBrowserLoginError.callbackTimeout)
         }
+        defer {
+            timeout.cancel()
+            isWaitingForBrowser = false
+        }
+
+        return try await withCheckedThrowingContinuation { oauthCodeContinuation = $0 }
     }
 
     func cancelPendingSignIn() {

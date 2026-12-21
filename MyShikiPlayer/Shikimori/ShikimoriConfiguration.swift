@@ -45,7 +45,10 @@ extension ShikimoriConfiguration {
     /// Reads keys injected via xcconfig → Generated Info.plist (see project build settings).
     /// Applies user overrides from `ShikimoriHostsStore` on top — that's the
     /// single source of truth for host resolution in production code.
-    nonisolated static func fromMainBundle(_ bundle: Bundle = .main) -> ShikimoriConfiguration? {
+    nonisolated static func fromMainBundle(
+        _ bundle: Bundle = .main,
+        respectsHostOverrides: Bool = true
+    ) -> ShikimoriConfiguration? {
         func string(_ key: String) -> String? {
             (bundle.object(forInfoDictionaryKey: key) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -63,14 +66,12 @@ extension ShikimoriConfiguration {
         let redirect = string("ShikimoriRedirectURI") ?? ""
 
         // Apply user overrides last so they win over xcconfig defaults.
-        let resolvedAPI = ShikimoriHostsStore.resolvedURL(
-            for: .api,
-            xcconfigDefault: apiURL
-        )
-        let resolvedOAuth = ShikimoriHostsStore.resolvedURL(
-            for: .oauth,
-            xcconfigDefault: oauthURL
-        )
+        let resolvedAPI = respectsHostOverrides
+            ? ShikimoriHostsStore.resolvedURL(for: .api, xcconfigDefault: apiURL)
+            : apiURL
+        let resolvedOAuth = respectsHostOverrides
+            ? ShikimoriHostsStore.resolvedURL(for: .oauth, xcconfigDefault: oauthURL)
+            : oauthURL
 
         return ShikimoriConfiguration(
             apiBaseURL: resolvedAPI,
