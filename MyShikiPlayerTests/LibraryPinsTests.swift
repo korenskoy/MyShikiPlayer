@@ -79,10 +79,8 @@ final class LibraryPinsTests: XCTestCase {
         model.togglePin(for: third)
         XCTAssertEqual(model.pinnedIds(in: .all), [100, 200, 300])
 
-        let displayed = LibraryFiltering.displayedItems(
-            from: model.allItems,
-            criteria: .init(),
-            sort: .title,
+        let displayed = LibraryFiltering.filter(model.allItems, criteria: .init()).ordered(
+            by: .title,
             ascending: true,
             pinnedIds: [300, 999, 100]
         )

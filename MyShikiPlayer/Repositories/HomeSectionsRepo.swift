@@ -30,16 +30,17 @@ protocol HomeRepository: AnyObject {
 final class HomeSectionsRepo: HomeRepository {
     static let shared = HomeSectionsRepo()
 
-    private static let diskFilename = "home-sections.json"
+    private let diskFilename: String
 
     private let session: URLSession
     /// Instances other than `shared` are short-lived (tests), so the
     /// cache-event subscriptions have to go away with them.
     private let cacheObservers = CacheObserverBag()
 
-    init(session: URLSession = .shared) {
+    init(session: URLSession = .shared, diskFilename: String = "home-sections.json") {
         self.session = session
-        let loaded = DiskBackup.load(into: cache, filename: Self.diskFilename)
+        self.diskFilename = diskFilename
+        let loaded = DiskBackup.load(into: cache, filename: diskFilename)
         if loaded > 0 {
             NetworkLogStore.shared.logUIEvent("home_repo_disk_loaded users=\(loaded)")
         }
@@ -62,7 +63,7 @@ final class HomeSectionsRepo: HomeRepository {
     }
 
     private let cache = TTLCache<String, Snapshot>(ttl: 20 * 60)
-    private var pending: [String: Task<Snapshot, Error>] = [:]
+    private let pending = TaskDeduplicator<String, Snapshot>()
 
     private func key(userId: Int?) -> String { userId.map(String.init) ?? "anon" }
 
@@ -81,12 +82,9 @@ final class HomeSectionsRepo: HomeRepository {
             NetworkLogStore.shared.logUIEvent("home_repo_hit user=\(key)")
             return cached
         }
-        if let existing = pending[key] { return try await existing.value }
 
         let session = self.session
-        let task = Task<Snapshot, Error> { [weak self] in
-            defer { self?.pending.removeValue(forKey: key) }
-
+        return try await pending.run(for: key) { [weak self] in
             // Step 1: REST (all in parallel — they are fast and not rate-limited).
             async let trendingRaw = Self.fetchSectionRaw(
                 configuration,
@@ -108,42 +106,21 @@ final class HomeSectionsRepo: HomeRepository {
             )
             async let ratesResult = Self.fetchRates(configuration, session: session, userId: userId)
 
-            let t = await trendingRaw
-            let n = await newEpisodesRaw
-            let r = await recommendationsRaw
-            let rates = await ratesResult
+            let (trending, newEpisodes, recommendations, rates) = await (trendingRaw, newEpisodesRaw, recommendationsRaw, ratesResult)
+            try Task.checkCancellation()
 
-            // Step 2: collect every ID that needs GraphQL (posters + continue).
-            let missingFromSections = (t + n + r)
-                .filter { Self.needsPosterEnrichment($0) }
-                .map(\.id)
-            let rateIds: [Int]
-            let continueFailed: Bool
-            switch rates {
-            case .success(let list):
-                rateIds = list.map(\.targetId)
-                continueFailed = false
-            case .failure:
-                rateIds = []
-                continueFailed = true
-            }
-            let allIds = Array(Set(missingFromSections + rateIds))
+            let sections = [trending, newEpisodes, recommendations]
+            var ids = Set(sections.joined().lazy.filter(\.needsPosterEnrichment).map(\.id))
+            let watched = try? rates.get()
+            if let watched { ids.formUnion(watched.map(\.targetId)) }
 
-            // Step 3: SINGLE GraphQL request with retry on 429.
-            let summariesById = await Self.fetchSummaries(configuration, session: session, ids: allIds)
+            let summariesById = await Self.fetchSummaries(configuration, session: session, ids: Array(ids))
+            try Task.checkCancellation()
 
-            // Step 4: apply enrichment + build continue.
-            let tEnriched = Self.applyPosters(to: t, summaries: summariesById, label: "trending")
-            let nEnriched = Self.applyPosters(to: n, summaries: summariesById, label: "new_episodes")
-            let rEnriched = Self.applyPosters(to: r, summaries: summariesById, label: "recommendations")
-
-            let continueItems: [HomeContinueItem]
-            if case .success(let list) = rates {
-                continueItems = Self.buildContinueItems(rates: list, summaries: summariesById)
-            } else {
-                continueItems = []
-            }
-
+            let tEnriched = Self.applyPosters(to: trending, summaries: summariesById, label: "trending")
+            let nEnriched = Self.applyPosters(to: newEpisodes, summaries: summariesById, label: "new_episodes")
+            let rEnriched = Self.applyPosters(to: recommendations, summaries: summariesById, label: "recommendations")
+            let continueItems = Self.buildContinueItems(rates: watched ?? [], summaries: summariesById)
             let snap = Snapshot(
                 featuredHero: tEnriched.first,
                 trending: tEnriched,
@@ -151,41 +128,33 @@ final class HomeSectionsRepo: HomeRepository {
                 recommendations: rEnriched,
                 continueWatching: continueItems
             )
-            // Do not cache if continue failed: on the next tab-switch we
-            // should retry the request, not show empty for 20 minutes.
-            // Also do not cache if trending is empty — likely a network failure.
-            let shouldCache = !continueFailed && !tEnriched.isEmpty
-            if shouldCache {
-                self?.cache.set(snap, for: key)
-                // Write to disk — on the next cold start Home appears instantly.
-                if let strongSelf = self {
-                    DiskBackup.save(cache: strongSelf.cache, filename: Self.diskFilename)
-                }
+
+            // Don't cache a failed continue section or an empty trending list for 20 minutes.
+            let shouldCache = watched != nil && !tEnriched.isEmpty
+            if shouldCache, let self {
+                cache.set(snap, for: key)
+                DiskBackup.save(cache: cache, filename: diskFilename)
             }
+
             NetworkLogStore.shared.logUIEvent(
                 "home_repo_loaded user=\(key) trending=\(tEnriched.count) new=\(nEnriched.count) " +
-                "reco=\(rEnriched.count) cw=\(continueItems.count) cw_ok=\(!continueFailed) " +
+                "reco=\(rEnriched.count) cw=\(continueItems.count) cw_ok=\(watched != nil) " +
                 "cached=\(shouldCache) summaries=\(summariesById.count)"
             )
             return snap
         }
-        pending[key] = task
-        return try await task.value
     }
 
     func invalidate(userId: Int?) {
-        cache.invalidate(key(userId: userId))
-        if let task = pending[key(userId: userId)] {
-            task.cancel()
-            pending.removeValue(forKey: key(userId: userId))
-        }
+        let key = key(userId: userId)
+        cache.invalidate(key)
+        pending.cancel(for: key)
     }
 
     func invalidateAll() {
         cache.invalidateAll()
-        pending.values.forEach { $0.cancel() }
-        pending.removeAll()
-        DiskBackup.remove(filename: Self.diskFilename)
+        pending.cancelAll()
+        DiskBackup.remove(filename: diskFilename)
     }
 
     // MARK: - Queries
@@ -276,14 +245,14 @@ final class HomeSectionsRepo: HomeRepository {
                     )
                 }
             ) {
-                try await gql.animes(ids: ids, limit: ids.count)
+                try await gql.animes(ids: ids)
             }
             if retryCount > 0 {
                 NetworkLogStore.shared.logUIEvent(
                     "home_enrich_retry_success attempt=\(retryCount) got=\(summaries.count)"
                 )
             }
-            return Dictionary(uniqueKeysWithValues: summaries.map { ($0.id, $0) })
+            return Dictionary(summaries.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         } catch {
             NetworkLogStore.shared.logAppError(
                 "home_enrich_summaries_failed ids=\(ids.count) " +
@@ -301,31 +270,16 @@ final class HomeSectionsRepo: HomeRepository {
         label: String
     ) -> [AnimeListItem] {
         var resolved = 0
+        var missingCount = 0
         let result = items.map { item -> AnimeListItem in
-            guard needsPosterEnrichment(item) else { return item }
-            guard let summary = summaries[item.id] else { return item }
-            let candidates = [summary.poster?.originalUrl, summary.poster?.mainUrl]
-            for raw in candidates {
-                guard let raw, !raw.isEmpty, !raw.contains("missing_") else { continue }
-                resolved += 1
-                return AnimeListItem(
-                    id: item.id,
-                    name: item.name,
-                    russian: item.russian,
-                    image: AnimeImageURLs(original: raw, preview: raw, x96: nil, x48: nil),
-                    url: item.url,
-                    kind: item.kind,
-                    score: item.score,
-                    status: item.status,
-                    episodes: item.episodes,
-                    episodesAired: item.episodesAired,
-                    airedOn: item.airedOn,
-                    releasedOn: item.releasedOn
-                )
-            }
-            return item
+            guard item.needsPosterEnrichment else { return item }
+            missingCount += 1
+            guard let url = PosterEnricher.preferredPoster(summaries[item.id]?.poster) else { return item }
+
+            resolved += 1
+            return item.withPoster(url: url)
         }
-        let missingCount = items.filter { needsPosterEnrichment($0) }.count
+
         if missingCount > 0 {
             NetworkLogStore.shared.logUIEvent(
                 "home_enrich \(label) missing=\(missingCount) resolved=\(resolved)"
@@ -370,19 +324,7 @@ final class HomeSectionsRepo: HomeRepository {
         }
     }
 
-    private static func needsPosterEnrichment(_ item: AnimeListItem) -> Bool {
-        let raw = item.image?.preview
-            ?? item.image?.original
-            ?? item.image?.x96
-            ?? item.image?.x48
-            ?? ""
-        return raw.isEmpty || raw.contains("missing_")
-    }
-
     private static func formatRelativeDate(_ date: Date) -> String {
-        let fmt = RelativeDateTimeFormatter()
-        fmt.locale = Locale(identifier: "ru_RU")
-        fmt.unitsStyle = .short
-        return fmt.localizedString(for: date, relativeTo: Date())
+        AppFormatters.relativeRu.localizedString(for: date, relativeTo: Date())
     }
 }

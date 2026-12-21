@@ -98,10 +98,8 @@ final class TitleLanguageTests: XCTestCase {
             [1, 3, 2]
         )
         XCTAssertEqual(
-            LibraryFiltering.displayedItems(
-                from: items,
-                criteria: .init(),
-                sort: .title,
+            LibraryFiltering.filter(items, criteria: .init()).ordered(
+                by: .title,
                 ascending: true,
                 titleLanguage: .romaji
             ).map(\.id),

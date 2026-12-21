@@ -89,21 +89,6 @@ struct RailListsBlock: View {
         )
     }
 
-    /// Single static `NumberFormatter` — building one on every render is
-    /// surprisingly expensive in aggregate, since the sidebar updates with
-    /// every parent re-render of the topic detail view.
-    private static let countFormatter: NumberFormatter = {
-        let f = NumberFormatter()
-        f.locale = Locale(identifier: "ru_RU")
-        f.numberStyle = .decimal
-        f.groupingSeparator = " "
-        return f
-    }()
-
-    private static func formatCount(_ n: Int) -> String {
-        countFormatter.string(from: NSNumber(value: n)) ?? "\(n)"
-    }
-
     private static func compute(
         stats: [AnimeStatusesStat]
     ) -> (rows: [Row], total: Int, formattedTotal: String) {
@@ -131,10 +116,10 @@ struct RailListsBlock: View {
                 status: entry.status,
                 count: entry.count,
                 fraction: fraction,
-                formattedCount: formatCount(entry.count)
+                formattedCount: AppFormatters.count(entry.count)
             )
         }
-        return (rows, total, formatCount(total))
+        return (rows, total, AppFormatters.count(total))
     }
 
     private func label(for status: String) -> String {

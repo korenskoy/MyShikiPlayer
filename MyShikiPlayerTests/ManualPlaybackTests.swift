@@ -170,10 +170,10 @@ final class ManualPlaybackTests: XCTestCase {
     )
     let request = SourceResolutionRequest(shikimoriId: 31, episode: 3, preferredTranslationId: 8)
 
-    await coordinator.prefetchEpisode(3, shikimoriId: 31, title: "Test", preferredTranslationId: 7)
+    await coordinator.prefetchEpisode(3, shikimoriId: 31, preferredTranslationId: 7)
     XCTAssertNil(coordinator.take(for: request))
 
-    await coordinator.prefetchEpisode(3, shikimoriId: 31, title: "Test", preferredTranslationId: 8)
-    XCTAssertEqual(coordinator.take(for: request)?.sources.first?.provider, .kodik)
+    await coordinator.prefetchEpisode(3, shikimoriId: 31, preferredTranslationId: 8)
+    XCTAssertEqual(coordinator.take(for: request)?.first?.studioId, 3)
   }
 }

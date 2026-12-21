@@ -23,10 +23,10 @@ final class PlayerWindowModeController: ObservableObject {
     private var savedNormalMinSize: NSSize
     private var normalLevel: NSWindow.Level = .normal
     private var normalCollectionBehavior: NSWindow.CollectionBehavior?
-    private let visibleFrameProvider: (NSWindow) -> NSRect
+    private let visibleFrameProvider: @MainActor (NSWindow) -> NSRect
 
     init(
-        visibleFrameProvider: @escaping (NSWindow) -> NSRect = { window in
+        visibleFrameProvider: @escaping @MainActor (NSWindow) -> NSRect = { window in
             window.screen?.visibleFrame
                 ?? NSScreen.main?.visibleFrame
                 ?? NSScreen.screens.first?.visibleFrame

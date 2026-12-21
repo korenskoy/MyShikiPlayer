@@ -13,7 +13,7 @@ final class TranslationCatalog {
   private(set) var includesAnime365 = false
   private let userId: Int?
   private let defaults: UserDefaults
-  private let studioPicker = StudioPickerVM()
+  private let studioPicker: StudioPickerVM
   private var preference: TranslationPreference?
   private var picked: TranslationOption?
   private var kodikDefault: Int?
@@ -44,6 +44,7 @@ final class TranslationCatalog {
     self.userId = userId
     self.client = client
     self.defaults = defaults
+    studioPicker = StudioPickerVM(defaults: defaults)
     self.subscription = subscription ?? .shared
     preference = TranslationPreference.load(userId: userId, animeId: animeId, defaults: defaults)
     accessChanges = self.subscription.$isActive.removeDuplicates().sink { [weak self] active in
@@ -92,7 +93,7 @@ final class TranslationCatalog {
     if !failed || !entries.isEmpty { kodik = entries }
 
     kodikDefault = studioPicker.resolvePreferredTranslationId(
-      catalogEntries: kodik, sessionPreferred: nil, currentlySelected: kodikDefault
+      catalogEntries: kodik, currentlySelected: kodikDefault
     )
     kodikNumbers = kodik.reduce(into: Set<Int>()) { numbers, entry in
       numbers.formUnion(Self.numbers(for: entry))

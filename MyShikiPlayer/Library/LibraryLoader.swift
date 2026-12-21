@@ -8,29 +8,11 @@
 //  inside via `RetryPolicy.withRateLimitRetry` — wrapping the whole
 //  pipeline in another retry would multiply attempts and re-fetch
 //  already-loaded chunks.
-//
-//  Stateless — `AnimeListViewModel` keeps every `@Published` field
-//  intact and just delegates the heavy work here.
-//
 
 import Foundation
 
 @MainActor
 struct LibraryLoader {
-    /// Filter state needed to hydrate the GraphQL queries with the same
-    /// kind/rating/season/search the user picked.
-    struct FilterCriteria {
-        let selectedKind: String
-        let selectedRating: String
-        let selectedSeason: String
-        let searchText: String
-    }
-
-    /// Result of one full reload — handed back to the VM to assign.
-    struct LoadResult {
-        let items: [AnimeListViewModel.Item]
-    }
-
     private let rest: ShikimoriRESTClient
     private let graphql: ShikimoriGraphQLClient
 
@@ -39,13 +21,11 @@ struct LibraryLoader {
         self.graphql = ShikimoriGraphQLClient(configuration: configuration)
     }
 
-    func reload(userId: Int, criteria: FilterCriteria) async throws -> LoadResult {
+    func reload(userId: Int) async throws -> [AnimeListViewModel.Item] {
         let rates = try await fetchAllRates(userId: userId)
-        let animeById = try await fetchAnimeMap(
-            ids: Array(Set(rates.map(\.targetId))).sorted(),
-            criteria: criteria
-        )
-        let items: [AnimeListViewModel.Item] = rates.compactMap { rate in
+        let animeById = try await fetchAnimeMap(ids: Set(rates.map(\.targetId)).sorted())
+
+        return rates.map { rate in
             let anime = animeById[rate.targetId]
             let titles = Self.titles(
                 russian: anime?.russian,
@@ -74,16 +54,11 @@ struct LibraryLoader {
             )
         }
         .sorted { $0.updatedAt > $1.updatedAt }
-        return LoadResult(items: items)
     }
 
     // MARK: - Internal pagination
 
     private func fetchAllRates(userId: Int) async throws -> [UserRateV2] {
-        try await fetchAllRatesForStatus(userId: userId, status: nil)
-    }
-
-    private func fetchAllRatesForStatus(userId: Int, status: String?) async throws -> [UserRateV2] {
         var page = 1
         let limit = 100
         let maxPages = 300
@@ -94,7 +69,6 @@ struct LibraryLoader {
             var query = UserRatesListQuery()
             query.userId = userId
             query.targetType = "Anime"
-            query.status = status
             query.page = page
             query.limit = limit
             // Retry per-page so a single 429/5xx does not blow up the whole list.
@@ -102,52 +76,33 @@ struct LibraryLoader {
                 try await self.rest.userRates(query: query)
             }
 
-            guard !chunk.isEmpty else { break }
-
-            // Defensive pagination: stop if API starts repeating pages.
-            var appendedCount = 0
-            for rate in chunk where !seenRateIds.contains(rate.id) {
-                seenRateIds.insert(rate.id)
+            // The API can ignore pagination and return the whole list on page one.
+            let previousCount = result.count
+            for rate in chunk where seenRateIds.insert(rate.id).inserted {
                 result.append(rate)
-                appendedCount += 1
             }
-            if appendedCount == 0 { break }
-            // Shikimori currently ignores `limit` on `/user_rates` and returns
-            // every record on page=1. If the server returned more than asked,
-            // pagination is either disabled or broken — going further would
-            // re-fetch the same payload.
-            if chunk.count > limit { break }
-            if chunk.count < limit { break }
+            guard chunk.count == limit, result.count > previousCount else { break }
 
             page += 1
         }
+
         return result
     }
 
-    private func fetchAnimeMap(
-        ids: [Int],
-        criteria: FilterCriteria
-    ) async throws -> [Int: GraphQLAnimeSummary] {
-        guard !ids.isEmpty else { return [:] }
+    private func fetchAnimeMap(ids: [Int]) async throws -> [Int: GraphQLAnimeSummary] {
         var map: [Int: GraphQLAnimeSummary] = [:]
-        let trimmedSearch = criteria.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedSeason = criteria.selectedSeason.trimmingCharacters(in: .whitespacesAndNewlines)
-        for chunk in ids.chunkedForLibrary(size: 40) {
-            // Retry per-chunk: a 429 on chunk N must not throw away the
-            // already-fetched chunks 1…N-1.
+        let size = 40
+        for start in stride(from: 0, to: ids.count, by: size) {
+            let chunk = Array(ids[start...].prefix(size))
             let animes = try await Self.withRetry {
-                try await self.graphql.animesByIdsDynamic(
-                    ids: chunk,
-                    search: trimmedSearch.isEmpty ? nil : trimmedSearch,
-                    kindRaw: criteria.selectedKind == "ALL" ? nil : criteria.selectedKind,
-                    ratingRaw: criteria.selectedRating == "ALL" ? nil : criteria.selectedRating,
-                    season: trimmedSeason.isEmpty ? nil : trimmedSeason
-                )
+                try await self.graphql.animes(ids: chunk)
             }
+
             for anime in animes {
                 map[anime.id] = anime
             }
         }
+
         return map
     }
 
@@ -184,27 +139,12 @@ struct LibraryLoader {
     /// repositories. We pass `isTransient` to keep the previous broader net
     /// (429, 5xx, 522, common URLError drops) — Shikimori-only call-sites use
     /// the default `isRateLimited` predicate instead.
-    static func withRetry<T>(_ operation: @escaping () async throws -> T) async throws -> T {
+    private static func withRetry<T>(_ operation: @escaping () async throws -> T) async throws -> T {
         try await RetryPolicy.withRateLimitRetry(
             delays: RetryPolicy.exponentialBackoff,
             shouldRetry: RetryPolicy.isTransient
         ) {
             try await operation()
         }
-    }
-}
-
-private extension Array {
-    func chunkedForLibrary(size: Int) -> [[Element]] {
-        guard size > 0 else { return [self] }
-        var chunks: [[Element]] = []
-        chunks.reserveCapacity((count + size - 1) / size)
-        var idx = startIndex
-        while idx < endIndex {
-            let end = index(idx, offsetBy: size, limitedBy: endIndex) ?? endIndex
-            chunks.append(Array(self[idx..<end]))
-            idx = end
-        }
-        return chunks
     }
 }

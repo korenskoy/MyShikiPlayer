@@ -40,8 +40,7 @@ final class TopicDetailViewModel: ObservableObject {
     /// on every view rebuild.
     @Published private(set) var topicSegments: [ShikimoriText.Segment] = []
     @Published private(set) var commentSegments: [Int: [ShikimoriText.Segment]] = [:]
-    /// Reply-target lookup, keyed by child comment id. Filled in the same
-    /// detached parser pass as `commentSegments`.
+    /// Reply target keyed by child comment id.
     @Published private(set) var parentRefs: [Int: ParentRef] = [:]
 
     /// GraphQL community stats (score / status distributions) for the title
@@ -59,7 +58,7 @@ final class TopicDetailViewModel: ObservableObject {
     /// from page 1.
     private var loadedPages: Int = 0
     private let pageSize = 30
-    private let repository: SocialRepository
+    private let repository: TopicRepository
 
     /// Number of paged fetches already merged into `comments`. The flat-thread
     /// page nav reads this together with `totalPages` to render a decorative
@@ -73,49 +72,48 @@ final class TopicDetailViewModel: ObservableObject {
         return Int(ceil(Double(total) / Double(pageSize)))
     }
 
-    init(topicId: Int, seed: Topic? = nil, repository: SocialRepository? = nil) {
+    init(topicId: Int, seed: Topic? = nil, repository: TopicRepository) {
         self.topicId = topicId
         self.topic = seed
-        self.repository = repository ?? SocialRepo.shared
-        // Seed body, when present, is the same shape as a fetched topic.
-        if seed != nil { Task { await refreshTopicSegments() } }
+        self.repository = repository
     }
 
-    // MARK: - Segment caches
+    private func applyTopic(_ value: Topic) async {
+        let raw = value.htmlBody?.nilIfEmpty ?? value.body
+        let previous = topic?.htmlBody?.nilIfEmpty ?? topic?.body
+        topic = value
+        guard raw != previous || topicSegments.isEmpty else { return }
 
-    /// Parses the current `topic` body off the main thread, then publishes
-    /// the result. Called whenever `topic` is replaced.
-    private func refreshTopicSegments() async {
-        let raw = topic?.htmlBody?.nilIfEmpty ?? topic?.body
-        guard let raw, !raw.isEmpty else {
-            topicSegments = []
-            return
-        }
-        let parsed = await Task.detached(priority: .userInitiated) {
+        topicSegments = await Task.detached(priority: .userInitiated) {
             ShikimoriText.segments(raw)
         }.value
-        // Drop the result if `topic` was replaced again while we were parsing.
-        guard topic?.id == topicId else { return }
-        topicSegments = parsed
     }
 
-    /// Parses each comment's body off the main thread and publishes a
-    /// `commentId → [Segment]` lookup. Called after `comments` is assigned.
-    /// Defensive against duplicate ids — Shikimori's pagination occasionally
-    /// returns overlapping batches, so we collapse via `uniquingKeysWith:`
-    /// rather than the trap-on-dup `Dictionary(uniqueKeysWithValues:)`.
-    private func refreshCommentSegments() async {
-        let snapshot = comments.map { ($0.id, $0.htmlBody?.nilIfEmpty ?? $0.body ?? "") }
-        let parsed = await Task.detached(priority: .userInitiated) {
-            Dictionary(
-                snapshot.map { id, raw in (id, ShikimoriText.segments(raw)) },
-                uniquingKeysWith: { _, new in new }
-            )
-        }.value
-        // Merge — `loadMore` prepends older pages, so we want to keep
-        // already-parsed entries instead of overwriting.
-        commentSegments.merge(parsed) { _, new in new }
-        recomputeParentRefs()
+    private func applyPage(_ page: [TopicComment], number: Int) async {
+        // Pages arrive newest first. A moving page boundary can repeat a comment.
+        let replacing = number == 1
+        var seen = replacing ? Set<Int>() : Set(comments.map(\.id))
+        let fresh = page.filter { seen.insert($0.id).inserted }.reversed()
+        let rows = Array(fresh)
+        if replacing ? rows != comments : !rows.isEmpty {
+            let parsed = await Task.detached(priority: .userInitiated) {
+                Dictionary(uniqueKeysWithValues: rows.map { comment in
+                    (comment.id, ShikimoriText.segments(comment.htmlBody?.nilIfEmpty ?? comment.body))
+                })
+            }.value
+
+            if replacing {
+                comments = rows
+                commentSegments = parsed
+            } else {
+                comments.insert(contentsOf: rows, at: 0)
+                commentSegments.merge(parsed) { _, new in new }
+            }
+            recomputeParentRefs()
+        }
+
+        loadedPages = number
+        recomputeCanLoadMore(latestPageSize: page.count)
     }
 
     /// Resolves each comment's reply target by looking at the leading inline
@@ -165,7 +163,7 @@ final class TopicDetailViewModel: ObservableObject {
         case .markdownQuote(let s): raw = s
         default: return nil
         }
-        let inlines = ShikimoriText.parseInlines(raw)
+        let inlines = ShikimoriText.parseInlinesCached(raw)
         for inline in inlines {
             switch inline {
             case .text(let s) where s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
@@ -179,103 +177,46 @@ final class TopicDetailViewModel: ObservableObject {
         return nil
     }
 
-    func load(configuration: ShikimoriConfiguration) async {
-        if let cached = repository.cachedTopic(id: topicId, allowStale: true) {
-            topic = cached
-            await refreshTopicSegments()
-        }
-        if let cachedComments = repository.cachedComments(topicId: topicId, allowStale: true) {
-            // Cache stores raw API order (desc); flip for ascending display.
-            comments = cachedComments.reversed()
-            loadedPages = 1
-            recomputeCanLoadMore(latestPageSize: cachedComments.count)
-            await refreshCommentSegments()
-        } else {
-            isLoading = true
-        }
-        errorMessage = nil
+    func load(configuration: ShikimoriConfiguration, forceRefresh: Bool = false) async {
+        guard !isLoading, !isLoadingMore else { return }
 
-        async let topicResult = repository.topic(
-            configuration: configuration,
-            id: topicId,
-            forceRefresh: false
-        )
-        async let commentsResult = repository.comments(
-            configuration: configuration,
-            topicId: topicId,
-            forceRefresh: false
-        )
-
-        do {
-            topic = try await topicResult
-            await refreshTopicSegments()
-        } catch {
-            if topic == nil {
-                errorMessage = error.localizedDescription
-            }
-        }
-        do {
-            let firstPage = try await commentsResult
-            comments = firstPage.reversed()
-            loadedPages = 1
-            recomputeCanLoadMore(latestPageSize: firstPage.count)
-            await refreshCommentSegments()
-        } catch {
-            NetworkLogStore.shared.logAppError(
-                "social_comments_failed topic=\(topicId) err=\(error.localizedDescription)"
-            )
-        }
-        isLoading = false
-    }
-
-    /// Forces a fresh fetch of both topic body and the first comments page.
-    /// Resets pagination — older pages must be re-walked via `loadMore`.
-    func reload(configuration: ShikimoriConfiguration) async {
         isLoading = true
         errorMessage = nil
-        // Drop the segment cache so reload reparses from scratch (cheap; the
-        // detached parses will rebuild it). `parentRefs` is rebuilt by the
-        // same pass, but reset it explicitly so a brief render gap doesn't
-        // show stale parent chips against a half-loaded comment list.
-        commentSegments = [:]
-        parentRefs = [:]
-        async let topicResult = repository.topic(
-            configuration: configuration,
-            id: topicId,
-            forceRefresh: false
-        )
-        async let commentsResult = repository.comments(
-            configuration: configuration,
-            topicId: topicId,
-            forceRefresh: true
-        )
-        do {
-            topic = try await topicResult
-            await refreshTopicSegments()
-        } catch {
-            NetworkLogStore.shared.logAppError(
-                "social_topic_reload_failed topic=\(topicId) err=\(error.localizedDescription)"
-            )
+        defer { isLoading = false }
+
+        if !forceRefresh {
+            if let initial = repository.cachedTopic(id: topicId, allowStale: true) ?? topic {
+                await applyTopic(initial)
+            }
+            if let cached = repository.cachedComments(topicId: topicId, allowStale: true) {
+                await applyPage(cached, number: 1)
+            }
         }
+
+        async let topicResult = repository.topic(configuration: configuration, id: topicId, forceRefresh: forceRefresh)
+        async let commentsResult = repository.comments(configuration: configuration, topicId: topicId, forceRefresh: forceRefresh)
+
         do {
-            let firstPage = try await commentsResult
-            comments = firstPage.reversed()
-            loadedPages = 1
-            recomputeCanLoadMore(latestPageSize: firstPage.count)
-            await refreshCommentSegments()
+            let updated = try await topicResult
+            await applyTopic(updated)
         } catch {
-            NetworkLogStore.shared.logAppError(
-                "social_comments_reload_failed topic=\(topicId) err=\(error.localizedDescription)"
-            )
+            if topic == nil { errorMessage = error.localizedDescription }
+            NetworkLogStore.shared.logAppError("social_topic_failed topic=\(topicId) err=\(error.localizedDescription)")
         }
-        isLoading = false
+
+        do {
+            let page = try await commentsResult
+            await applyPage(page, number: 1)
+        } catch {
+            NetworkLogStore.shared.logAppError("social_comments_failed topic=\(topicId) err=\(error.localizedDescription)")
+        }
     }
 
     /// Loads the next older page and prepends it to `comments` so the
     /// ascending layout holds. No-op if a load is already in flight or there
     /// is nothing more to fetch.
     func loadMore(configuration: ShikimoriConfiguration) async {
-        guard canLoadMore, !isLoadingMore, loadedPages > 0 else { return }
+        guard canLoadMore, !isLoading, !isLoadingMore, loadedPages > 0 else { return }
         isLoadingMore = true
         let nextPage = loadedPages + 1
         do {
@@ -284,17 +225,7 @@ final class TopicDetailViewModel: ObservableObject {
                 topicId: topicId,
                 page: nextPage
             )
-            // The API returns desc; reverse the batch to keep oldest at the
-            // very top, then prepend so the previously-loaded ones stay below.
-            // Dedup by id — Shikimori occasionally returns overlapping pages
-            // when comments appeared between fetches, and a duplicate in
-            // `comments` would later crash `refreshCommentSegments`'s dict.
-            let existing = Set(comments.map(\.id))
-            let fresh = page.filter { !existing.contains($0.id) }
-            comments.insert(contentsOf: fresh.reversed(), at: 0)
-            loadedPages = nextPage
-            recomputeCanLoadMore(latestPageSize: page.count)
-            await refreshCommentSegments()
+            await applyPage(page, number: nextPage)
         } catch {
             NetworkLogStore.shared.logAppError(
                 "social_comments_load_more_failed topic=\(topicId) page=\(nextPage) err=\(error.localizedDescription)"

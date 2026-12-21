@@ -28,6 +28,32 @@ final class TranslationCatalogTests: XCTestCase {
     }
   }
 
+  func testStudioIsRestoredAcrossTitlesOnlyInSelectedDefaults() throws {
+    let first = "StudioTest.\(UUID())"
+    let second = "StudioTest.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: first))
+    let other = try XCTUnwrap(UserDefaults(suiteName: second))
+    defer {
+      defaults.removePersistentDomain(forName: first)
+      other.removePersistentDomain(forName: second)
+    }
+
+    func catalog(_ id: Int, _ settings: UserDefaults) -> TranslationCatalog {
+      let catalog = TranslationCatalog(animeId: id, userId: 1, client: makeClient(), defaults: settings)
+      let alternative = KodikCatalogEntry(
+        translation: KodikTranslation(id: 10 + id, title: "Alternative", kind: .voice),
+        episodes: [1: "first"], fallbackLink: nil
+      )
+      catalog.update(title: "Test", kodik: [kodik, alternative], fallbackCount: 1)
+      return catalog
+    }
+
+    let original = catalog(1, defaults)
+    original.remember(try XCTUnwrap(original.options(for: 1).last))
+    XCTAssertEqual(catalog(2, defaults).selected(for: 1)?.studioId, 12)
+    XCTAssertEqual(catalog(2, other).selected(for: 1)?.studioId, 7)
+  }
+
   func testCatalogFailureAndRetryDoNotReplaceKodikSelection() async throws {
     let client = makeClient()
     let catalog = subscribedCatalog(client)

@@ -66,6 +66,8 @@ struct OngoingReleasesView: View {
     }
 
     var body: some View {
+        let items = displayedItems
+
         HStack(alignment: .top, spacing: 28) {
             CatalogFilterSidebar(
                 filter: filter,
@@ -90,7 +92,7 @@ struct OngoingReleasesView: View {
                     onResetFilters: resetAllFilters
                 )
 
-                content
+                content(items)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
@@ -117,20 +119,19 @@ struct OngoingReleasesView: View {
             guard isOn, let config = auth.configuration, let userId = auth.profile?.id else { return }
             myList.loadIfNeeded(configuration: config, userId: userId)
         }
-        .onChange(of: displayedItems.count) { _, _ in
+        .onChange(of: items.count) { _, count in
             // The client-side exclusion thins out pages: keep pulling until
             // the grid has something to show.
-            guard displayedItems.count < 10 else { return }
-            guard let config = auth.configuration else { return }
-            model.loadMoreIfNeeded(configuration: config)
+            guard count < 10 else { return }
+            loadMore()
         }
     }
 
     // MARK: - Content
 
     @ViewBuilder
-    private var content: some View {
-        if (model.isLoading || isWaitingForMyList) && displayedItems.isEmpty {
+    private func content(_ items: [AnimeListItem]) -> some View {
+        if (model.isLoading || isWaitingForMyList) && items.isEmpty {
             centered {
                 VStack(spacing: 10) {
                     ProgressView().controlSize(.small)
@@ -139,7 +140,7 @@ struct OngoingReleasesView: View {
                         .foregroundStyle(theme.fg3)
                 }
             }
-        } else if let error = model.errorMessage, displayedItems.isEmpty {
+        } else if let error = model.errorMessage, items.isEmpty {
             centered {
                 VStack(spacing: 10) {
                     Text("Ошибка загрузки")
@@ -153,24 +154,25 @@ struct OngoingReleasesView: View {
                     DSButton("Повторить", variant: .secondary) { reload() }
                 }
             }
-        } else if displayedItems.isEmpty {
+        } else if items.isEmpty {
             centered {
                 Text("Ничего не найдено")
                     .font(.dsBody(14))
                     .foregroundStyle(theme.fg3)
             }
         } else {
-            grid
+            grid(items)
         }
     }
 
-    private var grid: some View {
-        ScrollView(showsIndicators: true) {
+    private func grid(_ items: [AnimeListItem]) -> some View {
+        let lastId = items.last?.id
+        return ScrollView(showsIndicators: true) {
             VStack(alignment: .leading, spacing: 0) {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
-                    ForEach(displayedItems, id: \.id) { item in
+                    ForEach(items, id: \.id) { item in
                         CatalogCard(item: item, showsEpisodesBadge: true) { openDetails(item) }
-                            .onAppear { prefetchIfNeeded(item) }
+                            .onAppear { if item.id == lastId { loadMore() } }
                     }
                 }
 
@@ -228,8 +230,7 @@ struct OngoingReleasesView: View {
         scheduleReload()
     }
 
-    private func prefetchIfNeeded(_ item: AnimeListItem) {
-        guard item.id == displayedItems.last?.id else { return }
+    private func loadMore() {
         guard let config = auth.configuration else { return }
         model.loadMoreIfNeeded(configuration: config)
     }

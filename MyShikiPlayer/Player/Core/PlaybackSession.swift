@@ -241,7 +241,7 @@ extension PlaybackSession {
             provider: adapter?.provider
         )
         let task = Task {
-            await resolveOrTakePrefetched(request: request, pinned: adapter, episode: episode, title: title)
+            await resolveOrTakePrefetched(request: request, pinned: adapter, title: title)
         }
         resolution = task
         let outcome = await withTaskCancellationHandler {
@@ -652,40 +652,23 @@ extension PlaybackSession {
     fileprivate func resolveOrTakePrefetched(
         request: SourceResolutionRequest,
         pinned: SourceAdapter?,
-        episode: Int,
         title: String
     ) async -> ResolutionOutcome {
-        // Pre-resolve hit: the episode is already in the prefetch cache —
-        // skip network calls. The title is overwritten with the current
-        // `title` (the prefetched MediaSource may have been built with an
-        // empty title).
-        if let prefetched = prefetchCoordinator.take(for: request), !prefetched.sources.isEmpty {
-            let sources = prefetched.sources.map { source in
-                MediaSource(
-                    provider: source.provider,
-                    streamURL: source.streamURL,
-                    qualityLabel: source.qualityLabel,
-                    studioLabel: source.studioLabel,
-                    studioId: source.studioId,
-                    openingRangeSeconds: source.openingRangeSeconds,
-                    endingRangeSeconds: source.endingRangeSeconds,
-                    episode: source.episode,
-                    title: title,
-                    anime365Subtitle: source.anime365Subtitle
-                )
+        if let streams = prefetchCoordinator.take(for: request) {
+            let sources = streams.map {
+                MediaSource(stream: $0, provider: .kodik, episode: request.episode, title: title)
             }
             NetworkLogStore.shared.logUIEvent(
-                "watch_prepare_prefetch_hit episode=\(episode) sources=\(sources.count)"
+                "watch_prepare_prefetch_hit episode=\(request.episode) sources=\(sources.count)"
             )
             return ResolutionOutcome(sources: sources, firstError: nil)
         }
-        return await resolveAcrossProviders(request: request, pinned: pinned, episode: episode, title: title)
+        return await resolveAcrossProviders(request: request, pinned: pinned, title: title)
     }
 
     private func resolveAcrossProviders(
         request: SourceResolutionRequest,
         pinned: SourceAdapter?,
-        episode: Int,
         title: String
     ) async -> ResolutionOutcome {
         let chain = pinned.map { [$0] } ?? sourceRegistry.availableProviders
@@ -701,7 +684,7 @@ extension PlaybackSession {
                 fallbacks: fallbacks
             )
             let mapped = outcome.result.streams.map {
-                MediaSource(stream: $0, provider: outcome.usedAdapter.provider, episode: episode, title: title)
+                MediaSource(stream: $0, provider: outcome.usedAdapter.provider, episode: request.episode, title: title)
             }
             // Surface the "playing via backup" hint only when something
             // actually fell back. The empty array is the common path today
@@ -760,7 +743,7 @@ extension PlaybackSession {
         let request = SourceResolutionRequest(
             shikimoriId: id, episode: currentEpisode, preferredTranslationId: option.studioId, provider: option.provider
         )
-        let outcome = await resolveAcrossProviders(request: request, pinned: adapter, episode: currentEpisode, title: current.title)
+        let outcome = await resolveAcrossProviders(request: request, pinned: adapter, title: current.title)
         guard generation == attempt, selectedSource == current, !Task.isCancelled else { throw CancellationError() }
         guard let target = StreamSelector.pickSource(
             in: outcome.sources, forStudioId: option.studioId, provider: option.provider,
@@ -797,7 +780,6 @@ extension PlaybackSession {
             position: now,
             duration: engine.duration,
             availableEpisodes: availableEpisodes,
-            title: selectedSource?.title ?? "",
             preferredTranslationId: preferredTranslationId,
             provider: pinnedAdapter?.provider
         )
@@ -810,7 +792,6 @@ extension PlaybackSession {
         await prefetchCoordinator.prefetchEpisode(
             episode,
             shikimoriId: shikimoriId,
-            title: selectedSource?.title ?? "",
             preferredTranslationId: preferredTranslationId,
             provider: pinnedAdapter?.provider
         )

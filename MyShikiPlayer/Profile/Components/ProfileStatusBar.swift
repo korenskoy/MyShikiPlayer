@@ -11,8 +11,7 @@ import SwiftUI
 struct ProfileStatusBar: View {
     @Environment(\.appTheme) private var theme
     let buckets: [UserStatBucket]
-    var isReadOnly: Bool = false
-    var onSelectStatus: (AnimeListViewModel.StatusTab) -> Void = { _ in }
+    let onSelectStatus: ((AnimeListViewModel.StatusTab) -> Void)?
 
     private static let accents: [AnimeListViewModel.StatusTab: AccentKey] = [
         .watching: .accent,
@@ -88,9 +87,7 @@ struct ProfileStatusBar: View {
 
             FlowLayout(spacing: 12, runSpacing: 8) {
                 ForEach(data) { row in
-                    if isReadOnly {
-                        legendRow(row)
-                    } else {
+                    if let onSelectStatus {
                         Button {
                             onSelectStatus(row.status)
                         } label: {
@@ -100,6 +97,8 @@ struct ProfileStatusBar: View {
                         .help("Открыть список «\(row.label)»")
                         .accessibilityLabel("\(row.label), \(row.count)")
                         .accessibilityIdentifier("profile.status.\(row.status.rawValue)")
+                    } else {
+                        legendRow(row)
                     }
                 }
             }

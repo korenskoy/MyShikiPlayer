@@ -24,36 +24,13 @@ struct ProfileView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 topBar
-                if let profile = vm.profile {
-                    ProfileHero(profile: profile)
-
-                    kpiRow
-
-                    if !vm.statusBuckets.isEmpty {
-                        sectionBlock(title: "Списки") {
-                            ProfileStatusBar(buckets: vm.statusBuckets, onSelectStatus: onOpenStatus)
-                        }
-                    }
-
-                    if vm.ratingHistogram.reduce(0, +) > 0 {
-                        sectionBlock(title: "Оценки") {
-                            ProfileRatingChart(bins: vm.ratingHistogram, average: vm.averageScore)
-                        }
-                    }
-
-                    if vm.favouriteCount > 0 {
-                        sectionBlock(title: "Избранное") {
-                            ProfileFavouriteEntitiesGrid(
-                                anime: vm.favourites, characters: vm.favouriteCharacters,
-                                people: vm.favouritePeople, configuration: auth.configuration,
-                                onOpenAnime: onOpenAnime
-                            )
-                        }
-                    }
-                } else if vm.isLoading {
-                    loadingView
-                } else if let err = vm.errorMessage {
+                if vm.snapshot == nil, !vm.isLoading, let err = vm.errorMessage {
                     errorView(err)
+                } else {
+                    ProfileContent(
+                        snapshot: vm.snapshot, isLoading: vm.isLoading,
+                        configuration: auth.configuration, onOpenAnime: onOpenAnime, onOpenStatus: onOpenStatus
+                    )
                 }
 
                 Spacer(minLength: 48)
@@ -148,66 +125,6 @@ struct ProfileView: View {
             .buttonStyle(.plain)
             .help("Открыть настройки")
         }
-    }
-
-    // MARK: - KPI row
-
-    private var kpiRow: some View {
-        HStack(spacing: 14) {
-            ProfileStatCard(
-                value: "\(vm.totalTitles)",
-                label: "Тайтлов"
-            )
-            ProfileStatCard(
-                value: "\(vm.totalWatchedEpisodes)",
-                label: "Серий",
-                caption: "Считаем по просмотренным статусам"
-            )
-            ProfileStatCard(
-                value: vm.averageScore.map { String(format: "%.2f", $0) } ?? "—",
-                label: "Средняя оценка"
-            )
-            ProfileStatCard(
-                value: "\(vm.favouriteCount)",
-                label: "Избранное"
-            )
-        }
-    }
-
-    // MARK: - Section block
-
-    private func sectionBlock<Content: View>(
-        title: String,
-        @ViewBuilder content: @escaping () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title)
-                .font(.dsTitle(20, weight: .bold))
-                .tracking(-0.3)
-                .foregroundStyle(theme.fg)
-            content()
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(theme.card)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(theme.line, lineWidth: 1)
-                )
-        }
-    }
-
-    // MARK: - States
-
-    private var loadingView: some View {
-        HStack {
-            Spacer()
-            ProgressView().controlSize(.small)
-            Spacer()
-        }
-        .padding(.vertical, 80)
     }
 
     private func errorView(_ message: String) -> some View {

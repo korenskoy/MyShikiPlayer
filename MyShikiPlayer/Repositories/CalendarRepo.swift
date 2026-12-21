@@ -43,7 +43,7 @@ final class CalendarRepo: CalendarRepository {
     }
 
     private let cache = TTLCache<String, [CalendarEntry]>(ttl: 30 * 60)
-    private var pending: Task<[CalendarEntry], Error>?
+    private let pending = TaskDeduplicator<String, [CalendarEntry]>()
     private static let cacheKey = "calendar"
 
     func cached(allowStale: Bool = false) -> [CalendarEntry]? {
@@ -58,24 +58,21 @@ final class CalendarRepo: CalendarRepository {
             NetworkLogStore.shared.logUIEvent("calendar_repo_hit count=\(cached.count)")
             return cached
         }
-        if let existing = pending { return try await existing.value }
 
         let session = self.session
-        let task = Task<[CalendarEntry], Error> { [weak self] in
-            defer { self?.pending = nil }
+        return try await pending.run(for: Self.cacheKey) { [weak self] in
             let rest = ShikimoriRESTClient(configuration: configuration, session: session)
             let entries = try await rest.calendar()
+            try Task.checkCancellation()
+
             self?.cache.set(entries, for: Self.cacheKey)
             NetworkLogStore.shared.logUIEvent("calendar_repo_loaded count=\(entries.count)")
             return entries
         }
-        pending = task
-        return try await task.value
     }
 
     func invalidate() {
         cache.invalidate(Self.cacheKey)
-        pending?.cancel()
-        pending = nil
+        pending.cancel(for: Self.cacheKey)
     }
 }

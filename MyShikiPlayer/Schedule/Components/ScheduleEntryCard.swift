@@ -61,10 +61,7 @@ struct ScheduleEntryCard: View {
     }
 
     private var metaText: String {
-        let timeFmt = DateFormatter()
-        timeFmt.locale = Locale(identifier: "ru_RU")
-        timeFmt.dateFormat = "HH:mm"
-        var parts: [String] = [timeFmt.string(from: entry.nextEpisodeAt)]
+        var parts: [String] = [AppFormatters.hhmmRu.string(from: entry.nextEpisodeAt)]
         if let dur = entry.duration, dur > 0 {
             parts.append("\(dur) мин")
         }

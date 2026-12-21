@@ -24,15 +24,19 @@ final class HistoryViewModel: ObservableObject {
     private var loadedPage = 1
     private var historyStoreSubscription: AnyCancellable?
     private let repository: HistoryRepository
+    private let store: WatchHistoryStore
 
-    init(repository: HistoryRepository = HistoryRepo.shared) {
-        self.repository = repository
+    init(repository: HistoryRepository? = nil, store: WatchHistoryStore? = nil) {
+        let store = store ?? WatchHistoryStore.shared
+        self.store = store
+        self.repository = repository ?? HistoryRepo.shared
         // Local event → redraw instantly (no network request).
         // Without this, an episode just finished would only appear in
         // history after the next reload.
-        historyStoreSubscription = WatchHistoryStore.shared.$events
-            .sink { [weak self] _ in
-                self?.recomputeItems()
+        historyStoreSubscription = store.$events
+            .sink { [weak self] events in
+                // @Published sends the new value before store.events changes.
+                self?.recomputeItems(local: events)
             }
     }
 
@@ -113,20 +117,10 @@ final class HistoryViewModel: ObservableObject {
     /// the given item. Remote events are left alone — we have no control
     /// over them on the server anyway.
     func removeLocal(item: MergedHistoryItem) {
-        let ids = item.localEventIds
-        guard !ids.isEmpty else { return }
-        for id in ids {
-            WatchHistoryStore.shared.remove(eventId: id)
-        }
-        // recomputeItems will fire via the subscription to $events.
+        store.remove(eventIds: Set(item.localEventIds))
     }
 
-    // MARK: - Private
-
-    private func recomputeItems() {
-        items = HistoryMerger.merge(
-            local: WatchHistoryStore.shared.events,
-            remote: remoteEntries
-        )
+    private func recomputeItems(local: [WatchHistoryStore.Event]? = nil) {
+        items = HistoryMerger.merge(local: local ?? store.events, remote: remoteEntries)
     }
 }

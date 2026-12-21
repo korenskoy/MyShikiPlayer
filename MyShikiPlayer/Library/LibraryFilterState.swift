@@ -2,11 +2,6 @@
 //  LibraryFilterState.swift
 //  MyShikiPlayer
 //
-//  Helpers around the Library filter state — `UserDefaults` keys + the
-//  load-from-defaults bootstrap. Phase 4 split: state itself stays as
-//  `@Published` properties on `AnimeListViewModel` (so SwiftUI bindings
-//  do not break), but the persistence wiring lives here in one place.
-//
 
 import Foundation
 
@@ -24,16 +19,12 @@ enum LibraryFilterPersistence {
     /// back to the same defaults the original code used inline.
     struct Snapshot {
         var selectedTab: AnimeListViewModel.StatusTab
-        var searchText: String
-        var selectedKind: String
-        var selectedRating: String
-        var selectedSeason: String
         var selectedStatuses: Set<String>
     }
 
     static func loadSnapshot(defaults: UserDefaults = .standard) -> Snapshot {
         // These legacy filters had no controls in the library. Drop them so
-        // stale values cannot constrain the loader or cache key invisibly.
+        // stale values cannot constrain the library invisibly.
         defaults.removeObject(forKey: Key.searchText)
         defaults.removeObject(forKey: Key.selectedKind)
         defaults.removeObject(forKey: Key.selectedRating)
@@ -41,10 +32,6 @@ enum LibraryFilterPersistence {
 
         var snapshot = Snapshot(
             selectedTab: .all,
-            searchText: "",
-            selectedKind: "ALL",
-            selectedRating: "ALL",
-            selectedSeason: "",
             selectedStatuses: []
         )
         if let rawTab = defaults.string(forKey: Key.selectedTab),

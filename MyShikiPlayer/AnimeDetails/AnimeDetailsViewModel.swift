@@ -78,19 +78,20 @@ final class AnimeDetailsViewModel: ObservableObject {
         translationClient: ShikicinemaServing? = nil,
         subscription: Anime365Subscription? = nil,
         kodikClient: KodikClient = .init(),
-        repository: AnimeDetailsRepository = AnimeDetailRepo.shared,
-        mutations: UserRateMutating = UserRateMutationService.shared,
+        repository: AnimeDetailsRepository? = nil,
+        mutations: UserRateMutating? = nil,
         settingsDefaults: UserDefaults = .standard,
         episodeTopicsSession: URLSession = .shared
     ) {
         self.shikimoriId = shikimoriId
         self.configuration = configuration
         self.currentUserId = currentUserId
+        let repository = repository ?? AnimeDetailRepo.shared
         let session = session ?? PlaybackSession()
         self.session = session
         let catalog = TranslationCatalog(
             animeId: shikimoriId, userId: currentUserId, client: translationClient ?? session.videoClient,
-            subscription: subscription
+            defaults: settingsDefaults, subscription: subscription
         )
         catalog.setKodikReloader {
             await repository.reloadKodikCatalog(id: shikimoriId, kodikClient: kodikClient)
@@ -101,7 +102,7 @@ final class AnimeDetailsViewModel: ObservableObject {
         session.onTranslationChange = { [weak catalog] option in catalog?.remember(option) }
         self.kodikClient = kodikClient
         self.repository = repository
-        self.mutations = mutations
+        self.mutations = mutations ?? UserRateMutationService.shared
         self.settingsDefaults = settingsDefaults
         self.episodeTopicsSession = episodeTopicsSession
         refreshLocalMissedEpisodes()
@@ -786,7 +787,7 @@ extension AnimeDetailsViewModel {
 }
 
 fileprivate extension AnimeDetailsViewModel {
-    fileprivate func applyPrimary(_ snapshot: AnimeDetailRepo.Snapshot, loadStartedAt: Date) {
+    func applyPrimary(_ snapshot: AnimeDetailRepo.Snapshot, loadStartedAt: Date) {
         let prevCount = catalogEntries.count
         let nextCount = snapshot.kodikCatalog.count
         let overwriteEmpty = prevCount > 0 && nextCount == 0

@@ -53,7 +53,7 @@ struct HistoryView: View {
             // Posters for local events — batch-enrich the ids that aren't
             // yet present in the PosterEnricher cache.
             if let config = auth.configuration {
-                let ids = Array(Set(vm.items.map(\.shikimoriId)))
+                let ids = Array(Set(vm.items.lazy.filter { $0.posterURL == nil }.map(\.shikimoriId)))
                 await PosterEnricher.shared.enrich(configuration: config, ids: ids)
             }
         }

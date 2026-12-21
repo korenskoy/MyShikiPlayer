@@ -20,33 +20,12 @@ struct TopicDetailView: View {
     /// (replaces a stub like "Обсуждение" once the data has loaded).
     let onTitleResolved: (Int, String) -> Void
 
-    /// Card-driven entry: we already have the full Topic from the feed.
-    init(
-        configuration: ShikimoriConfiguration,
-        topic: Topic,
-        repository: SocialRepository? = nil,
-        onClose: @escaping () -> Void,
-        onOpenAnime: @escaping (Int) -> Void,
-        onOpenUser: ((Int, String?) -> Void)? = nil,
-        onTitleResolved: @escaping (Int, String) -> Void = { _, _ in }
-    ) {
-        self.configuration = configuration
-        self.onClose = onClose
-        self.onOpenAnime = onOpenAnime
-        self.onOpenUser = onOpenUser
-        self.onTitleResolved = onTitleResolved
-        _vm = StateObject(wrappedValue: TopicDetailViewModel(
-            topicId: topic.id, seed: topic, repository: repository
-        ))
-    }
-
-    /// History-restored entry: only the id (and last-known title) are known;
-    /// the VM re-fetches the full Topic on appear.
     init(
         configuration: ShikimoriConfiguration,
         topicId: Int,
+        seed: Topic?,
         title: String?,
-        repository: SocialRepository? = nil,
+        repository: TopicRepository,
         onClose: @escaping () -> Void,
         onOpenAnime: @escaping (Int) -> Void,
         onOpenUser: ((Int, String?) -> Void)? = nil,
@@ -57,13 +36,13 @@ struct TopicDetailView: View {
         self.onOpenAnime = onOpenAnime
         self.onOpenUser = onOpenUser
         self.onTitleResolved = onTitleResolved
-        let stub: Topic? = title.map { Topic(
+        let initial = seed ?? title.map { Topic(
             id: topicId, topicTitle: $0, body: nil, htmlBody: nil,
             createdAt: nil, commentsCount: nil, forum: nil, user: nil,
             type: nil, linkedId: nil, linkedType: nil, linked: nil
         ) }
         _vm = StateObject(wrappedValue: TopicDetailViewModel(
-            topicId: topicId, seed: stub, repository: repository
+            topicId: topicId, seed: initial, repository: repository
         ))
     }
 
@@ -336,7 +315,7 @@ extension TopicDetailView {
                     .font(.dsMono(12))
                     .foregroundStyle(theme.fg3)
                 Button {
-                    Task { await vm.reload(configuration: configuration) }
+                    Task { await vm.load(configuration: configuration, forceRefresh: true) }
                 } label: {
                     DSIcon(name: .refresh, size: 12, weight: .semibold)
                         .foregroundStyle(theme.fg2)
@@ -347,7 +326,7 @@ extension TopicDetailView {
                         )
                 }
                 .buttonStyle(.plain)
-                .disabled(vm.isLoading)
+                .disabled(vm.isLoading || vm.isLoadingMore)
                 .help("Обновить топик и комментарии")
             }
 
@@ -479,7 +458,7 @@ extension TopicDetailView {
                 )
             }
             .buttonStyle(.plain)
-            .disabled(vm.isLoadingMore)
+            .disabled(vm.isLoading || vm.isLoadingMore)
         }
     }
 
@@ -506,7 +485,7 @@ extension TopicDetailView {
         // Forum name moved into the breadcrumb under the title — keep only
         // the relative timestamp here so the author block stays compact.
         guard let created = topic.createdAt else { return "" }
-        return SocialDateFormatters.relativeRu.localizedString(for: created, relativeTo: Date())
+        return AppFormatters.relativeRu.localizedString(for: created, relativeTo: Date())
     }
 }
 

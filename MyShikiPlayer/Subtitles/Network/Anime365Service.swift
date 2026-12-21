@@ -169,13 +169,13 @@ final class Anime365Service {
       (data, http) = try await httpClient.data(for: request)
     } catch {
       // Trigger endpoint refresh on network error
-      try? await endpointStore.refresh()
+      _ = try? await endpointStore.refresh()
       throw Anime365Error.networkError(underlying: error)
     }
 
     if !(200..<300).contains(http.statusCode) {
       // Refresh endpoints — the failure might be due to a stale config
-      try? await endpointStore.refresh()
+      _ = try? await endpointStore.refresh()
       throw Anime365Error.networkError(underlying: URLError(.badServerResponse))
     }
 

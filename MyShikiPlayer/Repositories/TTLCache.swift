@@ -93,20 +93,11 @@ final class TTLCache<Key: Hashable, Value> {
         Date().timeIntervalSince(entry.storedAt) >= ttl
     }
 
-    /// Trims the map back to `maxEntries`. Only runs when the cache is over
-    /// the limit, so a stale-but-wanted entry survives as long as there is
-    /// space for it. Oldest `storedAt` goes first — with a single TTL that is
-    /// the same thing as "expired entries before fresh ones".
+    // Each set or restore can add at most one entry.
     private func evictOverflow() {
-        var overflow = storage.count - maxEntries
-        guard overflow > 0 else { return }
-        let victims = storage
-            .map { (key: $0.key, storedAt: $0.value.storedAt) }
-            .sorted { $0.storedAt < $1.storedAt }
-        for victim in victims {
-            guard overflow > 0 else { break }
-            storage.removeValue(forKey: victim.key)
-            overflow -= 1
-        }
+        guard storage.count > maxEntries,
+              let oldest = storage.min(by: { $0.value.storedAt < $1.value.storedAt }) else { return }
+
+        storage.removeValue(forKey: oldest.key)
     }
 }

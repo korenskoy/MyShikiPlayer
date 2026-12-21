@@ -304,67 +304,6 @@ final class AnimeFilterViewModel: ObservableObject {
 
         return selectedSeasonExpressions.insert(expression).inserted
     }
-
-    func toggle<T: Hashable>(_ value: T, in set: inout Set<T>) {
-        if set.contains(value) { set.remove(value) } else { set.insert(value) }
-    }
-
-    /// Applies the filter to a list of GraphQL anime summaries in-memory (used by user-list mode).
-    func applyClientSide<Summary>(to items: [Summary], summary: (Summary) -> FilterableAnime?) -> [Summary] {
-        items.filter { item in
-            guard let anime = summary(item) else { return true }
-            return matchesClientSide(anime)
-        }
-    }
-
-    private func matchesClientSide(_ anime: FilterableAnime) -> Bool {
-        if !selectedKinds.isEmpty {
-            guard let raw = anime.kind, let k = AnimeKind(rawValue: raw), selectedKinds.contains(k) else { return false }
-        }
-        if !excludedKinds.isEmpty,
-           let raw = anime.kind,
-           let k = AnimeKind(rawValue: raw),
-           excludedKinds.contains(k) {
-            return false
-        }
-        if !selectedStatuses.isEmpty {
-            guard let raw = anime.status, let s = AnimeStatus(rawValue: raw), selectedStatuses.contains(s) else { return false }
-        }
-        if !selectedRatings.isEmpty {
-            guard let raw = anime.rating, let r = AnimeRating(rawValue: raw), selectedRatings.contains(r) else { return false }
-        }
-        if !selectedDurations.isEmpty {
-            guard let minutes = anime.durationMinutes else { return false }
-            let bucket: AnimeDuration = minutes < 10 ? .short : (minutes <= 30 ? .medium : .long)
-            if !selectedDurations.contains(bucket) { return false }
-        }
-        if !selectedOrigins.isEmpty {
-            guard let raw = anime.origin, let o = AnimeOrigin(rawValue: raw), selectedOrigins.contains(o) else { return false }
-        }
-        if !selectedGenreIds.isEmpty {
-            let ids = Set(anime.genreIds)
-            if ids.isDisjoint(with: selectedGenreIds) { return false }
-        }
-        if !excludedGenreIds.isEmpty, !Set(anime.genreIds).isDisjoint(with: excludedGenreIds) {
-            return false
-        }
-        if !selectedStudioIds.isEmpty {
-            let ids = Set(anime.studioIds)
-            if ids.isDisjoint(with: selectedStudioIds) { return false }
-        }
-        if let minScore, minScore > 0 {
-            let score = Int(anime.score ?? 0)
-            if score < minScore { return false }
-        }
-        let trimmedSearch = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if !trimmedSearch.isEmpty {
-            let haystack = [anime.title, anime.titleRussian, anime.titleEnglish]
-                .compactMap { $0?.lowercased() }
-                .joined(separator: " ")
-            if !haystack.contains(trimmedSearch) { return false }
-        }
-        return true
-    }
 }
 
 // MARK: - Persistence
@@ -512,20 +451,4 @@ extension AnimeFilterViewModel {
         let minScore: Int?
         let searchText: String
     }
-}
-
-/// Projection of an anime used by `AnimeFilterViewModel.applyClientSide` — lets the filter
-/// match cached user-list items (or anything else) without depending on a concrete model.
-struct FilterableAnime {
-    let kind: String?
-    let status: String?
-    let rating: String?
-    let durationMinutes: Int?
-    let origin: String?
-    let genreIds: [Int]
-    let studioIds: [Int]
-    let score: Double?
-    let title: String?
-    let titleRussian: String?
-    let titleEnglish: String?
 }

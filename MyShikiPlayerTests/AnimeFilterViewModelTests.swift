@@ -101,7 +101,7 @@ final class AnimeFilterViewModelTests: XCTestCase {
     XCTAssertEqual(restored.buildQuery().genre, "!14")
   }
 
-  func testClientSideFilterAndLabelsRespectExclusions() {
+  func testCatalogQueryAndLabelsRespectExclusions() {
     let filter = AnimeFilterViewModel(scope: "test.client.\(UUID())", persists: false)
     filter.selectedKinds = [.tv, .movie]
     filter.excludedKinds = [.movie]
@@ -109,13 +109,9 @@ final class AnimeFilterViewModelTests: XCTestCase {
     filter.selectedGenreIds = [1]
     filter.excludedGenreIds = [10]
 
-    let items = [
-      makeAnime(title: "Allowed", kind: "tv", genreIds: [1]),
-      makeAnime(title: "Horror", kind: "tv", genreIds: [1, 10]),
-      makeAnime(title: "Movie", kind: "movie", genreIds: [1]),
-    ]
-    let filtered = filter.applyClientSide(to: items, summary: { $0 })
-    XCTAssertEqual(filtered.map(\.title), ["Allowed"])
+    let query = filter.buildQuery()
+    XCTAssertEqual(query.kind, "tv,!movie")
+    XCTAssertEqual(query.genre, "1,!10")
 
     let catalog = FilterCatalog()
     let facets = filter.activeFacetItems(catalog: catalog)
@@ -322,21 +318,5 @@ final class AnimeFilterViewModelTests: XCTestCase {
     if let facet = facets.first(where: { $0.label == "Без темы «Ужасы»" }) { restored.remove(facet) }
     XCTAssertTrue(restored.excludedGenreV2Ids.isEmpty)
     XCTAssertEqual(restored.excludedGenreIds, [5])
-  }
-
-  private func makeAnime(title: String, kind: String, genreIds: [Int]) -> FilterableAnime {
-    FilterableAnime(
-      kind: kind,
-      status: nil,
-      rating: nil,
-      durationMinutes: nil,
-      origin: nil,
-      genreIds: genreIds,
-      studioIds: [],
-      score: nil,
-      title: title,
-      titleRussian: nil,
-      titleEnglish: nil
-    )
   }
 }

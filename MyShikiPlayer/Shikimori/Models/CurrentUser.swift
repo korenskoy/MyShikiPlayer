@@ -29,17 +29,3 @@ struct UserImageSet: Codable, Sendable, Equatable {
     let x32: String?
     let x16: String?
 }
-
-struct GraphQLCurrentUserData: Codable, Sendable {
-    let currentUser: GraphQLCurrentUser?
-}
-
-struct GraphQLCurrentUserEnvelope: Codable, Sendable {
-    let data: GraphQLCurrentUserData?
-    let errors: [GraphQLErrorMessage]?
-}
-
-struct GraphQLCurrentUser: Codable, Sendable, Equatable {
-    let id: String
-    let nickname: String
-}

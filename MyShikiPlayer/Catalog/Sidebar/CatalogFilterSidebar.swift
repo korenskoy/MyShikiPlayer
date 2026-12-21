@@ -170,7 +170,7 @@ struct CatalogFilterSidebar: View {
                         label: "\(year)",
                         count: nil,
                         isChecked: filter.selectedYears.contains(year),
-                        onToggle: { toggle(year: year) }
+                        onToggle: { toggle(year, in: \.selectedYears) }
                     )
                 }
             }
@@ -185,7 +185,7 @@ struct CatalogFilterSidebar: View {
                         label: preset.displayName,
                         count: nil,
                         isChecked: filter.selectedSeasons.contains(preset),
-                        onToggle: { toggle(season: preset) }
+                        onToggle: { toggle(preset, in: \.selectedSeasons) }
                     )
                 }
             }
@@ -222,7 +222,7 @@ struct CatalogFilterSidebar: View {
                         label: s.displayName,
                         count: nil,
                         isChecked: filter.selectedStatuses.contains(s),
-                        onToggle: { toggle(status: s) }
+                        onToggle: { toggle(s, in: \.selectedStatuses) }
                     )
                 }
             }
@@ -301,30 +301,13 @@ struct CatalogFilterSidebar: View {
         onChange()
     }
 
-    private func toggle(season: AnimeSeasonPreset) {
-        if filter.selectedSeasons.contains(season) {
-            filter.selectedSeasons.remove(season)
+    func toggle<Value: Hashable>(_ value: Value, in path: ReferenceWritableKeyPath<AnimeFilterViewModel, Set<Value>>) {
+        if filter[keyPath: path].contains(value) {
+            filter[keyPath: path].remove(value)
         } else {
-            filter.selectedSeasons.insert(season)
+            filter[keyPath: path].insert(value)
         }
-        onChange()
-    }
 
-    private func toggle(year: Int) {
-        if filter.selectedYears.contains(year) {
-            filter.selectedYears.remove(year)
-        } else {
-            filter.selectedYears.insert(year)
-        }
-        onChange()
-    }
-
-    private func toggle(status: AnimeStatus) {
-        if filter.selectedStatuses.contains(status) {
-            filter.selectedStatuses.remove(status)
-        } else {
-            filter.selectedStatuses.insert(status)
-        }
         onChange()
     }
 

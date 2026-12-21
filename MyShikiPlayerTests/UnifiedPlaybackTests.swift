@@ -89,6 +89,24 @@ final class UnifiedPlaybackTests: XCTestCase {
     XCTAssertTrue(condition())
   }
 
+  func testPrefetchUsesCurrentTitleWithoutResolvingTwice() async throws {
+    let url = try silentAudio()
+    let kodik = TranslationSourceMock(.kodik, media: url)
+    let (session, _) = makeSession(kodik, TranslationSourceMock(.anime365, media: url))
+    defer { session.closePlayback() }
+
+    await session.prepare(shikimoriId: animeId, title: "First", translation: option(.kodik))
+    await session.prefetchEpisode(2)
+    await session.prepare(shikimoriId: animeId, title: "Updated", episode: 2, preferredTranslationId: 7)
+
+    let requests = await kodik.requests
+    XCTAssertEqual(requests, [1, 2])
+    XCTAssertEqual(session.selectedSource?.title, "Updated")
+    XCTAssertEqual(session.selectedSource?.episode, 2)
+    XCTAssertEqual(session.selectedSource?.provider, .kodik)
+    XCTAssertEqual(session.selectedSource?.studioId, 7)
+  }
+
   func testPinnedProviderOwnsNextEpisodeAndPrefetch() async throws {
     let url = try silentAudio()
     let kodik = TranslationSourceMock(.kodik, media: url)

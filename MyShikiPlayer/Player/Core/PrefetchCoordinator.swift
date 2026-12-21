@@ -6,26 +6,14 @@
 //  has watched `triggerRatio` of the current episode, we kick off a
 //  resolve of N+1 so a tap on it (or auto-advance) is instant.
 //
-//  Owns its own Task / cancellation / per-episode dedup. PlaybackSession
-//  hands it everything it needs through `prepareForNewTitle` /
-//  `evaluateTick` and consumes prefetched streams via `take(forEpisode:)`.
-//
-//  Phase 4 split. Behaviour preserved 1:1 — the original logic moved
-//  here, the facade only wires it up.
-//
 
 import Foundation
 
 @MainActor
 final class PrefetchCoordinator {
-    struct PrefetchedEpisode {
-        let sources: [PlaybackSession.MediaSource]
+    private struct PrefetchedEpisode {
+        let streams: [SourceStream]
         let request: SourceResolutionRequest
-
-        func matches(_ other: SourceResolutionRequest) -> Bool {
-            request.shikimoriId == other.shikimoriId && request.provider == other.provider
-                && request.preferredTranslationId == other.preferredTranslationId
-        }
     }
 
     private let sourceRegistry: SourceRegistry
@@ -33,9 +21,6 @@ final class PrefetchCoordinator {
     /// Watched-ratio after which prefetch of N+1 kicks in.
     private let triggerRatio: Double
 
-    /// Ready `MediaSource`s for episodes resolved ahead of time.
-    /// Key is the episode number. When the user actually switches
-    /// to that episode, `take(forEpisode:)` removes & returns the entry.
     private var prefetchedSources: [Int: PrefetchedEpisode] = [:]
     /// Episode for which prefetch already started (or finished) — so the
     /// timer observer does not spawn parallel tasks on every tick.
@@ -71,9 +56,9 @@ final class PrefetchCoordinator {
 
     /// Pull the prefetched entry for the episode (if any) and remove it from
     /// the cache. Returns nil if nothing was prefetched.
-    func take(for request: SourceResolutionRequest) -> PrefetchedEpisode? {
-        guard let entry = prefetchedSources.removeValue(forKey: request.episode), entry.matches(request) else { return nil }
-        return entry
+    func take(for request: SourceResolutionRequest) -> [SourceStream]? {
+        guard let entry = prefetchedSources.removeValue(forKey: request.episode), entry.request == request else { return nil }
+        return entry.streams
     }
 
     // MARK: - Trigger
@@ -86,7 +71,6 @@ final class PrefetchCoordinator {
         position: Double,
         duration: Double,
         availableEpisodes: [Int],
-        title: String,
         preferredTranslationId: Int?,
         provider: SourceProvider? = nil
     ) {
@@ -104,7 +88,6 @@ final class PrefetchCoordinator {
             await self?.prefetchEpisode(
                 nextEpisode,
                 shikimoriId: shikimoriId,
-                title: title,
                 preferredTranslationId: preferredTranslationId,
                 provider: provider
             )
@@ -116,7 +99,6 @@ final class PrefetchCoordinator {
     func prefetchEpisode(
         _ episode: Int,
         shikimoriId: Int,
-        title: String,
         preferredTranslationId: Int?,
         provider: SourceProvider? = nil
     ) async {
@@ -127,7 +109,7 @@ final class PrefetchCoordinator {
             preferredTranslationId: preferredTranslationId,
             provider: provider
         )
-        if prefetchedSources[episode]?.matches(request) == true { return }
+        if prefetchedSources[episode]?.request == request { return }
 
         NetworkLogStore.shared.logUIEvent("watch_prefetch_start episode=\(episode)")
         let result: SourceResolutionResult
@@ -138,17 +120,14 @@ final class PrefetchCoordinator {
             return
         }
 
-        let loaded = result.streams.map {
-            PlaybackSession.MediaSource(stream: $0, provider: .kodik, episode: episode, title: title)
-        }
         if Task.isCancelled { return }
-        guard !loaded.isEmpty else {
+        guard !result.streams.isEmpty else {
             NetworkLogStore.shared.logUIEvent("watch_prefetch_empty episode=\(episode)")
             return
         }
-        prefetchedSources[episode] = PrefetchedEpisode(sources: loaded, request: request)
+        prefetchedSources[episode] = PrefetchedEpisode(streams: result.streams, request: request)
         NetworkLogStore.shared.logUIEvent(
-            "watch_prefetch_done episode=\(episode) sources=\(loaded.count)"
+            "watch_prefetch_done episode=\(episode) sources=\(result.streams.count)"
         )
     }
 }

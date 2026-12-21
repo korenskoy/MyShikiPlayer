@@ -34,8 +34,8 @@ enum PersonalCacheCleaner {
         // 3. Watch history journal (~/Library/Caches/.../watch-history.json).
         WatchHistoryStore.shared.clearAll()
 
-        // 4. Library list cache (per-userId entries `animeList.cache.v2.*`).
-        purgeLibraryListCache()
+        // 4. Library list cache and translation preferences.
+        LibraryListCache(defaults: .standard).purgeAllVersions()
         ShikicinemaPreference.clear()
         TranslationPreference.clear()
 
@@ -43,14 +43,5 @@ enum PersonalCacheCleaner {
         UserDefaults.standard.removeObject(forKey: "shikimori.gql.currentUserQuery")
 
         NetworkLogStore.shared.logUIEvent("personal_cache_purged reason=\(reason)")
-    }
-
-    private static func purgeLibraryListCache() {
-        let prefix = "animeList.cache.v2."
-        let defaults = UserDefaults.standard
-        let keys = defaults.dictionaryRepresentation().keys
-        for key in keys where key.hasPrefix(prefix) {
-            defaults.removeObject(forKey: key)
-        }
     }
 }

@@ -62,100 +62,56 @@ final class WatchHistoryStore: ObservableObject {
 
     // MARK: - Recording
 
-    func recordStarted(
+    func record(
+        _ action: Action,
         shikimoriId: Int,
         episode: Int,
         title: String,
         titleRomaji: String? = nil,
-        position: Double,
-        duration: Double
+        playback: (position: Double, duration: Double)
     ) {
-        append(Event(
-            id: UUID(),
-            shikimoriId: shikimoriId,
-            episode: episode,
-            title: title,
-            action: .started,
-            position: position,
-            duration: duration,
-            occurredAt: Date(),
-            titleRomaji: titleRomaji
-        ))
-    }
-
-    func recordProgress(
-        shikimoriId: Int,
-        episode: Int,
-        title: String,
-        titleRomaji: String? = nil,
-        position: Double,
-        duration: Double
-    ) {
-        let key = throttleKey(shikimoriId: shikimoriId, episode: episode)
-        if let last = lastProgressAt[key], Date().timeIntervalSince(last) < progressThrottle {
-            return
+        let now = Date()
+        if action == .progress {
+            let key = "\(shikimoriId)/\(episode)"
+            if let last = lastProgressAt[key], now.timeIntervalSince(last) < progressThrottle { return }
+            lastProgressAt[key] = now
         }
-        lastProgressAt[key] = Date()
-        append(Event(
+
+        let event = Event(
             id: UUID(),
             shikimoriId: shikimoriId,
             episode: episode,
             title: title,
-            action: .progress,
-            position: position,
-            duration: duration,
-            occurredAt: Date(),
+            action: action,
+            position: playback.position,
+            duration: playback.duration,
+            occurredAt: now,
             titleRomaji: titleRomaji
-        ))
+        )
+        if events.count < maxEvents {
+            events.append(event)
+        } else {
+            var recent = Array(events.suffix(maxEvents - 1))
+            recent.append(event)
+            events = recent
+        }
+
+        persist()
     }
 
-    func recordCompleted(
-        shikimoriId: Int,
-        episode: Int,
-        title: String,
-        titleRomaji: String? = nil,
-        position: Double,
-        duration: Double
-    ) {
-        append(Event(
-            id: UUID(),
-            shikimoriId: shikimoriId,
-            episode: episode,
-            title: title,
-            action: .completed,
-            position: position,
-            duration: duration,
-            occurredAt: Date(),
-            titleRomaji: titleRomaji
-        ))
-    }
+    func remove(eventIds: Set<UUID>) {
+        guard !eventIds.isEmpty else { return }
 
-    // MARK: - Mutations
+        let remaining = events.filter { !eventIds.contains($0.id) }
+        guard remaining.count != events.count else { return }
 
-    func remove(eventId: UUID) {
-        guard let idx = events.firstIndex(where: { $0.id == eventId }) else { return }
-        events.remove(at: idx)
+        events = remaining
         persist()
     }
 
     func clearAll() {
         events.removeAll()
         lastProgressAt.removeAll()
-        persist()
-    }
-
-    // MARK: - Helpers
-
-    private func throttleKey(shikimoriId: Int, episode: Int) -> String {
-        "\(shikimoriId)/\(episode)"
-    }
-
-    private func append(_ event: Event) {
-        events.append(event)
-        if events.count > maxEvents {
-            let overflow = events.count - maxEvents
-            events.removeFirst(overflow)
-        }
         persist()
     }
 

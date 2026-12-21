@@ -144,6 +144,38 @@ struct ShikimoriHTTPTests {
         session.mshpMockHandler = nil
     }
 
+    @Test func restPreservesQueryItemsDecodingErrorsAndMutationStatusRules() async {
+        let session = MockURLSession.make()
+        defer { session.mshpMockHandler = nil }
+        let rest = ShikimoriRESTClient(configuration: graphQLConfig(), session: session)
+        let badBody = Data("invalid".utf8)
+        session.mshpMockHandler = { req in
+            #expect(req.httpMethod == "GET")
+            #expect(req.url?.path == "/api/users/5/history")
+            #expect(req.url?.query == "limit=12&page=3")
+            return (HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, badBody)
+        }
+
+        await expectShikimoriError("invalid JSON") {
+            _ = try await rest.userHistory(id: 5, targetType: nil, limit: 12, page: 3)
+        } matching: { error in
+            guard case .decoding(_, let body) = error else { return false }
+            return body == badBody
+        }
+
+        session.mshpMockHandler = { req in
+            #expect(req.httpMethod == "POST")
+            #expect(req.url?.path == "/api/favorites/Anime/5")
+            return (HTTPURLResponse(url: req.url!, statusCode: 202, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        await expectShikimoriError("unexpected status") {
+            try await rest.addFavorite(animeId: 5)
+        } matching: { error in
+            guard case .httpStatus(202, nil) = error else { return false }
+            return true
+        }
+    }
+
     @Test func graphqlClientThrowsOnGraphQLErrors() async throws {
         let cfg = ShikimoriConfiguration.testing(
             apiBaseURL: URL(string: "https://api.test")!
@@ -163,7 +195,7 @@ struct ShikimoriHTTPTests {
         }
         let gql = ShikimoriGraphQLClient(configuration: cfg, session: session, throttler: unthrottled())
         await expectShikimoriError("graphqlErrors") {
-            _ = try await gql.animes(search: "x", limit: 1)
+            _ = try await gql.animes(ids: [1])
         } matching: { error in
             guard case .graphqlErrors(let messages) = error else { return false }
             return messages.first?.message.contains("bad") == true
@@ -179,24 +211,39 @@ struct ShikimoriHTTPTests {
             return (resp, okBody)
         }
         let gql = ShikimoriGraphQLClient(configuration: graphQLConfig(), session: session, throttler: unthrottled())
-        let animes = try await gql.animes(ids: [1], limit: 1)
+        let animes = try await gql.animes(ids: [1])
         #expect(animes.count == 1)
         #expect(animes.first?.id == 1)
         #expect(animes.first?.poster?.mainUrl?.contains("example.com") == true)
         session.mshpMockHandler = nil
     }
 
-    @Test func graphqlClientDecodesIntrospectionEnvelope() async throws {
+    @Test func graphqlRequestsOnlyExplicitLibraryIdsAndAllProgressFields() async throws {
         let session = MockURLSession.make()
-        let body = Data(#"{"data":{"__type":{"enumValues":[{"name":"tv"},{"name":"movie"}]}}}"#.utf8)
+        let sent = SentBodies()
         session.mshpMockHandler = { req in
+            sent.append(String(data: req.mshpInterceptedBody(), encoding: .utf8) ?? "")
             let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            return (resp, body)
+            return (resp, Data(#"{"data":{"animes":[{"id":"7","season":"spring_2025","score":8.4,"episodesAired":6}]}}"#.utf8))
         }
+        defer { session.mshpMockHandler = nil }
+
         let gql = ShikimoriGraphQLClient(configuration: graphQLConfig(), session: session, throttler: unthrottled())
-        let values = try await gql.enumValues(typeName: "AnimeKindString")
-        #expect(values == ["tv", "movie"])
-        session.mshpMockHandler = nil
+        let empty = try await gql.animes(ids: [])
+        #expect(empty.isEmpty)
+        let result = try await gql.animes(ids: [7, 42])
+        #expect(sent.all.count == 1)
+        let body = try #require(sent.all.first)
+        let payload = try #require(JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
+        let variables = try #require(payload["variables"] as? [String: Any])
+        #expect(variables["ids"] as? String == "7,42")
+        #expect(variables["limit"] as? Int == 2)
+        let query = try #require(payload["query"] as? String)
+        for field in ["season", "score", "episodesAired", "releasedOn"] {
+            #expect(query.contains(field))
+        }
+        #expect(result.first?.season == "spring_2025")
+        #expect(result.first?.episodesAired == 6)
     }
 
     @Test func graphqlClientMapsMalformedBodyToDecodingError() async throws {
@@ -207,7 +254,7 @@ struct ShikimoriHTTPTests {
         }
         let gql = ShikimoriGraphQLClient(configuration: graphQLConfig(), session: session, throttler: unthrottled())
         await expectShikimoriError("decoding") {
-            _ = try await gql.animes(search: "x", limit: 1)
+            _ = try await gql.animes(ids: [1])
         } matching: { error in
             if case .decoding = error { return true }
             return false
@@ -222,10 +269,8 @@ struct ShikimoriHTTPTests {
             return (resp, Data("<html><h1>Сервер временно недоступен</h1></html>".utf8))
         }
         let gql = ShikimoriGraphQLClient(configuration: graphQLConfig(), session: session, throttler: unthrottled())
-        // Goes through the raw-payload path (`animesByIdsDynamic` builds its
-        // body by hand) — the status guard has to apply there too.
         await expectShikimoriError("httpStatus 502") {
-            _ = try await gql.animesByIdsDynamic(ids: [1], search: nil, kindRaw: nil, ratingRaw: nil, season: nil)
+            _ = try await gql.animes(ids: [1])
         } matching: { error in
             guard case .httpStatus(let code, let body) = error else { return false }
             return code == 502 && body != nil
@@ -334,66 +379,5 @@ struct ShikimoriHTTPTests {
         #expect(tok.accessToken == "a")
         #expect(tok.refreshToken == "r")
         session.mshpMockHandler = nil
-    }
-}
-
-@Suite("ShikimoriAPIError messages")
-struct ShikimoriAPIErrorMessageTests {
-    private static let shikimori502HTML = """
-    <!DOCTYPE html>
-    <html><head><meta charset="utf-8" /><title>502</title></head>
-    <body>
-    <div class="dialog">
-    <p class="error-500">502</p>
-    <h1>Сервер временно недоступен</h1>
-    <p>Попробуй <a onclick='location.reload();'>перезагрузить страницу</a> или свяжись с <a href="mailto:mail@shikimori.org">администрацией сайта.</a></p>
-    </div>
-    </body></html>
-    """
-
-    @Test func htmlBodyCollapsesToTitle502() {
-        let body = Data(Self.shikimori502HTML.utf8)
-        let err = ShikimoriAPIError.httpStatus(code: 502, body: body)
-        let message = err.errorDescription ?? ""
-
-        // Localised reason wins, raw HTML is never surfaced, code is appended.
-        #expect(message == "Сервер временно недоступен. (HTTP 502)")
-        #expect(!message.contains("<"))
-        #expect(!message.contains("DOCTYPE"))
-        #expect(!message.contains("location.reload"))
-    }
-
-    @Test func plainTextBodyAppendedWhenInformative() {
-        let body = Data("rate limit: 5 req/sec".utf8)
-        let err = ShikimoriAPIError.httpStatus(code: 429, body: body)
-        let message = err.errorDescription ?? ""
-
-        #expect(message.hasPrefix("Слишком много запросов, попробуй позже."))
-        #expect(message.contains("rate limit: 5 req/sec"))
-        #expect(message.hasSuffix("(HTTP 429)"))
-    }
-
-    @Test func emptyBodyKeepsLocalisedTitleAndCode() {
-        let err = ShikimoriAPIError.httpStatus(code: 503, body: nil)
-        #expect(err.errorDescription == "Сервер на обслуживании. (HTTP 503)")
-    }
-
-    @Test func unknownStatusCodeFallsBackToBucket() {
-        let err = ShikimoriAPIError.httpStatus(code: 418, body: nil)
-        #expect(err.errorDescription == "Запрос отклонён сервером. (HTTP 418)")
-
-        let serverErr = ShikimoriAPIError.httpStatus(code: 599, body: nil)
-        #expect(serverErr.errorDescription == "Сервер вернул ошибку. (HTTP 599)")
-    }
-
-    @Test func longBodyIsClippedToOneLine() {
-        let big = String(repeating: "lorem ipsum dolor sit amet ", count: 200)
-        let body = Data(big.utf8)
-        let err = ShikimoriAPIError.httpStatus(code: 500, body: body)
-        let message = err.errorDescription ?? ""
-
-        #expect(message.count < 350)
-        #expect(!message.contains("\n"))
-        #expect(message.contains("…"))
     }
 }

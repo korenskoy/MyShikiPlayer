@@ -76,11 +76,16 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        let items = displayedItems
-        let counts = tabCounts
+        let selection = LibraryFiltering.filter(model.allItems, criteria: criteria)
+        let items = selection.ordered(
+            by: filter.selectedLibrarySort,
+            ascending: filter.selectedAscending,
+            pinnedIds: model.pinnedIds(in: activeTab),
+            titleLanguage: titleLanguage
+        )
         let filterNotice = filter.activeFacetCount == 0 ? nil : LibraryFiltering.hiddenByFiltersNotice(
             shown: items.count,
-            total: model.count(for: activeTab),
+            total: selection.totalInTab,
             labels: filter.activeFacetLabels(catalog: filterCatalog).sorted()
         )
 
@@ -99,7 +104,7 @@ struct LibraryView: View {
                 header(items: items)
                 LibraryStatusTabs(
                     selected: selectedTab,
-                    counts: { counts[$0] ?? 0 }
+                    counts: { selection.counts[$0] ?? 0 }
                 )
                 if let filterNotice {
                     Text(filterNotice)
@@ -237,21 +242,6 @@ struct LibraryView: View {
             myListStatuses: filter.selectedMyListStatuses,
             selectedTab: activeTab
         )
-    }
-
-    private var displayedItems: [AnimeListViewModel.Item] {
-        LibraryFiltering.displayedItems(
-            from: model.allItems,
-            criteria: criteria,
-            sort: filter.selectedLibrarySort,
-            ascending: filter.selectedAscending,
-            pinnedIds: model.pinnedIds(in: activeTab),
-            titleLanguage: titleLanguage
-        )
-    }
-
-    private var tabCounts: [AnimeListViewModel.StatusTab: Int] {
-        LibraryFiltering.counts(for: model.allItems, criteria: criteria)
     }
 
     // MARK: - Helpers

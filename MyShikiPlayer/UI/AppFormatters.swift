@@ -1,14 +1,6 @@
-//
-//  SocialDateFormatters.swift
-//  MyShikiPlayer
-//
-
 import Foundation
 
-/// Shared date formatters used across the Social module. Cached as static
-/// instances so a feed render of 100+ comments doesn't allocate one
-/// `RelativeDateTimeFormatter` / `DateFormatter` per row per re-render.
-enum SocialDateFormatters {
+enum AppFormatters {
     static let relativeRu: RelativeDateTimeFormatter = {
         let f = RelativeDateTimeFormatter()
         f.locale = Locale(identifier: "ru_RU")
@@ -22,4 +14,16 @@ enum SocialDateFormatters {
         f.dateFormat = "HH:mm"
         return f
     }()
+
+    private static let countFormatter: NumberFormatter = {
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "ru_RU")
+        f.numberStyle = .decimal
+        f.groupingSeparator = " "
+        return f
+    }()
+
+    static func count(_ n: Int) -> String {
+        countFormatter.string(from: NSNumber(value: n)) ?? "\(n)"
+    }
 }

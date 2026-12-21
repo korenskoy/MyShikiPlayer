@@ -71,11 +71,11 @@ final class SocialViewModel: ObservableObject {
     @Published private(set) var friendsError: String?
 
     private let pageSize = 30
-    let repository: SocialRepository
+    private let repository: SocialFeedRepository
     private var feedGenerations: [String: Int] = [:]
 
-    init(repository: SocialRepository? = nil) {
-        self.repository = repository ?? SocialRepo.shared
+    init(repository: SocialFeedRepository) {
+        self.repository = repository
     }
 
     var discussions: ForumFeedState { discussionState(for: .animanga) }

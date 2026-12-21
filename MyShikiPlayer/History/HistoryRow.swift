@@ -134,9 +134,6 @@ struct HistoryRow: View {
     }
 
     private var relativeTime: String {
-        let fmt = RelativeDateTimeFormatter()
-        fmt.locale = Locale(identifier: "ru_RU")
-        fmt.unitsStyle = .short
-        return fmt.localizedString(for: item.occurredAt, relativeTo: Date())
+        AppFormatters.relativeRu.localizedString(for: item.occurredAt, relativeTo: Date())
     }
 }

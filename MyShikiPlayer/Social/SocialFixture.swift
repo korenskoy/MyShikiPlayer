@@ -17,7 +17,7 @@ enum SocialFixture {
 }
 
 @MainActor
-final class SocialFixtureRepository: SocialRepository, ProfileRepository {
+final class SocialFixtureRepository: SocialFeedRepository, TopicRepository, ProfileRepository {
     private let failNews: Bool
     private let failProfileAccess: Bool
     private let topicsByForum: [String: [Topic]]

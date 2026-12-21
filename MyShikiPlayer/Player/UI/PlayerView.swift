@@ -148,8 +148,8 @@ struct PlayerView: View {
             syncWindowLevel()
         }
         .onAppear {
-            session.onEpisodeFailure = { [weak translations] episode, error in
-                translations?.handleEpisodeFailure(episode, error)
+            session.onEpisodeFailure = { [weak catalog = translations] episode, error in
+                catalog?.handleEpisodeFailure(episode, error)
             }
             appIsActive = NSApp.isActive
             revealOverlayAndScheduleHide()

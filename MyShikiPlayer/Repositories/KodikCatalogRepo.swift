@@ -33,7 +33,7 @@ final class KodikCatalogRepo: KodikCatalogRepository {
 
     private static let diskFilename = "kodik-catalog.json"
     private let cache = TTLCache<Int, [KodikCatalogEntry]>(ttl: 60 * 60)
-    private var pending: [Int: Task<[KodikCatalogEntry], Error>] = [:]
+    private let pending = TaskDeduplicator<Int, [KodikCatalogEntry]>()
     private let session: URLSession
     /// Instances other than `shared` are short-lived (tests), so the
     /// cache-event subscription has to go away with them.
@@ -83,40 +83,26 @@ final class KodikCatalogRepo: KodikCatalogRepository {
         NetworkLogStore.shared.logUIEvent(
             "kodik_catalog_repo_miss shikimori_id=\(shikimoriId) force=\(forceRefresh) stale=\(stale) stale_entries=\(staleCount)"
         )
-        if let existing = pending[shikimoriId] {
-            NetworkLogStore.shared.logUIEvent(
-                "kodik_catalog_repo_join_pending shikimori_id=\(shikimoriId)"
-            )
-            return try await existing.value
-        }
 
-        let task = Task<[KodikCatalogEntry], Error> { [weak self] in
-            defer { self?.pending.removeValue(forKey: shikimoriId) }
+        return try await pending.run(for: shikimoriId) { [weak self] in
             do {
                 let entries = try await client.loadCatalog(shikimoriId: shikimoriId, token: token)
-                // A successful-but-empty response is a negative result: do not
-                // cache it, otherwise one unlucky response locks the title out
-                // of playback for the whole TTL (and, via DiskBackup, across
-                // launches).
+                try Task.checkCancellation()
+
+                // An empty response must invalidate the previous disk copy too.
                 if entries.isEmpty {
                     self?.cache.invalidate(shikimoriId)
-                    if let strongSelf = self {
-                        // Keep the disk copy in sync: otherwise a previous
-                        // non-empty entry comes back after a restart.
-                        DiskBackup.save(cache: strongSelf.cache, filename: Self.diskFilename)
-                    }
                     NetworkLogStore.shared.logUIEvent(
                         "kodik_catalog_repo_empty shikimori_id=\(shikimoriId)"
                     )
                 } else {
                     self?.cache.set(entries, for: shikimoriId)
-                    if let strongSelf = self {
-                        DiskBackup.save(cache: strongSelf.cache, filename: Self.diskFilename)
-                    }
                     NetworkLogStore.shared.logUIEvent(
                         "kodik_catalog_repo_cached shikimori_id=\(shikimoriId) entries=\(entries.count)"
                     )
                 }
+                if let self { DiskBackup.save(cache: cache, filename: Self.diskFilename) }
+
                 return entries
             } catch {
                 NetworkLogStore.shared.logAppError(
@@ -125,21 +111,17 @@ final class KodikCatalogRepo: KodikCatalogRepository {
                 throw error
             }
         }
-        pending[shikimoriId] = task
-        return try await task.value
     }
 
     func invalidate(shikimoriId: Int) {
         cache.invalidate(shikimoriId)
-        pending[shikimoriId]?.cancel()
-        pending.removeValue(forKey: shikimoriId)
+        pending.cancel(for: shikimoriId)
         DiskBackup.save(cache: cache, filename: Self.diskFilename)
     }
 
     func invalidateAll() {
         cache.invalidateAll()
-        pending.values.forEach { $0.cancel() }
-        pending.removeAll()
+        pending.cancelAll()
         DiskBackup.remove(filename: Self.diskFilename)
     }
 

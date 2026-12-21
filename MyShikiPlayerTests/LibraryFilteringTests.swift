@@ -26,7 +26,7 @@ final class LibraryFilteringTests: XCTestCase {
 
         let result = LibraryFiltering.filter([first, second], criteria: .init(years: [2024]))
 
-        XCTAssertEqual(result.map(\.id), [1])
+        XCTAssertEqual(result.items.map(\.id), [1])
     }
 
     func testAnimeStatusFilterKeepsOnlyMatchingProductionStatus() {
@@ -35,7 +35,7 @@ final class LibraryFilteringTests: XCTestCase {
 
         let result = LibraryFiltering.filter([ongoing, released], criteria: .init(statuses: [.ongoing]))
 
-        XCTAssertEqual(result.map(\.id), [1])
+        XCTAssertEqual(result.items.map(\.id), [1])
     }
 
     func testKindFilterMatchesUppercasedItemKind() {
@@ -44,7 +44,7 @@ final class LibraryFilteringTests: XCTestCase {
 
         let result = LibraryFiltering.filter([tv, movie], criteria: .init(kinds: [.movie]))
 
-        XCTAssertEqual(result.map(\.id), [2])
+        XCTAssertEqual(result.items.map(\.id), [2])
     }
 
     func testExcludedKindFiltersLocallyAndAffectsCounts() {
@@ -53,9 +53,9 @@ final class LibraryFilteringTests: XCTestCase {
         let criteria = LibraryFiltering.Criteria(kinds: [.tv, .movie], excludedKinds: [.movie])
 
         let result = LibraryFiltering.filter([tv, movie], criteria: criteria)
-        let counts = LibraryFiltering.counts(for: [tv, movie], criteria: criteria)
+        let counts = result.counts
 
-        XCTAssertEqual(result.map(\.id), [1])
+        XCTAssertEqual(result.items.map(\.id), [1])
         XCTAssertEqual(counts[.all], 1)
     }
 
@@ -65,11 +65,11 @@ final class LibraryFilteringTests: XCTestCase {
         let items = [watching, completed]
 
         XCTAssertEqual(
-            LibraryFiltering.filter(items, criteria: .init(myListStatuses: [.watching])).map(\.id),
+            LibraryFiltering.filter(items, criteria: .init(myListStatuses: [.watching])).items.map(\.id),
             [1]
         )
         XCTAssertEqual(
-            LibraryFiltering.filter(items, criteria: .init(myListStatuses: [.watching, .completed])).map(\.id),
+            LibraryFiltering.filter(items, criteria: .init(myListStatuses: [.watching, .completed])).items.map(\.id),
             [1, 2]
         )
     }
@@ -83,7 +83,7 @@ final class LibraryFilteringTests: XCTestCase {
             criteria: .init(selectedTab: .watching)
         )
 
-        XCTAssertEqual(result.map(\.id), [1])
+        XCTAssertEqual(result.items.map(\.id), [1])
     }
 
     func testTabCountsRespectSidebarFiltersAndMatchDisplayedGrid() {
@@ -93,8 +93,10 @@ final class LibraryFilteringTests: XCTestCase {
         let items = [recentWatching, recentCompleted, oldWatching]
         let criteria = LibraryFiltering.Criteria(years: [2024], selectedTab: .watching)
 
-        let counts = LibraryFiltering.counts(for: items, criteria: criteria)
-        let displayed = LibraryFiltering.filter(items, criteria: criteria)
+        let selection = LibraryFiltering.filter(items, criteria: criteria)
+        let counts = selection.counts
+        let displayed = selection.items
+        XCTAssertEqual(selection.totalInTab, 2)
 
         XCTAssertEqual(counts[.all], 2)
         XCTAssertEqual(counts[.watching], 1)
@@ -108,8 +110,10 @@ final class LibraryFilteringTests: XCTestCase {
         let second = makeItem(id: 2, year: "2020")
         let criteria = LibraryFiltering.Criteria(years: [2023])
 
-        let displayed = LibraryFiltering.filter([first, second], criteria: criteria)
-        let counts = LibraryFiltering.counts(for: [first, second], criteria: criteria)
+        let selection = LibraryFiltering.filter([first, second], criteria: criteria)
+        let displayed = selection.items
+        let counts = selection.counts
+        XCTAssertEqual(selection.totalInTab, 2)
 
         XCTAssertTrue(displayed.isEmpty)
         XCTAssertEqual(counts[.all], 0)
@@ -263,6 +267,26 @@ final class LibraryFilteringTests: XCTestCase {
         )
     }
 
+    func testLibraryCacheExpiresByUserAndPurgesAllVersionsOnSignOut() {
+        let suite = "LibraryListCacheTests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let cache = LibraryListCache(defaults: defaults)
+        let legacy = "animeList.cache.v2.u=1|k=all"
+        defaults.set("old", forKey: legacy)
+        defaults.set("watching", forKey: "animeList.selectedTab")
+        cache.save([], savedAt: Date(), userId: 10)
+        cache.save([], savedAt: Date(timeIntervalSinceNow: -901), userId: 1)
+        XCTAssertNil(cache.load(userId: 1))
+        XCTAssertNotNil(cache.load(userId: 10))
+
+        cache.purgeAllVersions()
+        XCTAssertNil(defaults.object(forKey: legacy))
+        XCTAssertNil(cache.load(userId: 10))
+        XCTAssertEqual(defaults.string(forKey: "animeList.selectedTab"), "watching")
+    }
+
     func testSnapshotDropsLegacyFiltersAndKeepsTabAndStatuses() {
         let suiteName = "test.library.persistence.\(UUID())"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -278,10 +302,6 @@ final class LibraryFilteringTests: XCTestCase {
 
         XCTAssertEqual(snapshot.selectedTab, .watching)
         XCTAssertEqual(snapshot.selectedStatuses, Set(["watching", "completed"]))
-        XCTAssertEqual(snapshot.searchText, "")
-        XCTAssertEqual(snapshot.selectedKind, "ALL")
-        XCTAssertEqual(snapshot.selectedRating, "ALL")
-        XCTAssertEqual(snapshot.selectedSeason, "")
         XCTAssertNil(defaults.object(forKey: LibraryFilterPersistence.Key.searchText))
         XCTAssertNil(defaults.object(forKey: LibraryFilterPersistence.Key.selectedKind))
         XCTAssertNil(defaults.object(forKey: LibraryFilterPersistence.Key.selectedRating))
@@ -320,10 +340,8 @@ final class LibraryFilteringTests: XCTestCase {
 extension LibraryFilteringTests {
     func testRandomPickUsesAnimeIdFromCurrentSelection() throws {
         let items = [makeItem(id: 1, status: "watching"), makeItem(id: 2, status: "completed")]
-        let single = LibraryFiltering.displayedItems(
-            from: items,
-            criteria: .init(selectedTab: .completed),
-            sort: .title,
+        let single = LibraryFiltering.filter(items, criteria: .init(selectedTab: .completed)).ordered(
+            by: .title,
             ascending: true
         )
 

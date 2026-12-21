@@ -232,7 +232,6 @@ final class SearchEntityTests: XCTestCase {
   }
 
   func testSearchViewModelReportsErrorEmptyAndRetries() async {
-    var shouldFail = true
     var callCount = 0
     let person = SearchEntityItem.person(AnimeRolePersonREST(
       id: 501, name: "Jet Black", russian: "Джет Блэк", image: nil, url: nil
@@ -241,7 +240,7 @@ final class SearchEntityTests: XCTestCase {
       debounce: .zero,
       fetcher: { mode, query, _ in
         callCount += 1
-        if shouldFail { throw URLError(.notConnectedToInternet) }
+        if callCount == 1 { throw URLError(.notConnectedToInternet) }
         if mode == .people, query == "Nobody" { return [] }
         return [person]
       }
@@ -253,7 +252,6 @@ final class SearchEntityTests: XCTestCase {
     }
     XCTAssertTrue(model.items.isEmpty)
 
-    shouldFail = false
     await model.search(mode: .characters, query: "Jet", configuration: configuration)
     XCTAssertEqual(model.state, .loaded)
     XCTAssertEqual(model.items.map(\.id), [501])

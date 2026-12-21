@@ -18,6 +18,7 @@ struct SocialView: View {
     @ObservedObject var socialNav: SocialNavigationState
     @ObservedObject var history: NavigationHistoryStore
     @StateObject private var vm: SocialViewModel
+    private let topicRepository: TopicRepository
     @State private var showsScrollTop = false
     @State private var topicScrollPositions: [String: Int] = [:]
     @State private var publicProfileTarget: PublicProfileTarget?
@@ -34,13 +35,14 @@ struct SocialView: View {
         self.socialNav = socialNav
         self.history = history
         self.onOpenAnime = onOpenAnime
+        let repository: SocialFeedRepository & TopicRepository
         #if DEBUG
-        if SocialFixture.enabled {
-            _vm = StateObject(wrappedValue: SocialViewModel(repository: SocialFixture.repository))
-            return
-        }
+        repository = SocialFixture.enabled ? SocialFixture.repository : SocialRepo.shared
+        #else
+        repository = SocialRepo.shared
         #endif
-        _vm = StateObject(wrappedValue: SocialViewModel())
+        topicRepository = repository
+        _vm = StateObject(wrappedValue: SocialViewModel(repository: repository))
     }
 
     var body: some View {
@@ -95,11 +97,13 @@ struct SocialView: View {
 
     @ViewBuilder
     private func topicDetail(config: ShikimoriConfiguration) -> some View {
-        if let seed = socialNav.openedTopicSeed {
+        if let id = socialNav.openedTopicId {
             TopicDetailView(
                 configuration: config,
-                topic: seed,
-                repository: vm.repository,
+                topicId: id,
+                seed: socialNav.openedTopicSeed,
+                title: socialNav.restoredTopicTitle,
+                repository: topicRepository,
                 onClose: { socialNav.closeTopic() },
                 onOpenAnime: { id in
                     socialNav.closeTopic()
@@ -108,23 +112,6 @@ struct SocialView: View {
                 onOpenUser: { id, nickname in openUserProfile(id: id, nickname: nickname) },
                 onTitleResolved: { id, title in
                     history.updateSocialTopicTitle(id: id, title: title)
-                }
-            )
-            .id(seed.id)
-        } else if let id = socialNav.restoredTopicId {
-            TopicDetailView(
-                configuration: config,
-                topicId: id,
-                title: socialNav.restoredTopicTitle,
-                repository: vm.repository,
-                onClose: { socialNav.closeTopic() },
-                onOpenAnime: { animeId in
-                    socialNav.closeTopic()
-                    onOpenAnime(animeId)
-                },
-                onOpenUser: { id, nickname in openUserProfile(id: id, nickname: nickname) },
-                onTitleResolved: { topicId, title in
-                    history.updateSocialTopicTitle(id: topicId, title: title)
                 }
             )
             .id(id)

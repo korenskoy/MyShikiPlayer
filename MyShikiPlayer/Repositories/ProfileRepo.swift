@@ -84,7 +84,7 @@ final class ProfileRepo: ProfileRepository {
     }
 
     private let cache = TTLCache<Int, Snapshot>(ttl: 10 * 60)
-    private var pending: [Int: Task<Snapshot, Error>] = [:]
+    private let pending = TaskDeduplicator<Int, Snapshot>()
 
     func cachedSnapshot(userId: Int, allowStale: Bool = false) -> Snapshot? {
         allowStale ? cache.getStale(userId) : cache.get(userId)
@@ -99,13 +99,11 @@ final class ProfileRepo: ProfileRepository {
             NetworkLogStore.shared.logUIEvent("profile_repo_hit id=\(userId)")
             return cached
         }
-        if let existing = pending[userId] { return try await existing.value }
 
         let configuration = publicOnly ? configuration.withAccessToken(nil) : configuration
         let publicOnly = self.publicOnly
         let session = self.session
-        let task = Task<Snapshot, Error> { [weak self] in
-            defer { self?.pending.removeValue(forKey: userId) }
+        return try await pending.run(for: userId) { [weak self] in
             let rest = ShikimoriRESTClient(configuration: configuration, session: session)
             async let profile = rest.userProfile(id: userId)
             async let favourites = rest.userFavourites(id: userId)
@@ -137,21 +135,17 @@ final class ProfileRepo: ProfileRepository {
             )
             return snap
         }
-        pending[userId] = task
-        return try await task.value
     }
 
     func invalidate(userId: Int) {
         cache.invalidate(userId)
-        pending[userId]?.cancel()
-        pending.removeValue(forKey: userId)
+        pending.cancel(for: userId)
         if !publicOnly { DiskBackup.save(cache: cache, filename: Self.diskFilename) }
     }
 
     func invalidateAll() {
         cache.invalidateAll()
-        pending.values.forEach { $0.cancel() }
-        pending.removeAll()
+        pending.cancelAll()
         if !publicOnly { DiskBackup.remove(filename: Self.diskFilename) }
     }
 

@@ -150,24 +150,9 @@ final class ShikimoriHTTPClient: ShikimoriHTTPClientProtocol, Sendable {
         return (data, http)
     }
 
-    func formRequest(url: URL, method: String, formFields: [String: String]) async throws -> (Data, HTTPURLResponse) {
-        var req = URLRequest(url: url)
-        req.httpMethod = method
-        var c = URLComponents()
-        c.queryItems = formFields.map { URLQueryItem(name: $0.key, value: $0.value) }
-        req.httpBody = Data((c.percentEncodedQuery ?? "").utf8)
-        req.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        let (data, response) = try await data(for: req)
-        guard let http = response as? HTTPURLResponse else { throw ShikimoriAPIError.invalidResponse }
-        return (data, http)
-    }
-
-    /// Throws `.httpStatus` for any non-2xx response and returns the body
-    /// untouched on success. Replaces six identical guards previously
-    /// inlined across `ShikimoriGraphQLClient` — one place to add tracing,
-    /// custom error mapping, etc.
-    static func throwIfNotOK(response: HTTPURLResponse, body: Data) throws {
-        guard (200..<300).contains(response.statusCode) else {
+    static func throwIfNotOK(response: HTTPURLResponse, body: Data, acceptable: Set<Int>? = nil) throws {
+        let code = response.statusCode
+        guard acceptable?.contains(code) ?? (200..<300).contains(code) else {
             throw ShikimoriAPIError.httpStatus(
                 code: response.statusCode,
                 body: body.isEmpty ? nil : body

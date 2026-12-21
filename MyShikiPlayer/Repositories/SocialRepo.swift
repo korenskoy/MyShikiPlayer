@@ -8,11 +8,8 @@
 
 import Foundation
 
-/// Abstraction over the social feed cache (topics + topic + comments +
-/// friend activity). VMs depend on this protocol so tests can inject a
-/// fake without going through the network or disk.
 @MainActor
-protocol SocialRepository: AnyObject {
+protocol SocialFeedRepository: AnyObject {
     func cachedFeed(forum: String, allowStale: Bool) -> [Topic]?
     func feed(
         configuration: ShikimoriConfiguration,
@@ -31,7 +28,10 @@ protocol SocialRepository: AnyObject {
         userId: Int,
         forceRefresh: Bool
     ) async throws -> [SocialRepo.FriendActivity]
+}
 
+@MainActor
+protocol TopicRepository: AnyObject {
     func cachedTopic(id: Int, allowStale: Bool) -> Topic?
     func topic(
         configuration: ShikimoriConfiguration,
@@ -53,7 +53,7 @@ protocol SocialRepository: AnyObject {
 }
 
 @MainActor
-final class SocialRepo: SocialRepository {
+final class SocialRepo: SocialFeedRepository, TopicRepository {
     static let shared = SocialRepo()
 
     private static let diskFilenameFeed = "social-feed.json"
@@ -120,16 +120,13 @@ final class SocialRepo: SocialRepository {
         return try await pendingFeed.run(for: forum) { [weak self] in
             let rest = ShikimoriRESTClient(configuration: configuration, session: session)
             let topics = try await rest.topics(forum: forum, limit: 30)
-            // The hop is real here (unlike the ones removed elsewhere in the
-            // repos): `TaskDeduplicator.run` takes a `@Sendable` closure, so
-            // this body is nonisolated and the caches are main-actor state.
-            await MainActor.run {
-                self?.feedCache.set(topics, for: forum)
-                if let strongSelf = self {
-                    DiskBackup.save(cache: strongSelf.feedCache, filename: Self.diskFilenameFeed)
-                }
-                NetworkLogStore.shared.logUIEvent("social_feed_loaded forum=\(forum) count=\(topics.count)")
+            try Task.checkCancellation()
+
+            if let self {
+                feedCache.set(topics, for: forum)
+                DiskBackup.save(cache: feedCache, filename: Self.diskFilenameFeed)
             }
+            NetworkLogStore.shared.logUIEvent("social_feed_loaded forum=\(forum) count=\(topics.count)")
             return topics
         }
     }
@@ -179,27 +176,11 @@ final class SocialRepo: SocialRepository {
         return try await pendingFriendsActivity.run(for: userId) { [weak self] in
             let rest = ShikimoriRESTClient(configuration: configuration, session: session)
             let friends = try await rest.userFriends(id: userId)
-            // Cap at 10 friends to avoid spamming the API — the rest will
-            // land in "more" later (once we design pagination).
-            let capped = Array(friends.prefix(10))
-            guard !capped.isEmpty else {
-                await MainActor.run {
-                    self?.friendsActivityCache.set([], for: userId)
-                    if let strongSelf = self {
-                        DiskBackup.save(
-                            cache: strongSelf.friendsActivityCache,
-                            filename: Self.diskFilenameFriends
-                        )
-                    }
-                }
-                return []
-            }
+            try Task.checkCancellation()
 
-            // Per friend — a separate history request. In parallel, but
-            // strictly capped at 10 to avoid 429s. Shikimori does not impose
-            // aggressive limits on /history, but better safe than sorry.
+            // Limit parallel history requests even for a long friend list.
             let activities = await withTaskGroup(of: FriendActivity?.self) { group in
-                for friend in capped {
+                for friend in friends.prefix(10) {
                     group.addTask {
                         do {
                             let history = try await rest.userHistory(
@@ -223,22 +204,18 @@ final class SocialRepo: SocialRepository {
                 }
                 return result
             }
-            // Sort by the most recent event date — fresh ones on top.
+            try Task.checkCancellation()
+
             let sorted = activities.sorted { a, b in
                 (a.entries.first?.createdAt ?? .distantPast) > (b.entries.first?.createdAt ?? .distantPast)
             }
-            await MainActor.run {
-                self?.friendsActivityCache.set(sorted, for: userId)
-                if let strongSelf = self {
-                    DiskBackup.save(
-                        cache: strongSelf.friendsActivityCache,
-                        filename: Self.diskFilenameFriends
-                    )
-                }
-                NetworkLogStore.shared.logUIEvent(
-                    "social_friends_loaded user=\(userId) friends=\(friends.count) with_activity=\(sorted.count)"
-                )
+            if let self {
+                friendsActivityCache.set(sorted, for: userId)
+                DiskBackup.save(cache: friendsActivityCache, filename: Self.diskFilenameFriends)
             }
+            NetworkLogStore.shared.logUIEvent(
+                "social_friends_loaded user=\(userId) friends=\(friends.count) with_activity=\(sorted.count)"
+            )
             return sorted
         }
     }
@@ -261,11 +238,11 @@ final class SocialRepo: SocialRepository {
         return try await pendingTopic.run(for: id) { [weak self] in
             let rest = ShikimoriRESTClient(configuration: configuration, session: session)
             let topic = try await rest.topic(id: id)
-            await MainActor.run {
-                self?.topicCache.set(topic, for: id)
-                if let strongSelf = self {
-                    DiskBackup.save(cache: strongSelf.topicCache, filename: Self.diskFilenameTopic)
-                }
+            try Task.checkCancellation()
+
+            if let self {
+                topicCache.set(topic, for: id)
+                DiskBackup.save(cache: topicCache, filename: Self.diskFilenameTopic)
             }
             return topic
         }
@@ -314,15 +291,13 @@ final class SocialRepo: SocialRepository {
                 commentableId: topicId,
                 limit: 30
             )
-            await MainActor.run {
-                self?.commentsCache.set(comments, for: topicId)
-                if let strongSelf = self {
-                    DiskBackup.save(cache: strongSelf.commentsCache, filename: Self.diskFilenameComments)
-                }
-                NetworkLogStore.shared.logUIEvent(
-                    "social_comments_loaded topic=\(topicId) count=\(comments.count)"
-                )
+            try Task.checkCancellation()
+
+            if let self {
+                commentsCache.set(comments, for: topicId)
+                DiskBackup.save(cache: commentsCache, filename: Self.diskFilenameComments)
             }
+            NetworkLogStore.shared.logUIEvent("social_comments_loaded topic=\(topicId) count=\(comments.count)")
             return comments
         }
     }

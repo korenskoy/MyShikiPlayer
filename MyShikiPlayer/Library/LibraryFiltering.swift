@@ -70,30 +70,56 @@ enum LibraryFiltering {
         filter.searchText = ""
     }
 
-    static func filter(
-        _ items: [AnimeListViewModel.Item],
-        criteria: Criteria
-    ) -> [AnimeListViewModel.Item] {
-        let allowedKinds = Set(criteria.kinds.map(\.rawValue))
-        let excludedKinds = Set(criteria.excludedKinds.map(\.rawValue))
-        let allowedAnimeStatuses = Set(criteria.statuses.map(\.rawValue))
-        let allowedMyListStatuses = Set(criteria.myListStatuses.map(\.rawValue))
-        return items.filter { item in
-            if !allowedKinds.isEmpty, !allowedKinds.contains(item.kind.lowercased()) { return false }
-            if excludedKinds.contains(item.kind.lowercased()) { return false }
-            if !allowedAnimeStatuses.isEmpty {
-                guard let raw = item.animeStatus?.lowercased(), allowedAnimeStatuses.contains(raw) else { return false }
+    struct Selection {
+        let items: [AnimeListViewModel.Item]
+        let counts: [AnimeListViewModel.StatusTab: Int]
+        let totalInTab: Int
+
+        func ordered(
+            by order: LibrarySort,
+            ascending: Bool,
+            pinnedIds: [Int] = [],
+            titleLanguage: TitleLanguage = .russian
+        ) -> [AnimeListViewModel.Item] {
+            let sorted = LibraryFiltering.sort(items, by: order, ascending: ascending, titleLanguage: titleLanguage)
+            return LibraryPins.ordered(sorted, pinnedIds: pinnedIds)
+        }
+    }
+
+    /// The notice counts the whole tab. Badges apply all filters except list status.
+    static func filter(_ items: [AnimeListViewModel.Item], criteria: Criteria) -> Selection {
+        let kinds = Set(criteria.kinds.map(\.rawValue))
+        let excluded = Set(criteria.excludedKinds.map(\.rawValue))
+        let statuses = Set(criteria.statuses.map(\.rawValue))
+        let listStatuses = Set(criteria.myListStatuses.map(\.rawValue))
+        var counts = Dictionary(uniqueKeysWithValues: AnimeListViewModel.StatusTab.allCases.map { ($0, 0) })
+        var total = 0
+
+        let visible = items.filter { item in
+            let inTab = criteria.selectedTab == .all || criteria.selectedTab.rawValue == item.status
+            if inTab { total += 1 }
+
+            if !kinds.isEmpty || !excluded.isEmpty {
+                let kind = item.kind.lowercased()
+                if !kinds.isEmpty, !kinds.contains(kind) { return false }
+                if excluded.contains(kind) { return false }
+            }
+            if !statuses.isEmpty {
+                guard let status = item.animeStatus?.lowercased(), statuses.contains(status) else { return false }
             }
             if !criteria.years.isEmpty {
                 guard let year = Int(item.year), criteria.years.contains(year) else { return false }
             }
-            if !allowedMyListStatuses.isEmpty {
-                if !allowedMyListStatuses.contains(item.status) { return false }
-            } else if criteria.selectedTab != .all, item.status != criteria.selectedTab.rawValue {
-                return false
+
+            counts[.all, default: 0] += 1
+            if let tab = AnimeListViewModel.StatusTab(rawValue: item.status), tab != .all {
+                counts[tab, default: 0] += 1
             }
-            return true
+
+            return listStatuses.isEmpty ? inTab : listStatuses.contains(item.status)
         }
+
+        return Selection(items: visible, counts: counts, totalInTab: total)
     }
 
     static func sort(
@@ -136,43 +162,9 @@ enum LibraryFiltering {
         }
     }
 
-    static func displayedItems(
-        from items: [AnimeListViewModel.Item],
-        criteria: Criteria,
-        sort: LibrarySort,
-        ascending: Bool,
-        pinnedIds: [Int] = [],
-        titleLanguage: TitleLanguage = .russian
-    ) -> [AnimeListViewModel.Item] {
-        let filtered = filter(items, criteria: criteria)
-        let sorted = Self.sort(filtered, by: sort, ascending: ascending, titleLanguage: titleLanguage)
-        return LibraryPins.ordered(sorted, pinnedIds: pinnedIds)
-    }
-
     /// Picks a random title from the already filtered and sorted Library result.
     static func randomAnimeId(from items: [AnimeListViewModel.Item]) -> Int? {
         items.randomElement()?.shikimoriId
-    }
-
-    /// Per-tab counts that respect the sidebar's (non-list) filters, so each
-    /// tab badge matches what the grid shows when that tab is selected.
-    static func counts(
-        for items: [AnimeListViewModel.Item],
-        criteria: Criteria
-    ) -> [AnimeListViewModel.StatusTab: Int] {
-        var baseCriteria = criteria
-        baseCriteria.myListStatuses = []
-        baseCriteria.selectedTab = .all
-        let base = filter(items, criteria: baseCriteria)
-
-        var result = Dictionary(uniqueKeysWithValues: AnimeListViewModel.StatusTab.allCases.map { ($0, 0) })
-        for item in base {
-            result[.all, default: 0] += 1
-            if let tab = AnimeListViewModel.StatusTab(rawValue: item.status) {
-                result[tab, default: 0] += 1
-            }
-        }
-        return result
     }
 
     static func hiddenByFiltersNotice(

@@ -31,130 +31,62 @@ final class ShikimoriRESTClient: Sendable {
     // MARK: - v1
 
     func animes(query: AnimeListQuery = AnimeListQuery()) async throws -> [AnimeListItem] {
-        guard var c = URLComponents(url: apiBase.appendingPathComponent("api/animes"), resolvingAgainstBaseURL: false) else {
-            throw ShikimoriAPIError.invalidURL
-        }
-        let items = query.queryItems()
-        if !items.isEmpty { c.queryItems = items }
-        guard let url = c.url else { throw ShikimoriAPIError.invalidURL }
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode([AnimeListItem].self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/animes", queryItems: query.queryItems())
     }
 
     /// Adds an anime to favourites. Shikimori responds with `{"success":true}`; we only care about 2xx.
     func addFavorite(animeId: Int) async throws {
         let url = apiBase.appendingPathComponent("api/favorites/Anime/\(animeId)")
         let (data, httpResp) = try await http.jsonRequest(url: url, method: "POST")
-        try Self.throwIfNeeded(httpResp, data: data, acceptable: [200, 201])
+        try ShikimoriHTTPClient.throwIfNotOK(response: httpResp, body: data, acceptable: [200, 201])
     }
 
     /// Removes an anime from favourites.
     func removeFavorite(animeId: Int) async throws {
         let url = apiBase.appendingPathComponent("api/favorites/Anime/\(animeId)")
         let (data, httpResp) = try await http.jsonRequest(url: url, method: "DELETE")
-        try Self.throwIfNeeded(httpResp, data: data, acceptable: [200, 204])
+        try ShikimoriHTTPClient.throwIfNotOK(response: httpResp, body: data, acceptable: [200, 204])
     }
 
     /// Full list of screenshots. REST `/api/animes/{id}` returns only 2,
     /// while this endpoint returns all of them.
     func animeScreenshots(id: Int) async throws -> [AnimeScreenshotREST] {
-        let url = apiBase.appendingPathComponent("api/animes/\(id)/screenshots")
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode([AnimeScreenshotREST].self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/animes/\(id)/screenshots")
     }
 
     /// Schedule of ongoings with `next_episode_at`. Shikimori returns a single
     /// global list with no parameters — filtering/grouping by day is done on the client.
     func calendar() async throws -> [CalendarEntry] {
-        let url = apiBase.appendingPathComponent("api/calendar")
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode([CalendarEntry].self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/calendar")
     }
 
     /// Full list of videos/trailers (similarly — a separate endpoint).
     func animeVideos(id: Int) async throws -> [AnimeVideoREST] {
-        let url = apiBase.appendingPathComponent("api/animes/\(id)/videos")
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode([AnimeVideoREST].self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/animes/\(id)/videos")
     }
 
     func anime(id: Int) async throws -> AnimeDetail {
-        let url = apiBase.appendingPathComponent("api/animes/\(id)")
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode(AnimeDetail.self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/animes/\(id)")
     }
 
     /// Recommendations from the title card's "similar" endpoint.
     func animeSimilar(id: Int) async throws -> [AnimeListItem] {
-        let url = apiBase.appendingPathComponent("api/animes/\(id)/similar")
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode([AnimeListItem].self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/animes/\(id)/similar")
     }
 
     /// Direct franchise links from the title card's "related" endpoint.
     func animeRelated(id: Int) async throws -> [AnimeRelatedREST] {
-        let url = apiBase.appendingPathComponent("api/animes/\(id)/related")
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode([AnimeRelatedREST].self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/animes/\(id)/related")
     }
 
     /// External sites linked to a title (official site, Wikipedia, databases, social).
     func animeExternalLinks(id: Int) async throws -> [AnimeExternalLinkREST] {
-        let url = apiBase.appendingPathComponent("api/animes/\(id)/external_links")
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode([AnimeExternalLinkREST].self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/animes/\(id)/external_links")
     }
 
     /// Full user profile (stats, common_info, etc.).
     func userProfile(id: Int) async throws -> UserProfile {
-        let url = apiBase.appendingPathComponent("api/users/\(id)")
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode(UserProfile.self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/users/\(id)")
     }
 
     /// User history: views, status changes, scores.
@@ -165,9 +97,6 @@ final class ShikimoriRESTClient: Sendable {
         limit: Int = 20,
         page: Int = 1
     ) async throws -> [UserHistoryEntry] {
-        guard var c = URLComponents(url: apiBase.appendingPathComponent("api/users/\(id)/history"), resolvingAgainstBaseURL: false) else {
-            throw ShikimoriAPIError.invalidURL
-        }
         var items: [URLQueryItem] = [
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "page", value: String(page)),
@@ -175,45 +104,20 @@ final class ShikimoriRESTClient: Sendable {
         if let targetType, !targetType.isEmpty {
             items.append(URLQueryItem(name: "target_type", value: targetType))
         }
-        c.queryItems = items
-        guard let url = c.url else { throw ShikimoriAPIError.invalidURL }
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode([UserHistoryEntry].self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+
+        return try await get("api/users/\(id)/history", queryItems: items)
     }
 
     /// User's friends.
     /// Without an explicit `limit`, Shikimori returns only one record, so we
     /// always pass it. 100 is the API's per-page maximum.
     func userFriends(id: Int, limit: Int = 100) async throws -> [UserFriend] {
-        guard var c = URLComponents(url: apiBase.appendingPathComponent("api/users/\(id)/friends"), resolvingAgainstBaseURL: false) else {
-            throw ShikimoriAPIError.invalidURL
-        }
-        c.queryItems = [URLQueryItem(name: "limit", value: String(limit))]
-        guard let url = c.url else { throw ShikimoriAPIError.invalidURL }
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode([UserFriend].self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/users/\(id)/friends", queryItems: [URLQueryItem(name: "limit", value: String(limit))])
     }
 
     /// User's favourites split into animes, characters, people and other collections.
     func userFavourites(id: Int) async throws -> UserFavourites {
-        let url = apiBase.appendingPathComponent("api/users/\(id)/favourites")
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode(UserFavourites.self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/users/\(id)/favourites")
     }
 
     // MARK: - Social (topics + comments)
@@ -222,9 +126,6 @@ final class ShikimoriRESTClient: Sendable {
     /// (anime + manga). Empty parameters are dropped, since Shikimori sometimes
     /// fails on empty values.
     func topics(forum: String? = "animanga", limit: Int = 30, page: Int = 1) async throws -> [Topic] {
-        guard var c = URLComponents(url: apiBase.appendingPathComponent("api/topics"), resolvingAgainstBaseURL: false) else {
-            throw ShikimoriAPIError.invalidURL
-        }
         var items: [URLQueryItem] = [
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "page", value: String(page)),
@@ -232,46 +133,18 @@ final class ShikimoriRESTClient: Sendable {
         if let forum, !forum.isEmpty {
             items.append(URLQueryItem(name: "forum", value: forum))
         }
-        c.queryItems = items
-        guard let url = c.url else { throw ShikimoriAPIError.invalidURL }
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode([Topic].self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+
+        return try await get("api/topics", queryItems: items)
     }
 
     /// Discussion identifiers only. The topic body loads after navigation.
     func animeTopics(id: Int, episode: Int) async throws -> [EpisodeTopic] {
-        guard var c = URLComponents(
-            url: apiBase.appendingPathComponent("api/animes/\(id)/topics"),
-            resolvingAgainstBaseURL: false
-        ) else {
-            throw ShikimoriAPIError.invalidURL
-        }
-        c.queryItems = [URLQueryItem(name: "episode", value: String(episode))]
-        guard let url = c.url else { throw ShikimoriAPIError.invalidURL }
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode([EpisodeTopic].self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/animes/\(id)/topics", queryItems: [URLQueryItem(name: "episode", value: String(episode))])
     }
 
     /// Full topic (includes html_body, forum, linked).
     func topic(id: Int) async throws -> Topic {
-        let url = apiBase.appendingPathComponent("api/topics/\(id)")
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode(Topic.self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/topics/\(id)")
     }
 
     /// Comments for an object. `type` is usually `"Topic"`, but may also be
@@ -282,170 +155,94 @@ final class ShikimoriRESTClient: Sendable {
         limit: Int = 30,
         page: Int = 1
     ) async throws -> [TopicComment] {
-        guard var c = URLComponents(url: apiBase.appendingPathComponent("api/comments"), resolvingAgainstBaseURL: false) else {
-            throw ShikimoriAPIError.invalidURL
-        }
-        c.queryItems = [
+        try await get("api/comments", queryItems: [
             URLQueryItem(name: "commentable_type", value: commentableType),
             URLQueryItem(name: "commentable_id", value: String(commentableId)),
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "page", value: String(page)),
-        ]
-        guard let url = c.url else { throw ShikimoriAPIError.invalidURL }
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode([TopicComment].self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        ])
     }
 
     func whoami() async throws -> CurrentUser {
-        let url = apiBase.appendingPathComponent("api/users/whoami")
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode(CurrentUser.self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/users/whoami")
     }
 
     // MARK: - Reference catalogs
 
     func genres() async throws -> [Genre] {
-        let url = apiBase.appendingPathComponent("api/genres")
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.referenceDecoder.decode([Genre].self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/genres", decoder: Self.referenceDecoder)
     }
 
     func studios() async throws -> [Studio] {
-        let url = apiBase.appendingPathComponent("api/studios")
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.referenceDecoder.decode([Studio].self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/studios", decoder: Self.referenceDecoder)
     }
 
     // MARK: - v2 user_rates
 
     func userRates(query: UserRatesListQuery = UserRatesListQuery()) async throws -> [UserRateV2] {
-        guard var c = URLComponents(url: apiBase.appendingPathComponent("api/v2/user_rates"), resolvingAgainstBaseURL: false) else {
-            throw ShikimoriAPIError.invalidURL
-        }
-        let items = query.queryItems()
-        if !items.isEmpty { c.queryItems = items }
-        guard let url = c.url else { throw ShikimoriAPIError.invalidURL }
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode([UserRateV2].self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/v2/user_rates", queryItems: query.queryItems())
     }
 
     func userRate(id: Int) async throws -> UserRateV2 {
-        let url = apiBase.appendingPathComponent("api/v2/user_rates/\(id)")
-        let (data, httpResp) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode(UserRateV2.self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try await get("api/v2/user_rates/\(id)")
     }
 
     func createUserRate(_ body: UserRateV2CreateBody) async throws -> UserRateV2 {
         let url = apiBase.appendingPathComponent("api/v2/user_rates")
         let payload = try Self.userRateEncoder.encode(body)
         let (data, httpResp) = try await http.jsonRequest(url: url, method: "POST", jsonBody: payload)
-        try Self.throwIfNeeded(httpResp, data: data, acceptable: [200, 201])
-        do {
-            return try Self.restDecoder.decode(UserRateV2.self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try ShikimoriHTTPClient.throwIfNotOK(response: httpResp, body: data, acceptable: [200, 201])
+        return try Self.decode(data, using: Self.restDecoder)
     }
 
     func updateUserRate(id: Int, body: UserRateV2UpdateBody) async throws -> UserRateV2 {
         let url = apiBase.appendingPathComponent("api/v2/user_rates/\(id)")
         let payload = try Self.userRateEncoder.encode(body)
         let (data, httpResp) = try await http.jsonRequest(url: url, method: "PATCH", jsonBody: payload)
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode(UserRateV2.self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try ShikimoriHTTPClient.throwIfNotOK(response: httpResp, body: data)
+        return try Self.decode(data, using: Self.restDecoder)
     }
 
     func incrementUserRate(id: Int) async throws -> UserRateV2 {
         let url = apiBase.appendingPathComponent("api/v2/user_rates/\(id)/increment")
         let (data, httpResp) = try await http.jsonRequest(url: url, method: "POST")
-        try Self.throwIfNeeded(httpResp, data: data)
-        do {
-            return try Self.restDecoder.decode(UserRateV2.self, from: data)
-        } catch {
-            throw ShikimoriAPIError.decoding(underlying: error, body: data)
-        }
+        try ShikimoriHTTPClient.throwIfNotOK(response: httpResp, body: data)
+        return try Self.decode(data, using: Self.restDecoder)
     }
 
     func deleteUserRate(id: Int) async throws {
         let url = apiBase.appendingPathComponent("api/v2/user_rates/\(id)")
         let (data, httpResp) = try await http.jsonRequest(url: url, method: "DELETE")
-        try Self.throwIfNeeded(httpResp, data: data, acceptable: [200, 204])
-    }
-
-    private static func throwIfNeeded(_ response: HTTPURLResponse, data: Data, acceptable: Set<Int>? = nil) throws {
-        let code = response.statusCode
-        if let acceptable {
-            guard acceptable.contains(code) else {
-                throw ShikimoriAPIError.httpStatus(code: code, body: data.isEmpty ? nil : data)
-            }
-            return
-        }
-        guard (200..<300).contains(code) else {
-            throw ShikimoriAPIError.httpStatus(code: code, body: data.isEmpty ? nil : data)
-        }
+        try ShikimoriHTTPClient.throwIfNotOK(response: httpResp, body: data, acceptable: [200, 204])
     }
 }
 
 extension ShikimoriRESTClient {
     func animeRoles(id: Int) async throws -> [AnimeRoleREST] {
-        try await getCatalogData("api/animes/\(id)/roles")
+        try await get("api/animes/\(id)/roles")
     }
 
     func character(id: Int) async throws -> AnimeCharacterREST {
-        try await getCatalogData("api/characters/\(id)")
+        try await get("api/characters/\(id)")
     }
 
     func animeFranchise(id: Int) async throws -> AnimeFranchiseREST {
-        try await getCatalogData("api/animes/\(id)/franchise")
+        try await get("api/animes/\(id)/franchise")
     }
 
     func person(id: Int) async throws -> AnimePersonREST {
-        try await getCatalogData("api/people/\(id)")
+        try await get("api/people/\(id)")
     }
 
     func searchCharacters(query: String) async throws -> [AnimeRolePersonREST] {
-        try await getCatalogData(
+        try await get(
             "api/characters/search",
             queryItems: [URLQueryItem(name: "search", value: query)]
         )
     }
 
     func searchPeople(query: String) async throws -> [AnimeRolePersonREST] {
-        try await getCatalogData(
+        try await get(
             "api/people/search",
             queryItems: [URLQueryItem(name: "search", value: query)]
         )
@@ -460,7 +257,7 @@ extension ShikimoriRESTClient {
     }
 
     private func searchWorks(path: String, query: String) async throws -> [MangaREST] {
-        try await getCatalogData(
+        try await get(
             path,
             queryItems: [
                 URLQueryItem(name: "search", value: query),
@@ -470,17 +267,22 @@ extension ShikimoriRESTClient {
         )
     }
 
-    private func getCatalogData<Value: Decodable>(
+    private func get<Value: Decodable>(
         _ path: String,
-        queryItems: [URLQueryItem] = []
+        queryItems: [URLQueryItem] = [],
+        decoder: JSONDecoder = ShikimoriRESTClient.restDecoder
     ) async throws -> Value {
         let base = apiBase.appendingPathComponent(path)
         let url = queryItems.isEmpty ? base : base.appending(queryItems: queryItems)
         let (data, response) = try await http.jsonRequest(url: url, method: "GET")
-        try Self.throwIfNeeded(response, data: data)
+        try ShikimoriHTTPClient.throwIfNotOK(response: response, body: data)
 
+        return try Self.decode(data, using: decoder)
+    }
+
+    private static func decode<Value: Decodable>(_ data: Data, using decoder: JSONDecoder) throws -> Value {
         do {
-            return try Self.restDecoder.decode(Value.self, from: data)
+            return try decoder.decode(Value.self, from: data)
         } catch {
             throw ShikimoriAPIError.decoding(underlying: error, body: data)
         }

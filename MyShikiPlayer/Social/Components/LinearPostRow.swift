@@ -212,12 +212,12 @@ struct LinearPostRow: View {
 
     private var relativeAgo: String {
         guard let created = comment.createdAt else { return "" }
-        return SocialDateFormatters.relativeRu.localizedString(for: created, relativeTo: Date())
+        return AppFormatters.relativeRu.localizedString(for: created, relativeTo: Date())
     }
 
     private var postedHHMM: String? {
         guard let created = comment.createdAt else { return nil }
-        return SocialDateFormatters.hhmmRu.string(from: created)
+        return AppFormatters.hhmmRu.string(from: created)
     }
 
     private func copyLink() {

@@ -10,7 +10,7 @@ import Testing
 /// Turns the diagnostics toggle on for the duration of a test and puts the
 /// previous value back. Unit tests run inside the host app, so this key is the
 /// user's real preference — leaking it on would start filling the ring buffer.
-private func withNetworkLogsEnabled(_ body: () throws -> Void) rethrows {
+private func withNetworkLogsEnabled(_ body: () -> Void) {
     let key = "settings.networkLogsEnabled"
     let previous = UserDefaults.standard.object(forKey: key)
     defer {
@@ -21,7 +21,7 @@ private func withNetworkLogsEnabled(_ body: () throws -> Void) rethrows {
         }
     }
     UserDefaults.standard.set(true, forKey: key)
-    try body()
+    body()
 }
 
 private func queryPairs(of masked: String) -> [String: String] {
@@ -182,9 +182,9 @@ struct NetworkLogPreviewTests {
         }
     }
 
-    @Test func realOAuthTokenBodyLeaksNoSecrets() throws {
+    @Test func realOAuthTokenBodyLeaksNoSecrets() {
         let body = #"{"access_token":"AAA111","token_type":"Bearer","expires_in":3600,"refresh_token":"RRR222"}"#
-        try withNetworkLogsEnabled {
+        withNetworkLogsEnabled {
             let preview = NetworkLogStore.previewFromResponseData(Data(body.utf8), maxBytes: 1024)
             #expect(!preview.contains("AAA111"))
             #expect(!preview.contains("RRR222"))
@@ -195,9 +195,9 @@ struct NetworkLogPreviewTests {
         }
     }
 
-    @Test func nestedSecretsInResponseBodyAreMasked() throws {
+    @Test func nestedSecretsInResponseBodyAreMasked() {
         let body = #"{"data":{"sessions":[{"access_token":"LEAK","device":"mac"}]}}"#
-        try withNetworkLogsEnabled {
+        withNetworkLogsEnabled {
             let preview = NetworkLogStore.previewFromResponseData(Data(body.utf8), maxBytes: 1024)
             #expect(!preview.contains("LEAK"))
             #expect(preview.contains("***"))
@@ -219,23 +219,23 @@ struct NetworkLogPreviewTests {
         #expect(NetworkLogStore.previewFromResponseData(Data(#"{"access_token":"A"}"#.utf8), maxBytes: 1024).isEmpty)
     }
 
-    @Test func nonJSONBodyIsQuotedAndNewlinesCollapsed() throws {
-        try withNetworkLogsEnabled {
+    @Test func nonJSONBodyIsQuotedAndNewlinesCollapsed() {
+        withNetworkLogsEnabled {
             let preview = NetworkLogStore.previewFromResponseData(Data("line1\nline2".utf8), maxBytes: 1024)
             #expect(!preview.contains("\n"))
             #expect(preview.contains("line1 line2"))
         }
     }
 
-    @Test func emptyBodyRendersAsEmptyQuotes() throws {
-        try withNetworkLogsEnabled {
+    @Test func emptyBodyRendersAsEmptyQuotes() {
+        withNetworkLogsEnabled {
             #expect(NetworkLogStore.previewFromResponseData(Data(), maxBytes: 1024) == "\"\"")
         }
     }
 
-    @Test func oversizedNonJSONBodyIsTruncated() throws {
+    @Test func oversizedNonJSONBodyIsTruncated() {
         let body = String(repeating: "a", count: 500)
-        try withNetworkLogsEnabled {
+        withNetworkLogsEnabled {
             let preview = NetworkLogStore.previewFromResponseData(Data(body.utf8), maxBytes: 64)
             #expect(preview.contains("…"))
             #expect(preview.count < 100)

@@ -3,6 +3,7 @@
 //  MyShikiPlayerTests
 //
 
+import Combine
 import XCTest
 @testable import MyShikiPlayer
 
@@ -99,6 +100,45 @@ final class HistoryMergerTests: XCTestCase {
         let merged = HistoryMerger.merge(local: local, remote: remote)
 
         XCTAssertEqual(merged.count, 2)
+    }
+
+    func testRewatchKeepsBothTenMinuteWindows() {
+        let first = Date(timeIntervalSince1970: 1_700_000_000)
+        let second = first.addingTimeInterval(86_400)
+        let local = [first, second].map { makeLocal(shikimoriId: 7, episode: 3, action: .completed, at: $0) }
+        let remote = [first.addingTimeInterval(-600), second.addingTimeInterval(600), second.addingTimeInterval(601)]
+            .map { makeRemote(targetId: 7, description: "Серия 3", at: $0) }
+
+        let merged = HistoryMerger.merge(local: local, remote: remote)
+        XCTAssertEqual(merged.map(\.occurredAt), [second.addingTimeInterval(601), second, first])
+    }
+
+    @MainActor
+    func testHistoryPublishesLatestEventsAndRemovesGroupOnce() throws {
+        let filename = "history-\(UUID()).json"
+        let file = URL.cachesDirectory.appending(path: "MyShikiPlayer").appending(path: filename)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let store = WatchHistoryStore(filename: filename)
+        let model = HistoryViewModel(store: store)
+        for action in [WatchHistoryStore.Action.started, .progress, .progress, .completed] {
+            store.record(action, shikimoriId: 7, episode: 1, title: "Test", playback: (5, 10))
+        }
+        store.record(.progress, shikimoriId: 7, episode: 2, title: "Test", playback: (1, 10))
+        XCTAssertEqual(store.events.map(\.action), [.started, .progress, .completed, .progress])
+        XCTAssertEqual(model.items.count, 2)
+        let first = try XCTUnwrap(model.items.first { $0.episode == 1 })
+        XCTAssertEqual(first.localEventIds.count, 3)
+
+        var updates = 0
+        let observation = store.$events.dropFirst().sink { _ in updates += 1 }
+        defer { observation.cancel() }
+        model.removeLocal(item: first)
+        model.removeLocal(item: first)
+
+        XCTAssertEqual(updates, 1)
+        XCTAssertEqual(model.items.compactMap(\.episode), [2])
+        XCTAssertEqual(WatchHistoryStore(filename: filename).events, store.events)
     }
 
     // MARK: - Sort

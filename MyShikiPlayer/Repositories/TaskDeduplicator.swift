@@ -23,23 +23,28 @@ final class TaskDeduplicator<Key: Hashable, Value: Sendable> {
     /// the next request after the cache expires triggers a fresh fetch.
     func run(
         for key: Key,
-        _ work: @escaping @Sendable () async throws -> Value
+        _ work: @escaping @MainActor () async throws -> Value
     ) async throws -> Value {
         if let existing = pending[key] {
             return try await existing.value
         }
-        let task = Task<Value, Error> { [weak self] in
-            defer { self?.pending.removeValue(forKey: key) }
+
+        let task = Task<Value, Error> {
+            try Task.checkCancellation()
             return try await work()
         }
         pending[key] = task
+
+        // Cancellation may have already installed a new request under this key.
+        defer {
+            if pending[key] == task { pending[key] = nil }
+        }
         return try await task.value
     }
 
     /// Cancels and forgets the in-flight task for `key`, if any.
     func cancel(for key: Key) {
-        pending[key]?.cancel()
-        pending.removeValue(forKey: key)
+        pending.removeValue(forKey: key)?.cancel()
     }
 
     /// Cancels all in-flight tasks and clears the registry.

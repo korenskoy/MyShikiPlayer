@@ -20,10 +20,10 @@ final class ResumeCoordinator {
 
     init(
         progressStore: WatchProgressStore,
-        historyStore: WatchHistoryStore = .shared
+        historyStore: WatchHistoryStore? = nil
     ) {
         self.progressStore = progressStore
-        self.historyStore = historyStore
+        self.historyStore = historyStore ?? .shared
     }
 
     /// Returns the saved resume position for the given title+episode, if any.
@@ -37,13 +37,13 @@ final class ResumeCoordinator {
     /// feed to surface "watch in progress" entries even before any
     /// position update).
     func recordStarted(shikimoriId: Int, episode: Int, title: String, titleRomaji: String? = nil) {
-        historyStore.recordStarted(
+        historyStore.record(
+            .started,
             shikimoriId: shikimoriId,
             episode: episode,
             title: title,
             titleRomaji: titleRomaji,
-            position: 0,
-            duration: 0
+            playback: (0, 0)
         )
     }
 
@@ -64,13 +64,13 @@ final class ResumeCoordinator {
             episode: episode,
             seconds: position
         )
-        historyStore.recordProgress(
+        historyStore.record(
+            .progress,
             shikimoriId: shikimoriId,
             episode: episode,
             title: title,
             titleRomaji: titleRomaji,
-            position: position,
-            duration: duration
+            playback: (position, duration)
         )
     }
 
@@ -101,13 +101,13 @@ final class ResumeCoordinator {
         position: Double,
         duration: Double
     ) {
-        historyStore.recordCompleted(
+        historyStore.record(
+            .completed,
             shikimoriId: shikimoriId,
             episode: episode,
             title: title,
             titleRomaji: titleRomaji,
-            position: position,
-            duration: duration
+            playback: (position, duration)
         )
         progressStore.clearIfMatches(shikimoriId: shikimoriId, episode: episode)
     }

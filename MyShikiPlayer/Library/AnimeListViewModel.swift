@@ -44,18 +44,6 @@ final class AnimeListViewModel: ObservableObject {
     @Published var selectedTab: StatusTab = .all {
         didSet { defaults.set(selectedTab.rawValue, forKey: PersistedKey.selectedTab) }
     }
-    @Published var searchText: String = "" {
-        didSet { defaults.set(searchText, forKey: PersistedKey.searchText) }
-    }
-    @Published var selectedKind: String = "ALL" {
-        didSet { defaults.set(selectedKind, forKey: PersistedKey.selectedKind) }
-    }
-    @Published var selectedRating: String = "ALL" {
-        didSet { defaults.set(selectedRating, forKey: PersistedKey.selectedRating) }
-    }
-    @Published var selectedSeason: String = "" {
-        didSet { defaults.set(selectedSeason, forKey: PersistedKey.selectedSeason) }
-    }
     @Published var selectedStatuses: Set<String> = [] {
         didSet {
             defaults.set(Array(selectedStatuses).sorted(), forKey: PersistedKey.selectedStatuses)
@@ -64,14 +52,12 @@ final class AnimeListViewModel: ObservableObject {
     @Published private(set) var isLoading = false
     @Published var isUpdating = false
     @Published private(set) var errorMessage: String?
-    @Published private(set) var kindOptions: [String] = ["ALL", "tv", "movie", "ova", "ona", "special", "music", "tv_13", "tv_24", "tv_48"]
-    @Published private(set) var ratingOptions: [String] = ["ALL"]
-    private var didLoadFilterEnums = false
 
     private let saveRate: LibraryRateChange.Save
     let defaults: UserDefaults
     private(set) var activeUserId: Int?
     private var accountGeneration = 0
+    private let listCache: LibraryListCache
     private var listLoadedAt: Date?
     @Published private var failedChanges: [LibraryRateChange] = []
     private let isCurrentAccount: (Int) -> Bool
@@ -108,15 +94,12 @@ final class AnimeListViewModel: ObservableObject {
         self.isCurrentAccount = isCurrentAccount
         self.saveRate = saveRate
         self.defaults = defaults
+        listCache = LibraryListCache(defaults: defaults)
         self.activeUserId = userId
         libraryPins = LibraryPins.loadAll(userId: userId, defaults: defaults)
 
         let snapshot = LibraryFilterPersistence.loadSnapshot(defaults: defaults)
         selectedTab = snapshot.selectedTab
-        searchText = snapshot.searchText
-        selectedKind = snapshot.selectedKind
-        selectedRating = snapshot.selectedRating
-        selectedSeason = snapshot.selectedSeason
         selectedStatuses = snapshot.selectedStatuses
         allItems = items
         if !items.isEmpty { listLoadedAt = Date() }
@@ -161,53 +144,6 @@ final class AnimeListViewModel: ObservableObject {
         saveCachedItems(allItems, userId: userId)
     }
 
-    var visibleItems: [Item] {
-        if !selectedStatuses.isEmpty {
-            return allItems.filter { selectedStatuses.contains($0.status) }
-        }
-        if selectedTab == .all {
-            return allItems
-        }
-        return allItems.filter { $0.status == selectedTab.rawValue }
-    }
-
-    var availableKinds: [String] {
-        kindOptions
-    }
-
-    func loadFilterEnumsIfNeeded(configuration: ShikimoriConfiguration) async {
-        guard !didLoadFilterEnums else { return }
-        didLoadFilterEnums = true
-
-        do {
-            let graphql = ShikimoriGraphQLClient(configuration: configuration)
-            async let kindsLoad = LibraryLoader.withRetry { try await graphql.enumValues(typeName: "AnimeKindString") }
-            async let ratingsLoad = LibraryLoader.withRetry { try await graphql.enumValues(typeName: "AnimeRatingString") }
-            let (kinds, ratings) = try await (kindsLoad, ratingsLoad)
-            if !kinds.isEmpty {
-                kindOptions = ["ALL"] + kinds.map { $0.lowercased() }
-                if selectedKind != "ALL", !kindOptions.contains(selectedKind.lowercased()) {
-                    selectedKind = "ALL"
-                }
-            }
-            if !ratings.isEmpty {
-                ratingOptions = ["ALL"] + ratings
-                if selectedRating != "ALL", !ratingOptions.contains(selectedRating) {
-                    selectedRating = "ALL"
-                }
-            }
-        } catch {
-            NetworkLogStore.shared.logAppError("filter_enum_load_failed \(error.localizedDescription)")
-        }
-    }
-
-    func count(for tab: StatusTab) -> Int {
-        if tab == .all { return allItems.count }
-        return allItems.reduce(into: 0) { acc, item in
-            if item.status == tab.rawValue { acc += 1 }
-        }
-    }
-
     func switchAccount(to userId: Int?) {
         guard activeUserId != userId else { return }
 
@@ -236,10 +172,11 @@ final class AnimeListViewModel: ObservableObject {
         errorMessage = nil
         defer { if generation == accountGeneration { isLoading = false } }
 
-        if !forceRemote, let cached = loadCachedItems(userId: currentUserId) {
-            allItems = cached
+        if !forceRemote, let cached = listCache.load(userId: currentUserId) {
+            listLoadedAt = cached.savedAt
+            allItems = cached.items
             reconcilePinsWithLoadedItems()
-            NetworkLogStore.shared.logUIEvent("anime_list_cache_hit user_id=\(currentUserId) items=\(cached.count)")
+            NetworkLogStore.shared.logUIEvent("anime_list_cache_hit user_id=\(currentUserId) items=\(cached.items.count)")
             return
         }
 
@@ -247,18 +184,9 @@ final class AnimeListViewModel: ObservableObject {
             // Per-page / per-chunk retry happens inside LibraryLoader; wrapping
             // the whole thing in another withRetry would multiply attempts and
             // re-fetch already-loaded chunks.
-            let loader = LibraryLoader(configuration: configuration)
-            let result = try await loader.reload(
-                userId: currentUserId,
-                criteria: .init(
-                    selectedKind: self.selectedKind,
-                    selectedRating: self.selectedRating,
-                    selectedSeason: self.selectedSeason,
-                    searchText: self.searchText
-                )
-            )
+            let items = try await LibraryLoader(configuration: configuration).reload(userId: currentUserId)
             guard accountGeneration == generation, activeUserId == currentUserId else { return }
-            allItems = result.items
+            allItems = items
             reconcilePinsWithLoadedItems()
             listLoadedAt = Date()
             saveCachedItems(allItems, userId: currentUserId)
@@ -336,74 +264,22 @@ extension AnimeListViewModel {
 }
 
 private extension AnimeListViewModel {
-    struct ListCacheEnvelope: Codable {
-        let savedAt: Date
-        let items: [Item]
-    }
-
-    enum CacheConfig {
-        // v4 invalidates v3 caches whose `animeScore` was never populated:
-        // the dynamic GraphQL query used by LibraryLoader did not select the
-        // `score` field, so every cached Item had animeScore == nil.
-        // v5 adds animeEpisodes / animeEpisodesAired for the progress chip;
-        // v4 items would decode them as nil until the TTL ran out.
-        static let keyPrefix = "animeList.cache.v5."
-        static let ttl: TimeInterval = 15 * 60
-    }
-
-    func cacheKey(userId: Int) -> String {
-        let normalizedKind = selectedKind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let normalizedRating = selectedRating.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let normalizedSeason = selectedSeason.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let normalizedSearch = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let parts = [
-            "u=\(userId)",
-            "k=\(normalizedKind)",
-            "r=\(normalizedRating)",
-            "s=\(normalizedSeason)",
-            "q=\(normalizedSearch)"
-        ]
-        return CacheConfig.keyPrefix + parts.joined(separator: "|")
-    }
-
-    func loadCachedItems(userId: Int) -> [Item]? {
-        let key = cacheKey(userId: userId)
-        guard let data = defaults.data(forKey: key) else { return nil }
-        guard let envelope = try? JSONDecoder().decode(ListCacheEnvelope.self, from: data) else {
-            defaults.removeObject(forKey: key)
-            return nil
-        }
-        let age = Date().timeIntervalSince(envelope.savedAt)
-        guard age <= CacheConfig.ttl else {
-            defaults.removeObject(forKey: key)
-            return nil
-        }
-        listLoadedAt = envelope.savedAt
-        return envelope.items
-    }
-
     func saveCachedItems(_ items: [Item], userId: Int) {
         // A single rate update does not refresh the rest of the library.
         guard let listLoadedAt else { return }
 
-        let key = cacheKey(userId: userId)
         // A successful write for one title must never cache unconfirmed clicks for another.
         let confirmed = hasPendingEpisodes ? items.map { item in
             let key = LibraryEpisodeSyncKey(userId: userId, animeId: item.shikimoriId, rateId: item.id)
             return episodeSync.entries[key]?.baseItem ?? item
         } : items
-        let envelope = ListCacheEnvelope(savedAt: listLoadedAt, items: confirmed)
-        guard let data = try? JSONEncoder().encode(envelope) else { return }
-        defaults.set(data, forKey: key)
+        listCache.save(confirmed, savedAt: listLoadedAt, userId: userId)
     }
 
     func invalidateListCache(userId: Int) {
         if activeUserId == userId { listLoadedAt = nil }
 
-        let prefix = CacheConfig.keyPrefix + "u=\(userId)|"
-        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
-            defaults.removeObject(forKey: key)
-        }
+        listCache.invalidate(userId: userId)
     }
 }
 

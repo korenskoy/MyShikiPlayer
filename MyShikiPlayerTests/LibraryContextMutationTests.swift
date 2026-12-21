@@ -326,31 +326,31 @@ extension LibraryContextMutationTests {
         let item = makeItem(watched: 1)
         let model = AnimeListViewModel(saveRate: mutations.save, items: [item], userId: userId, defaults: defaults)
         model.selectedTab = .watching
-        XCTAssertEqual(model.visibleItems.count, 1)
+        let criteria = LibraryFiltering.Criteria(selectedTab: model.selectedTab)
+        XCTAssertEqual(LibraryFiltering.filter(model.allItems, criteria: criteria).items.count, 1)
 
         await model.setStatus(for: item, status: .completed, configuration: .testing(), userId: userId)
 
         XCTAssertEqual(model.allItems[0].status, "completed")
-        XCTAssertEqual(model.count(for: .watching), 0)
-        XCTAssertEqual(model.count(for: .completed), 1)
-        XCTAssertTrue(model.visibleItems.isEmpty)
+        let selection = LibraryFiltering.filter(model.allItems, criteria: criteria)
+        XCTAssertEqual(selection.counts[.watching], 0)
+        XCTAssertEqual(selection.counts[.completed], 1)
+        XCTAssertTrue(selection.items.isEmpty)
 
         let restored = AnimeListViewModel(saveRate: mutations.save, defaults: defaults)
-        let key = "animeList.cache.v5.u=\(userId)|k=all|r=all|s=|q="
-        let data = try XCTUnwrap(defaults.data(forKey: key))
-        var stored = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let loadedAt = Date(timeIntervalSinceNow: -840).timeIntervalSinceReferenceDate
-        stored["savedAt"] = loadedAt
-        defaults.set(try JSONSerialization.data(withJSONObject: stored), forKey: key)
+        let cache = LibraryListCache(defaults: defaults)
+        let stored = try XCTUnwrap(cache.load(userId: userId))
+        let loadedAt = Date(timeIntervalSinceNow: -840)
+        cache.save(stored.items, savedAt: loadedAt, userId: userId)
 
         await restored.reload(configuration: .testing(apiBaseURL: URL(string: "https://api.test")!), currentUserId: userId)
         XCTAssertEqual(restored.allItems.first?.status, "completed")
 
         let row = try XCTUnwrap(restored.allItems.first)
         await restored.setScore(for: row, score: 8, configuration: .testing(), userId: userId)
-        let saved = try XCTUnwrap(defaults.data(forKey: key))
-        let updated = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
-        XCTAssertEqual(try XCTUnwrap(updated["savedAt"] as? Double), loadedAt, accuracy: 0.001)
+        let updated = try XCTUnwrap(cache.load(userId: userId))
+        XCTAssertEqual(updated.savedAt.timeIntervalSince(loadedAt), 0, accuracy: 0.001)
+        XCTAssertEqual(updated.items.first?.score, 8)
         XCTAssertEqual(restored.allItems.first?.score, 8)
     }
 

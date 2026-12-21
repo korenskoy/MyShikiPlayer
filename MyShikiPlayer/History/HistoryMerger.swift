@@ -35,14 +35,15 @@ enum HistoryMerger {
         calendar: Calendar = .current
     ) -> [MergedHistoryItem] {
         let collapsedLocal = collapseLocal(local, calendar: calendar)
-        let mappedRemote = remote.compactMap(mapRemote)
-        let filteredRemote = mappedRemote.filter { rem in
-            !collapsedLocal.contains { loc in
-                guard let remEp = rem.episode, let locEp = loc.episode else { return false }
-                guard loc.shikimoriId == rem.shikimoriId, locEp == remEp else { return false }
-                return abs(loc.occurredAt.timeIntervalSince(rem.occurredAt)) <= dedupeWindow
+        let byTitle = Dictionary(grouping: collapsedLocal, by: \.shikimoriId)
+        let filteredRemote = remote.compactMap(mapRemote).filter { item in
+            guard let episode = item.episode, let localItems = byTitle[item.shikimoriId] else { return true }
+
+            return !localItems.contains {
+                $0.episode == episode && abs($0.occurredAt.timeIntervalSince(item.occurredAt)) <= dedupeWindow
             }
         }
+
         return (collapsedLocal + filteredRemote).sorted { $0.occurredAt > $1.occurredAt }
     }
 
@@ -67,7 +68,6 @@ enum HistoryMerger {
         }
         return buckets.map { key, group in
             let mostAdvanced = mostAdvancedAction(group.map(\.action))
-            let latest = group.map(\.occurredAt).max() ?? Date.distantPast
             // Take the title from the freshest entry of the group — the user
             // could (in theory) rename the title, so we use the most recent.
             let representative = group.max(by: { $0.occurredAt < $1.occurredAt }) ?? group[0]
@@ -77,7 +77,7 @@ enum HistoryMerger {
                 episode: key.episode,
                 title: representative.title,
                 posterURL: nil,
-                occurredAt: latest,
+                occurredAt: representative.occurredAt,
                 source: .local(action: mostAdvanced, eventIds: group.map(\.id)),
                 titleRomaji: representative.titleRomaji
             )
@@ -120,21 +120,19 @@ enum HistoryMerger {
         )
     }
 
+    private static let episodePatterns = [
+        #"(\d+)\s*[\-–]?\s*[ийея]*\s*эпизод"#,
+        #"эпизод\w*\s*(\d+)"#,
+        #"(\d+)\s*сери[ияй]"#,
+        #"сери[ияйю]\w*\s*(\d+)"#,
+    ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
+
     /// Extracts an episode number from texts like "Просмотрен 3-й эпизод",
     /// "Просмотрено 12 эпизодов", "Эпизод 5" and similar. Returns nil for
     /// status/rate/favourite events — those have no episode number.
     static func extractEpisode(from text: String) -> Int? {
-        let patterns: [String] = [
-            #"(\d+)\s*[\-–]?\s*[ийея]*\s*эпизод"#,
-            #"эпизод\w*\s*(\d+)"#,
-            #"(\d+)\s*сери[ияй]"#,
-            #"сери[ияйю]\w*\s*(\d+)"#,
-        ]
-        for pat in patterns {
-            guard let regex = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) else {
-                continue
-            }
-            let range = NSRange(text.startIndex..., in: text)
+        let range = NSRange(text.startIndex..., in: text)
+        for regex in episodePatterns {
             if let match = regex.firstMatch(in: text, range: range),
                match.numberOfRanges > 1,
                let captured = Range(match.range(at: 1), in: text),

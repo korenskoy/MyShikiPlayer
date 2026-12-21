@@ -13,6 +13,13 @@ final class ScheduleFilteringTests: XCTestCase {
     private let day2 = Date(timeIntervalSince1970: 1_800_086_400)
     private let day3 = Date(timeIntervalSince1970: 1_800_172_800)
 
+    func testSharedRowFormatters() throws {
+        let noon = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: 1, hour: 12, minute: 5)))
+        XCTAssertEqual(AppFormatters.hhmmRu.string(from: noon), "12:05")
+        XCTAssertEqual(AppFormatters.count(1_234_567), "1 234 567")
+        XCTAssertEqual(AppFormatters.count(0), "0")
+    }
+
     func testFilterTitles() {
         XCTAssertEqual(ScheduleListFilter.allCases.map(\.title), ["Все", "Смотрю", "В списках"])
     }

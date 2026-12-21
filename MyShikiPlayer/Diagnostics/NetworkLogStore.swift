@@ -17,7 +17,7 @@ final class NetworkLogStore: ObservableObject {
         let line: String
     }
 
-    static let shared = NetworkLogStore()
+    nonisolated static let shared = NetworkLogStore()
 
     /// Mirror of `UserDefaults("settings.networkLogsEnabled")`. End users see
     /// the toggle in Settings → Diagnostics; default `false` so the buffer
@@ -33,7 +33,7 @@ final class NetworkLogStore: ObservableObject {
     private let timeFormatter: DateFormatter
     private let maxEntries = 500
 
-    private init() {
+    nonisolated private init() {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss.SSS"
         self.timeFormatter = formatter

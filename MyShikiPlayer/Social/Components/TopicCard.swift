@@ -141,7 +141,7 @@ struct TopicCard: View {
             parts.append(name)
         }
         if let created = topic.createdAt {
-            parts.append(SocialDateFormatters.relativeRu.localizedString(for: created, relativeTo: Date()))
+            parts.append(AppFormatters.relativeRu.localizedString(for: created, relativeTo: Date()))
         }
         return parts.joined(separator: " · ")
     }

@@ -36,7 +36,7 @@ final class HistoryRepo: HistoryRepository {
     nonisolated static let firstPageLimit = 50
 
     private let cache = TTLCache<Int, [UserHistoryEntry]>(ttl: 5 * 60)
-    private var pending: [Int: Task<[UserHistoryEntry], Error>] = [:]
+    private let pending = TaskDeduplicator<Int, [UserHistoryEntry]>()
     private let session: URLSession
     private let diskFilename: String
     /// Instances other than `shared` are short-lived (tests), so the
@@ -80,11 +80,9 @@ final class HistoryRepo: HistoryRepository {
             NetworkLogStore.shared.logUIEvent("history_repo_hit user=\(userId) count=\(cached.count)")
             return cached
         }
-        if let existing = pending[userId] { return try await existing.value }
 
         let session = self.session
-        let task = Task<[UserHistoryEntry], Error> { [weak self] in
-            defer { self?.pending.removeValue(forKey: userId) }
+        return try await pending.run(for: userId) { [weak self] in
             let rest = ShikimoriRESTClient(configuration: configuration, session: session)
             let entries = try await rest.userHistory(
                 id: userId,
@@ -92,6 +90,8 @@ final class HistoryRepo: HistoryRepository {
                 limit: Self.firstPageLimit,
                 page: 1
             )
+            try Task.checkCancellation()
+
             self?.cache.set(entries, for: userId)
             if let strongSelf = self {
                 DiskBackup.save(cache: strongSelf.cache, filename: strongSelf.diskFilename)
@@ -101,8 +101,6 @@ final class HistoryRepo: HistoryRepository {
             )
             return entries
         }
-        pending[userId] = task
-        return try await task.value
     }
 
     /// Load-more. Not cached (pagination is always fresh — the UI appends to
@@ -130,15 +128,13 @@ final class HistoryRepo: HistoryRepository {
 
     func invalidate(userId: Int) {
         cache.invalidate(userId)
-        pending[userId]?.cancel()
-        pending.removeValue(forKey: userId)
+        pending.cancel(for: userId)
         DiskBackup.save(cache: cache, filename: diskFilename)
     }
 
     func invalidateAll() {
         cache.invalidateAll()
-        pending.values.forEach { $0.cancel() }
-        pending.removeAll()
+        pending.cancelAll()
         DiskBackup.remove(filename: diskFilename)
     }
 }

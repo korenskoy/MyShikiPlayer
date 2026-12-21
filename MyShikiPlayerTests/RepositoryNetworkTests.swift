@@ -121,6 +121,37 @@ private let testConfiguration: ShikimoriConfiguration = .testing(
 /// overlap; `.serialized` applies recursively to the nested suites.
 @Suite("Repositories over the cache bus", .serialized)
 struct RepositoryCacheBusTests {
+    @MainActor
+    @Test func cancelledTaskCannotRemoveItsReplacement() async throws {
+        let pending = TaskDeduplicator<Int, Int>()
+        let (starts, signal) = AsyncStream<CheckedContinuation<Int, Never>>.makeStream()
+        var iterator = starts.makeAsyncIterator()
+
+        func start() -> Task<Int, Error> {
+            Task {
+                try await pending.run(for: 7) {
+                    await withCheckedContinuation { continuation in
+                        signal.yield(continuation)
+                    }
+                }
+            }
+        }
+
+        let first = start()
+        let finishFirst = try #require(await iterator.next())
+        pending.cancel(for: 7)
+        let second = start()
+        let finishSecond = try #require(await iterator.next())
+        finishFirst.resume(returning: 1)
+        _ = await first.result
+
+        // Join the replacement before the main actor resumes it.
+        Task { @MainActor in finishSecond.resume(returning: 2) }
+        let joined = try await pending.run(for: 7) { 3 }
+        #expect(joined == 2)
+        #expect(try await second.value == 2)
+        #expect(try await pending.run(for: 7) { 4 } == 4)
+    }
 
     // MARK: - HistoryRepo
 

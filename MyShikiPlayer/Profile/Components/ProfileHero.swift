@@ -103,9 +103,6 @@ struct ProfileHero: View {
     }
 
     private static func lastOnlineText(_ date: Date) -> String {
-        let fmt = RelativeDateTimeFormatter()
-        fmt.locale = Locale(identifier: "ru_RU")
-        fmt.unitsStyle = .short
-        return "был(а) \(fmt.localizedString(for: date, relativeTo: Date()))"
+        "был(а) \(AppFormatters.relativeRu.localizedString(for: date, relativeTo: Date()))"
     }
 }

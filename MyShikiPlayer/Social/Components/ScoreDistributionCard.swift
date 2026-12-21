@@ -49,7 +49,7 @@ struct ScoreDistributionCard: View {
                             }
                             .frame(height: 8)
                         }
-                        Text(formatCount(row.count))
+                        Text(AppFormatters.count(row.count))
                             .font(.dsMono(10))
                             .frame(width: 56, alignment: .trailing)
                             .foregroundStyle(theme.fg3)
@@ -101,13 +101,5 @@ struct ScoreDistributionCard: View {
         case 3...4:  return 0.45
         default:     return 0.30
         }
-    }
-
-    private func formatCount(_ n: Int) -> String {
-        let f = NumberFormatter()
-        f.locale = Locale(identifier: "ru_RU")
-        f.numberStyle = .decimal
-        f.groupingSeparator = " "
-        return f.string(from: NSNumber(value: n)) ?? "\(n)"
     }
 }

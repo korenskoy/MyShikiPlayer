@@ -132,6 +132,45 @@ final class SocialDiscussionSectionsTests: XCTestCase {
         XCTAssertEqual(viewModel.discussionState(for: .news).topics.first?.id, 2000)
     }
 
+    func testTopicReloadRefreshesBothRequestsAndKeepsFormattedCommentsOnFailure() async throws {
+        let repo = TopicRepositoryMock()
+        let model = TopicDetailViewModel(topicId: 7, repository: repo)
+        repo.page = [repo.comment(2), repo.comment(1)]
+        await model.load(configuration: .testing())
+        XCTAssertEqual(model.comments.map(\.id), [1, 2])
+        let formatted = model.commentSegments
+        XCTAssertFalse(try XCTUnwrap(formatted[1]).isEmpty)
+
+        repo.failComments = true
+        await model.load(configuration: .testing(), forceRefresh: true)
+        XCTAssertEqual(repo.topicRefreshes, [false, true])
+        XCTAssertEqual(repo.commentRefreshes, [false, true])
+        XCTAssertEqual(model.topic?.topicTitle, "Updated")
+        XCTAssertEqual(model.commentSegments, formatted)
+        XCTAssertEqual(model.comments.map(\.id), [1, 2])
+
+        repo.failComments = false
+        repo.page = [repo.comment(3), repo.comment(3)]
+        await model.load(configuration: .testing(), forceRefresh: true)
+        XCTAssertEqual(model.comments.map(\.id), [3])
+        XCTAssertEqual(Set(model.commentSegments.keys), [3])
+    }
+
+    func testOlderCommentsDeduplicateAcrossAndWithinPages() async {
+        let repo = TopicRepositoryMock()
+        let model = TopicDetailViewModel(topicId: 7, repository: repo)
+        repo.page = (3...32).reversed().map(repo.comment)
+        await model.load(configuration: .testing())
+        XCTAssertTrue(model.canLoadMore)
+
+        repo.page = [repo.comment(3), repo.comment(2), repo.comment(2), repo.comment(1)]
+        await model.loadMore(configuration: .testing())
+        XCTAssertEqual(model.comments.map(\.id), Array(1...32))
+        XCTAssertEqual(model.commentSegments.count, 32)
+        XCTAssertEqual(model.loadedPagesCount, 2)
+        XCTAssertFalse(model.canLoadMore)
+    }
+
     private func makeTopics(
         prefix: Int,
         count: Int = 30
@@ -156,7 +195,7 @@ final class SocialDiscussionSectionsTests: XCTestCase {
 }
 
 @MainActor
-private final class FakeSocialRepository: SocialRepository {
+private final class FakeSocialRepository: SocialFeedRepository {
     var cachedFeeds: [String: [Topic]] = [:]
     var feeds: [String: [Topic]] = [:]
     var pages: [String: [Int: [Topic]]] = [:]
@@ -210,34 +249,6 @@ private final class FakeSocialRepository: SocialRepository {
         []
     }
 
-    func cachedTopic(id: Int, allowStale: Bool) -> Topic? { nil }
-
-    func topic(
-        configuration: ShikimoriConfiguration,
-        id: Int,
-        forceRefresh: Bool
-    ) async throws -> Topic {
-        throw URLError(.resourceUnavailable)
-    }
-
-    func cachedComments(topicId: Int, allowStale: Bool) -> [TopicComment]? { nil }
-
-    func comments(
-        configuration: ShikimoriConfiguration,
-        topicId: Int,
-        forceRefresh: Bool
-    ) async throws -> [TopicComment] {
-        []
-    }
-
-    func commentsPage(
-        configuration: ShikimoriConfiguration,
-        topicId: Int,
-        page: Int
-    ) async throws -> [TopicComment] {
-        []
-    }
-
     func waitUntilFeedStarted(_ forum: String) async {
         while startedForums.filter({ $0 == forum }).isEmpty {
             await withCheckedContinuation { continuation in
@@ -257,5 +268,42 @@ private final class FakeSocialRepository: SocialRepository {
         let ready = feedWaiters.filter { $0.forum == forum }
         feedWaiters.removeAll { $0.forum == forum }
         ready.forEach { $0.continuation.resume() }
+    }
+}
+
+@MainActor
+private final class TopicRepositoryMock: TopicRepository {
+    var page: [TopicComment] = []
+    var failComments = false
+    var topicRefreshes: [Bool] = []
+    var commentRefreshes: [Bool] = []
+
+    func comment(_ id: Int) -> TopicComment {
+        TopicComment(
+            id: id, commentableId: 7, commentableType: "Topic", body: "Comment \(id)", htmlBody: nil,
+            user: nil, createdAt: nil, updatedAt: nil, isOffended: nil, isSummary: nil
+        )
+    }
+
+    func cachedTopic(id: Int, allowStale: Bool) -> Topic? { nil }
+
+    func cachedComments(topicId: Int, allowStale: Bool) -> [TopicComment]? { nil }
+
+    func topic(configuration: ShikimoriConfiguration, id: Int, forceRefresh: Bool) async throws -> Topic {
+        topicRefreshes.append(forceRefresh)
+        return Topic(
+            id: id, topicTitle: forceRefresh ? "Updated" : "Original", body: "Body", htmlBody: nil,
+            createdAt: nil, commentsCount: 32, forum: nil, user: nil, type: nil, linkedId: nil, linkedType: nil, linked: nil
+        )
+    }
+
+    func comments(configuration: ShikimoriConfiguration, topicId: Int, forceRefresh: Bool) async throws -> [TopicComment] {
+        commentRefreshes.append(forceRefresh)
+        if failComments { throw URLError(.timedOut) }
+        return page
+    }
+
+    func commentsPage(configuration: ShikimoriConfiguration, topicId: Int, page: Int) async throws -> [TopicComment] {
+        self.page
     }
 }

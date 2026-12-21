@@ -10,10 +10,9 @@ import Combine
 
 @MainActor
 final class ProfileViewModel: ObservableObject {
-    @Published private(set) var profile: UserProfile?
-    @Published private(set) var favourites: [AnimeListItem] = []
-    @Published private(set) var favouriteCharacters: [UserFavouriteEntity] = []
-    @Published private(set) var favouritePeople: [UserFavouriteEntity] = []
+    @Published private(set) var snapshot: ProfileRepo.Snapshot?
+    var profile: UserProfile? { snapshot?.profile }
+
     @Published private(set) var isLoading: Bool = false
     @Published private(set) var errorMessage: String?
 
@@ -60,14 +59,11 @@ final class ProfileViewModel: ObservableObject {
             if generation == loadGeneration { isLoading = false }
         }
         if profile?.id != userId {
-            profile = nil
-            favourites = []
-            favouriteCharacters = []
-            favouritePeople = []
+            snapshot = nil
         }
         if !forceRefresh, let cached = repository.cachedSnapshot(userId: userId, allowStale: true),
            cached.profile.id == userId {
-            apply(cached)
+            snapshot = cached
         } else {
             isLoading = true
         }
@@ -80,14 +76,11 @@ final class ProfileViewModel: ObservableObject {
             )
             guard !Task.isCancelled, generation == loadGeneration else { return }
             guard snap.profile.id == userId else { throw ProfileIdentityMismatch() }
-            apply(snap)
+            snapshot = snap
         } catch {
             guard !Task.isCancelled, generation == loadGeneration else { return }
             if isPublic {
-                profile = nil
-                favourites = []
-                favouriteCharacters = []
-                favouritePeople = []
+                snapshot = nil
                 errorMessage = Self.publicErrorMessage(for: error)
             } else if profile == nil {
                 errorMessage = error.localizedDescription
@@ -104,46 +97,33 @@ final class ProfileViewModel: ObservableObject {
         }
         return "Не удалось загрузить профиль."
     }
+}
 
-    private func apply(_ snap: ProfileRepo.Snapshot) {
-        profile = snap.profile
-        favourites = snap.favourites
-        favouriteCharacters = snap.favouriteCharacters
-        favouritePeople = snap.favouritePeople
-    }
+private struct ProfileIdentityMismatch: Error {}
 
-    // MARK: - Derived data
-
+extension ProfileRepo.Snapshot {
     var favouriteCount: Int {
         favourites.count + favouriteCharacters.count + favouritePeople.count
     }
+}
 
-    /// Anime status distribution: non-empty buckets only.
-    var statusBuckets: [UserStatBucket] {
-        (profile?.stats?.statuses?.anime ?? []).filter { $0.count >= 1 }
-    }
+struct ProfileStatistics {
+    let statusBuckets: [UserStatBucket]
+    let ratingHistogram: [Int]
+    let averageScore: Double?
 
-    /// Distribution of scores 1-10. Returns a 10-element array indexed by score:
-    /// `result[0]` = count of "1", `result[9]` = count of "10". Empty buckets are 0.
-    var ratingHistogram: [Int] {
+    init(stats: UserStats?) {
+        statusBuckets = (stats?.statuses?.anime ?? []).filter { $0.count >= 1 }
         var bins = Array(repeating: 0, count: 10)
-        for bucket in profile?.stats?.scores?.anime ?? [] {
+        for bucket in stats?.scores?.anime ?? [] {
             guard let name = bucket.name, let score = Int(name), (1...10).contains(score) else { continue }
             bins[score - 1] = bucket.count
         }
-        return bins
-    }
+        ratingHistogram = bins
 
-    /// Total number of scores used for averaging.
-    var averageScore: Double? {
-        let bins = ratingHistogram
         let total = bins.reduce(0, +)
-        guard total > 0 else { return nil }
-        var weighted = 0
-        for (idx, count) in bins.enumerated() {
-            weighted += (idx + 1) * count
-        }
-        return Double(weighted) / Double(total)
+        let weighted = bins.enumerated().reduce(0) { $0 + ($1.offset + 1) * $1.element }
+        averageScore = total > 0 ? Double(weighted) / Double(total) : nil
     }
 
     /// Total number of titles across all anime statuses.
@@ -161,5 +141,3 @@ final class ProfileViewModel: ObservableObject {
         return completed * 12
     }
 }
-
-private struct ProfileIdentityMismatch: Error {}

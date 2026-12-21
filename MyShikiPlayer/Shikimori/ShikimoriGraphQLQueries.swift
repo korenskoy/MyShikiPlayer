@@ -34,39 +34,6 @@ enum ShikimoriGraphQLQueries {
     }
     """#
 
-    /// Matches public playground shape; filters via variables.
-    static let animesSearch = #"""
-    query AnimesSearch($search: String, $limit: Int, $kind: String) {
-      animes(search: $search, limit: $limit, kind: $kind) {
-        id
-        malId
-        name
-        russian
-        licenseNameRu
-        english
-        japanese
-        synonyms
-        kind
-        rating
-        score
-        status
-        episodes
-        episodesAired
-        duration
-        airedOn { year month day date }
-        releasedOn { year month day date }
-        url
-        season
-        nextEpisodeAt
-        isCensored
-        poster { id originalUrl mainUrl }
-        externalLinks { id kind url createdAt updatedAt }
-        genres { id name russian kind }
-        studios { id name imageUrl }
-      }
-    }
-    """#
-
     /// Current genre vocabulary: ids are strings and `kind` separates
     /// genres, themes and demographics. Never mix these with legacy REST ids.
     static let genresV2 = #"""
@@ -100,14 +67,15 @@ enum ShikimoriGraphQLQueries {
     /// (needs episodesAired for the progress bar), home sections (score for
     /// the badge). If you add a new UI field — check here first.
     static let animesByIds = #"""
-    query AnimesByIds($ids: String, $search: String, $limit: Int, $kind: AnimeKindString) {
-      animes(ids: $ids, search: $search, limit: $limit, kind: $kind) {
+    query AnimesByIds($ids: String, $limit: Int) {
+      animes(ids: $ids, limit: $limit) {
         id
         name
         russian
         kind
         score
         status
+        season
         episodes
         episodesAired
         airedOn { date }
@@ -118,31 +86,11 @@ enum ShikimoriGraphQLQueries {
     """#
 }
 
-struct AnimesSearchVariables: Encodable, Sendable {
-    let search: String
-    let limit: Int
-    let kind: String?
-}
-
 struct AnimesByIdsVariables: Encodable, Sendable {
-    let ids: String?
-    let search: String?
+    let ids: String
     let limit: Int
-    let kind: AnimeKindString?
 }
 
 struct AnimeStatsVariables: Encodable, Sendable {
     let id: String
-}
-
-enum AnimeKindString: String, Encodable, Sendable {
-    case tv
-    case movie
-    case ova
-    case ona
-    case special
-    case music
-    case tv13 = "tv_13"
-    case tv24 = "tv_24"
-    case tv48 = "tv_48"
 }

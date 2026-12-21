@@ -24,32 +24,6 @@ private struct GraphQLRequestBodyNoVariables: Encodable {
     let query: String
 }
 
-private struct GraphQLEnumIntrospectionEnvelope: GraphQLEnvelope {
-    struct DataField: Decodable {
-        struct TypeField: Decodable {
-            struct EnumValue: Decodable {
-                let name: String
-            }
-            let enumValues: [EnumValue]?
-        }
-        let typeField: TypeField?
-
-        enum CodingKeys: String, CodingKey {
-            case typeField = "__type"
-        }
-    }
-    let data: DataField?
-    let errors: [GraphQLErrorMessage]?
-}
-
-private struct GraphQLDynamicAnimesEnvelope: GraphQLEnvelope {
-    struct DataField: Decodable {
-        let animes: [GraphQLAnimeSummary]?
-    }
-    let data: DataField?
-    let errors: [GraphQLErrorMessage]?
-}
-
 final class ShikimoriGraphQLClient: Sendable {
     private let http: ShikimoriHTTPClient
     private let graphqlURL: URL
@@ -111,19 +85,10 @@ final class ShikimoriGraphQLClient: Sendable {
 
     // MARK: - Animes
 
-    func animes(search: String, limit: Int, kind: String? = nil) async throws -> [GraphQLAnimeSummary] {
-        let vars = AnimesSearchVariables(search: search, limit: limit, kind: kind)
-        let envelope: GraphQLAnimesEnvelope = try await perform(query: ShikimoriGraphQLQueries.animesSearch, variables: vars)
-        return envelope.data?.animes ?? []
-    }
+    func animes(ids: [Int]) async throws -> [GraphQLAnimeSummary] {
+        guard !ids.isEmpty else { return [] }
 
-    func animes(ids: [Int], search: String? = nil, limit: Int, kind: AnimeKindString? = nil) async throws -> [GraphQLAnimeSummary] {
-        let vars = AnimesByIdsVariables(
-            ids: ids.isEmpty ? nil : ids.map(String.init).joined(separator: ","),
-            search: search,
-            limit: limit,
-            kind: kind
-        )
+        let vars = AnimesByIdsVariables(ids: ids.map(String.init).joined(separator: ","), limit: ids.count)
         let envelope: GraphQLAnimesEnvelope = try await perform(query: ShikimoriGraphQLQueries.animesByIds, variables: vars)
         return envelope.data?.animes ?? []
     }
@@ -140,22 +105,6 @@ final class ShikimoriGraphQLClient: Sendable {
     func genresV2() async throws -> [GraphQLGenre] {
         let envelope: GraphQLGenresEnvelope = try await perform(query: ShikimoriGraphQLQueries.genresV2)
         return envelope.data?.genres ?? []
-    }
-
-    // MARK: - Introspection
-
-    func enumValues(typeName: String) async throws -> [String] {
-        let sanitized = typeName.filter { $0.isLetter || $0.isNumber || $0 == "_" }
-        guard !sanitized.isEmpty else { return [] }
-        let query = """
-        query EnumValues {
-          __type(name: "\(sanitized)") {
-            enumValues { name }
-          }
-        }
-        """
-        let envelope: GraphQLEnumIntrospectionEnvelope = try await perform(query: query)
-        return envelope.data?.typeField?.enumValues?.map(\.name) ?? []
     }
 }
 
@@ -303,74 +252,5 @@ extension ShikimoriGraphQLClient {
             let message = error.message.lowercased()
             return message.contains("field") && (message.contains("doesn't exist") || message.contains("unknown"))
         }
-    }
-}
-
-// MARK: - Dynamic catalog query
-
-extension ShikimoriGraphQLClient {
-    func animesByIdsDynamic(
-        ids: [Int],
-        search: String?,
-        kindRaw: String?,
-        ratingRaw: String?,
-        season: String?
-    ) async throws -> [GraphQLAnimeSummary] {
-        // Keep this static to avoid deep schema-introspection query depth limits.
-        let argTypes: [String: String] = [
-            "ids": "String",
-            "limit": "Int",
-            "search": "String",
-            "kind": "AnimeKindString",
-            "rating": "AnimeRatingString",
-            "season": "String",
-        ]
-
-        var variables: [String: Any] = [:]
-        var variableDefinitions: [String] = []
-        var argumentBindings: [String] = []
-
-        func addVar(_ name: String, value: Any?, typeName: String?) {
-            guard let value, let typeName else { return }
-            variables[name] = value
-            variableDefinitions.append("$\(name): \(typeName)")
-            argumentBindings.append("\(name): $\(name)")
-        }
-
-        addVar("ids", value: ids.isEmpty ? nil : ids.map(String.init).joined(separator: ","), typeName: argTypes["ids"])
-        addVar("limit", value: ids.count, typeName: argTypes["limit"] ?? "Int")
-        addVar("search", value: search, typeName: argTypes["search"])
-        addVar("kind", value: kindRaw, typeName: argTypes["kind"])
-        addVar("rating", value: ratingRaw, typeName: argTypes["rating"])
-        addVar("season", value: season, typeName: argTypes["season"])
-
-        let variablesDecl = variableDefinitions.isEmpty ? "" : "(\(variableDefinitions.joined(separator: ", ")))"
-        let argsDecl = argumentBindings.joined(separator: ", ")
-        let query = """
-        query AnimesDynamic\(variablesDecl) {
-          animes(\(argsDecl)) {
-            id
-            name
-            russian
-            kind
-            status
-            season
-            score
-            episodes
-            episodesAired
-            airedOn { date }
-            releasedOn { date }
-            poster { originalUrl mainUrl }
-          }
-        }
-        """
-
-        let body: [String: Any] = [
-            "query": query,
-            "variables": variables,
-        ]
-        let payload = try JSONSerialization.data(withJSONObject: body)
-        let envelope: GraphQLDynamicAnimesEnvelope = try await perform(payload: payload)
-        return envelope.data?.animes ?? []
     }
 }

@@ -37,7 +37,7 @@ extension CatalogFilterSidebar {
                         label: d.displayName,
                         count: nil,
                         isChecked: filter.selectedDurations.contains(d),
-                        onToggle: { toggle(duration: d) }
+                        onToggle: { toggle(d, in: \.selectedDurations) }
                     )
                 }
             }
@@ -53,7 +53,7 @@ extension CatalogFilterSidebar {
                         isActive: filter.selectedRatings.contains(r),
                         size: .small,
                         mono: true,
-                        action: { toggle(rating: r) }
+                        action: { toggle(r, in: \.selectedRatings) }
                     )
                 }
             }
@@ -68,7 +68,7 @@ extension CatalogFilterSidebar {
                         title: o.displayName,
                         isActive: filter.selectedOrigins.contains(o),
                         size: .small,
-                        action: { toggle(origin: o) }
+                        action: { toggle(o, in: \.selectedOrigins) }
                     )
                 }
             }
@@ -96,7 +96,7 @@ extension CatalogFilterSidebar {
                             label: studio.displayName,
                             count: nil,
                             isChecked: filter.selectedStudioIds.contains(studio.id),
-                            onToggle: { toggle(studioId: studio.id) }
+                            onToggle: { toggle(studio.id, in: \.selectedStudioIds) }
                         )
                     }
                 }
@@ -158,42 +158,6 @@ extension CatalogFilterSidebar {
                 )
             }
         }
-    }
-
-    func toggle(duration: AnimeDuration) {
-        if filter.selectedDurations.contains(duration) {
-            filter.selectedDurations.remove(duration)
-        } else {
-            filter.selectedDurations.insert(duration)
-        }
-        onChange()
-    }
-
-    func toggle(rating: AnimeRating) {
-        if filter.selectedRatings.contains(rating) {
-            filter.selectedRatings.remove(rating)
-        } else {
-            filter.selectedRatings.insert(rating)
-        }
-        onChange()
-    }
-
-    func toggle(origin: AnimeOrigin) {
-        if filter.selectedOrigins.contains(origin) {
-            filter.selectedOrigins.remove(origin)
-        } else {
-            filter.selectedOrigins.insert(origin)
-        }
-        onChange()
-    }
-
-    func toggle(studioId: Int) {
-        if filter.selectedStudioIds.contains(studioId) {
-            filter.selectedStudioIds.remove(studioId)
-        } else {
-            filter.selectedStudioIds.insert(studioId)
-        }
-        onChange()
     }
 
     func select(minScore: Int) {

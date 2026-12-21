@@ -34,7 +34,7 @@ struct SourceResolutionResult {
     let streams: [SourceStream]
 }
 
-struct SourceResolutionRequest {
+struct SourceResolutionRequest: Equatable {
     let shikimoriId: Int
     let episode: Int
     let preferredTranslationId: Int?

@@ -200,7 +200,7 @@ final class PosterEnricher: ObservableObject {
                 },
                 {
                     try Task.checkCancellation()
-                    return try await gql.animes(ids: ids, limit: ids.count)
+                    return try await gql.animes(ids: ids)
                 }
             )
             return .success(summaries)
@@ -253,7 +253,7 @@ final class PosterEnricher: ObservableObject {
         await startDrain(configuration: configuration, retryDelays: [0])
     }
 
-    private static func preferredPoster(_ poster: GraphQLPoster?) -> String? {
+    static func preferredPoster(_ poster: GraphQLPoster?) -> String? {
         let candidates = [poster?.originalUrl, poster?.mainUrl]
         for raw in candidates {
             guard let raw, !raw.isEmpty, !raw.contains("missing_") else { continue }

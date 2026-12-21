@@ -17,7 +17,6 @@ struct ContentView: View {
 
     @EnvironmentObject private var shikimoriAuth: ShikimoriAuthController
     // Singletons outlive the view, so they are observed, not owned.
-    @ObservedObject private var networkLogs = NetworkLogStore.shared
     @ObservedObject private var updates = UpdateCheckService.shared
     @ObservedObject private var redirectConsent = OAuthRedirectConsentCoordinator.shared
     @State private var isLogPanelExpanded = false
@@ -62,10 +61,7 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.2), value: startupPhase)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if networkLogsEnabled, shikimoriAuth.isLoggedIn {
-                NetworkLogPanel(
-                    logs: networkLogs,
-                    isExpanded: $isLogPanelExpanded
-                )
+                NetworkLogPanel(isExpanded: $isLogPanelExpanded)
             }
         }
         .task {
@@ -199,74 +195,8 @@ struct ContentView: View {
     }
 }
 
-struct UserToolbarProfileView: View {
-    let user: CurrentUser
-
-    var body: some View {
-        HStack(spacing: 8) {
-            avatarView
-            Text(user.nickname)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    @ViewBuilder
-    private var avatarView: some View {
-        if let url = avatarURL {
-            CachedRemoteImage(
-                url: url,
-                contentMode: .fill,
-                placeholder: {
-                    Circle().fill(Color.secondary.opacity(0.2))
-                        .overlay {
-                            ProgressView().controlSize(.mini)
-                        }
-                },
-                failure: {
-                    fallbackAvatar
-                }
-            )
-            .frame(width: 20, height: 20)
-            .clipped()
-            .clipShape(Circle())
-        } else {
-            fallbackAvatar
-        }
-    }
-
-    private var fallbackAvatar: some View {
-        Circle()
-            .fill(Color.secondary.opacity(0.2))
-            .overlay {
-                Text(initials)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .frame(width: 20, height: 20)
-    }
-
-    private var avatarURL: URL? {
-        let raw = user.image?.x48
-            ?? user.image?.x64
-            ?? user.image?.x80
-            ?? user.image?.x160
-            ?? user.avatar
-        return raw?.shikimoriResolvedURL
-    }
-
-    private var initials: String {
-        let parts = user.nickname.split(separator: " ")
-        if parts.count >= 2 {
-            let first = parts[0].prefix(1)
-            let second = parts[1].prefix(1)
-            return "\(first)\(second)".uppercased()
-        }
-        return String(user.nickname.prefix(1)).uppercased()
-    }
-}
-
 private struct NetworkLogPanel: View {
-    @ObservedObject var logs: NetworkLogStore
+    @ObservedObject private var logs = NetworkLogStore.shared
     @Binding var isExpanded: Bool
     @State private var filter: String = ""
 
@@ -282,9 +212,8 @@ private struct NetworkLogPanel: View {
         }
     }
 
-    private var counterLabel: String {
+    private func counterLabel(shown: Int) -> String {
         let total = logs.entries.count
-        let shown = filteredEntries.count
         if shown == total {
             return "Сетевые логи (\(total))"
         }
@@ -292,13 +221,14 @@ private struct NetworkLogPanel: View {
     }
 
     var body: some View {
+        let entries = filteredEntries
         VStack(spacing: 0) {
-            headerRow
+            headerRow(entries)
             if isExpanded {
                 Divider()
                 filterRow
                 Divider()
-                logList
+                logList(entries)
             }
         }
         .background(.regularMaterial)
@@ -307,7 +237,7 @@ private struct NetworkLogPanel: View {
         }
     }
 
-    private var headerRow: some View {
+    private func headerRow(_ entries: [NetworkLogStore.Entry]) -> some View {
         HStack(spacing: 10) {
             Button {
                 withAnimation(.easeInOut(duration: 0.15)) {
@@ -316,7 +246,7 @@ private struct NetworkLogPanel: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "network")
-                    Text(counterLabel)
+                    Text(counterLabel(shown: entries.count))
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.up")
                         .font(.caption2)
                 }
@@ -326,11 +256,11 @@ private struct NetworkLogPanel: View {
             Spacer()
 
             Button("Copy") {
-                let text = filteredEntries.map(\.line).joined(separator: "\n")
+                let text = entries.map(\.line).joined(separator: "\n")
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
             }
-            .disabled(filteredEntries.isEmpty)
+            .disabled(entries.isEmpty)
             .help(trimmedFilter.isEmpty ? "Copy all log entries" : "Copy entries matching the filter")
 
             if isExpanded {
@@ -366,11 +296,11 @@ private struct NetworkLogPanel: View {
         .frame(height: 28)
     }
 
-    private var logList: some View {
+    private func logList(_ entries: [NetworkLogStore.Entry]) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(filteredEntries) { entry in
+                    ForEach(entries) { entry in
                         Text(entry.line)
                             .font(.system(size: 11, weight: .regular, design: .monospaced))
                             .textSelection(.enabled)
@@ -380,12 +310,12 @@ private struct NetworkLogPanel: View {
                 }
                 .padding(8)
             }
-            .onChange(of: logs.entries.count) { _ in
+            .onChange(of: logs.entries.last?.id) {
                 // Stick to the bottom only when the newest entry is visible
                 // under the current filter; otherwise the user is likely
                 // inspecting a filtered slice and a sudden jump is jarring.
                 guard let last = logs.entries.last,
-                      filteredEntries.contains(where: { $0.id == last.id })
+                      entries.last?.id == last.id
                 else { return }
                 withAnimation(.linear(duration: 0.1)) {
                     proxy.scrollTo(last.id, anchor: .bottom)

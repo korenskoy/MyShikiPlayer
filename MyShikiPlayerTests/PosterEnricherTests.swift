@@ -14,6 +14,31 @@ final class PosterEnricherTests: XCTestCase {
         apiBaseURL: URL(string: "https://api.test")!
     )
 
+    func testHomeUsesFallbackPosterForRepeatedIDsAndKeepsExistingImages() async throws {
+        let filename = uniqueDiskFilename()
+        defer { DiskBackup.remove(filename: filename) }
+        let session = MockURLSession.make { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if request.url?.path == "/api/graphql" {
+                let body = try JSONSerialization.jsonObject(with: request.mshpInterceptedBody()) as? [String: Any]
+                let variables = body?["variables"] as? [String: Any]
+                XCTAssertEqual(variables?["ids"] as? String, "7")
+                return (response, Data("""
+                {"data":{"animes":[{"id":"7"},{"id":"7","poster":{"originalUrl":"missing_7.jpg","mainUrl":"https://cdn.test/7"}}]}}
+                """.utf8))
+            }
+
+            return (response, Data("""
+            [{"id":7,"name":"A","image":{"preview":"missing_7"}},{"id":8,"name":"B","image":{"preview":"https://cdn.test/8"}}]
+            """.utf8))
+        }
+        let home = HomeSectionsRepo(session: session, diskFilename: filename)
+        let result = try await home.snapshot(configuration: configuration, userId: nil)
+        for items in [result.trending, result.newEpisodes, result.recommendations] {
+            XCTAssertEqual(items.compactMap { $0.image?.preview }, ["https://cdn.test/7", "https://cdn.test/8"])
+        }
+    }
+
     func testConcurrentBatchesCoalesceAndPauseOnRepeated429() async throws {
         let filename = uniqueDiskFilename()
         defer { DiskBackup.remove(filename: filename) }

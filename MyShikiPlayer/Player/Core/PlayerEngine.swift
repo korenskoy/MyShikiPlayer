@@ -53,7 +53,7 @@ final class PlayerEngine: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 self?.tryFulfillPendingAutoplay()
             }
         }
@@ -115,7 +115,7 @@ final class PlayerEngine: ObservableObject {
             object: window,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 self?.tryFulfillPendingAutoplay()
             }
         }
@@ -293,11 +293,13 @@ final class PlayerEngine: ObservableObject {
     private func addPeriodicTimeObserver() {
         let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            guard let self else { return }
-            self.currentTime = time.seconds.isFinite ? time.seconds : 0
-            if let item = self.player.currentItem {
-                let seconds = item.duration.seconds
-                self.duration = seconds.isFinite ? seconds : 0
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.currentTime = time.seconds.isFinite ? time.seconds : 0
+                if let item = self.player.currentItem {
+                    let seconds = item.duration.seconds
+                    self.duration = seconds.isFinite ? seconds : 0
+                }
             }
         }
     }
@@ -367,7 +369,7 @@ extension PlayerEngine {
         let ready = await withTaskCancellationHandler {
             await withCheckedContinuation { replacement = $0 }
         } onCancel: { [weak self] in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 guard let self, self.player.currentItem === next else { return }
                 self.finishReplacement(false)
             }

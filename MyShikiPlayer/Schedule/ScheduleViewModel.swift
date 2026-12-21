@@ -25,8 +25,8 @@ final class ScheduleViewModel: ObservableObject {
     private let horizonDays: Int = 7
     private let repository: CalendarRepository
 
-    init(repository: CalendarRepository = CalendarRepo.shared) {
-        self.repository = repository
+    init(repository: CalendarRepository? = nil) {
+        self.repository = repository ?? CalendarRepo.shared
     }
 
     func reload(configuration: ShikimoriConfiguration, forceRefresh: Bool = false) async {

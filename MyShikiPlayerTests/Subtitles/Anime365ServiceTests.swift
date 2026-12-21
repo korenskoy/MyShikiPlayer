@@ -3,6 +3,7 @@
 //  MyShikiPlayerTests
 //
 
+import Synchronization
 import XCTest
 @testable import MyShikiPlayer
 
@@ -64,19 +65,19 @@ final class Anime365ServiceTests: XCTestCase {
   func test_seriesListURLContainsMalId() async throws {
     // The lookup keeps going past the series list (series detail is fetched next), so the
     // later requests must not mask the one under test — record all of them.
-    var requestedURLs: [String] = []
+    let requestedURLs = Mutex<[String]>([])
     let service = await makeService { request in
-      requestedURLs.append(request.url?.absoluteString ?? "")
+      requestedURLs.withLock { $0.append(request.url?.absoluteString ?? "") }
       let payload: [String: Any] = ["id": 42, "myAnimeListId": 1234, "title": "Test Anime"]
       return (makeResponse(request.url!), jsonData([payload]))
     }
 
     _ = try? await service.searchSubtitles(shikimoriId: 1234, episode: 1)
-    XCTAssertTrue(requestedURLs.contains { $0.contains("myAnimeListId=1234") })
+    XCTAssertTrue(requestedURLs.withLock { $0 }.contains { $0.contains("myAnimeListId=1234") })
   }
 
   func test_seriesDetailURLContainsFieldsEpisodes() async throws {
-    var requestedURLs: [URL] = []
+    let requestedURLs = Mutex<[String]>([])
     let seriesData: [String: Any] = ["id": 99, "myAnimeListId": 5]
     let episodesPayload: [String: Any] = [
       "id": 99,
@@ -86,7 +87,7 @@ final class Anime365ServiceTests: XCTestCase {
     ]
 
     let service = await makeService { request in
-      requestedURLs.append(request.url!)
+      requestedURLs.withLock { $0.append(request.url?.absoluteString ?? "") }
       if request.url?.absoluteString.contains("/series/") == true
           && request.url?.query?.contains("fields=episodes") == true {
         return (makeResponse(request.url!), jsonData(episodesPayload))
@@ -94,33 +95,22 @@ final class Anime365ServiceTests: XCTestCase {
       return (makeResponse(request.url!), jsonData([seriesData]))
     }
     _ = try? await service.searchSubtitles(shikimoriId: 5, episode: 1)
-    XCTAssertTrue(requestedURLs.contains { $0.absoluteString.contains("fields=episodes") })
+    XCTAssertTrue(requestedURLs.withLock { $0 }.contains { $0.contains("fields=episodes") })
   }
 
   // MARK: - Header tests
 
-  func test_restRequestsCarryCorrectUserAgent() async throws {
-    var capturedUA: String?
+  func test_restRequestsCarryCorrectUserAgentAndCacheControl() async throws {
+    let firstRequest = Mutex<URLRequest?>(nil)
     let service = await makeService { request in
-      if capturedUA == nil {
-        capturedUA = request.value(forHTTPHeaderField: "User-Agent")
-      }
+      firstRequest.withLock { if $0 == nil { $0 = request } }
       return (makeResponse(request.url!), jsonData([] as [Any]))
     }
     _ = try? await service.searchSubtitles(shikimoriId: 1, episode: 1)
-    XCTAssertEqual(capturedUA, Anime365Endpoint.userAgentRestApi)
-  }
 
-  func test_restRequestsCarryCorrectCacheControl() async throws {
-    var capturedCC: String?
-    let service = await makeService { request in
-      if capturedCC == nil {
-        capturedCC = request.value(forHTTPHeaderField: "Cache-Control")
-      }
-      return (makeResponse(request.url!), jsonData([] as [Any]))
-    }
-    _ = try? await service.searchSubtitles(shikimoriId: 1, episode: 1)
-    XCTAssertEqual(capturedCC, Anime365Endpoint.cacheControlValue)
+    let request = try XCTUnwrap(firstRequest.withLock { $0 })
+    XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), Anime365Endpoint.userAgentRestApi)
+    XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), Anime365Endpoint.cacheControlValue)
   }
 
   // MARK: - Filter tests

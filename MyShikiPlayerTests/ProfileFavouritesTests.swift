@@ -161,15 +161,28 @@ final class ProfileFavouritesTests: XCTestCase {
         let viewModel = ProfileViewModel(repository: repo)
 
         await viewModel.loadPublicProfile(configuration: configuration, userId: 42)
-        XCTAssertEqual(viewModel.favouriteCount, 2)
-        XCTAssertEqual(viewModel.favouriteCharacters.map(\.id), [10])
-        XCTAssertEqual(viewModel.favouritePeople.map(\.id), [20])
+        XCTAssertEqual(viewModel.snapshot?.favouriteCount, 2)
+        XCTAssertEqual(viewModel.snapshot?.favouriteCharacters.map(\.id), [10])
+        XCTAssertEqual(viewModel.snapshot?.favouritePeople.map(\.id), [20])
 
         await viewModel.loadPublicProfile(configuration: configuration, userId: 43)
         XCTAssertEqual(viewModel.profile?.id, 43)
-        XCTAssertEqual(viewModel.favouriteCount, 0)
-        XCTAssertTrue(viewModel.favouriteCharacters.isEmpty)
-        XCTAssertTrue(viewModel.favouritePeople.isEmpty)
+        XCTAssertEqual(viewModel.snapshot?.favouriteCount, 0)
+        XCTAssertEqual(viewModel.snapshot?.favouriteCharacters.isEmpty, true)
+        XCTAssertEqual(viewModel.snapshot?.favouritePeople.isEmpty, true)
+    }
+
+    func testProfileStatisticsIgnoreUnratedTitlesAndKeepStatusTotals() throws {
+        let data = Data("""
+        {"statuses":{"anime":[{"name":"completed","size":2},{"name":"watching","size":1}]},
+         "scores":{"anime":[{"name":"8","value":2},{"name":"5","size":1},{"name":"0","size":50}]}}
+        """.utf8)
+        let stats = ProfileStatistics(stats: try JSONDecoder().decode(UserStats.self, from: data))
+        XCTAssertEqual(stats.totalTitles, 3)
+        XCTAssertEqual(stats.totalWatchedEpisodes, 24)
+        XCTAssertEqual(stats.ratingHistogram[7], 2)
+        XCTAssertEqual(stats.averageScore, 7)
+        XCTAssertNil(ProfileStatistics(stats: nil).averageScore)
     }
 
     func testClubsLinkUsesTrustedSelectedMirrorOnly() {

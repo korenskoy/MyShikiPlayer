@@ -24,7 +24,7 @@ final class PublicProfileTests: XCTestCase {
         await repo.waitUntilSnapshotStarted(userId: 42)
 
         XCTAssertEqual(viewModel.profile?.nickname, "Cached")
-        XCTAssertEqual(viewModel.favourites.map(\.id), [501])
+        XCTAssertEqual(viewModel.snapshot?.favourites.map(\.id), [501])
         XCTAssertEqual(repo.cachedCalls.first?.userId, 42)
         XCTAssertTrue(repo.cachedCalls.first?.allowStale ?? false)
         XCTAssertEqual(repo.snapshotCalls.first?.userId, 42)
@@ -34,7 +34,7 @@ final class PublicProfileTests: XCTestCase {
         await task.value
 
         XCTAssertEqual(viewModel.profile?.nickname, "Fresh")
-        XCTAssertEqual(viewModel.favourites.map(\.id), [502])
+        XCTAssertEqual(viewModel.snapshot?.favourites.map(\.id), [502])
         XCTAssertNil(repo.snapshotCalls.first?.accessToken)
     }
 
@@ -74,7 +74,7 @@ final class PublicProfileTests: XCTestCase {
             )
 
             XCTAssertNil(viewModel.profile)
-            XCTAssertTrue(viewModel.favourites.isEmpty)
+            XCTAssertNil(viewModel.snapshot)
             XCTAssertEqual(viewModel.errorMessage, "Профиль закрыт или недоступен.")
             XCTAssertFalse(viewModel.isLoading)
             XCTAssertNil(repo.snapshotCalls.first?.accessToken)

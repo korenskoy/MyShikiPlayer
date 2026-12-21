@@ -45,8 +45,8 @@ final class HomeViewModel: ObservableObject {
 
     private let repository: HomeRepository
 
-    init(repository: HomeRepository = HomeSectionsRepo.shared) {
-        self.repository = repository
+    init(repository: HomeRepository? = nil) {
+        self.repository = repository ?? HomeSectionsRepo.shared
     }
 
     func reload(configuration: ShikimoriConfiguration, userId: Int?, forceRefresh: Bool = false) async {
