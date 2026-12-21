@@ -68,6 +68,8 @@ struct CatalogView: View {
                         openedDetailShikimoriId = item.id
                     }
                 )
+                // Recreate the detail VM when another title is opened from it.
+                .id(id)
                 .transition(.opacity)
             }
         }

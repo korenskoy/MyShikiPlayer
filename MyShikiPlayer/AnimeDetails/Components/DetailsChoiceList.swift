@@ -39,9 +39,26 @@ struct DetailsChoiceList<Item: Hashable>: View {
                 .padding(.bottom, 8)
                 .padding(.top, header == nil ? 8 : 0)
             }
+            // macOS popovers collapse a bare ScrollView; give it its content height up to the cap.
+            .frame(height: listHeight)
         }
         .frame(minWidth: 240, maxHeight: 360)
         .background(theme.card)
+    }
+
+    private var listHeight: CGFloat {
+        let hasSubtitles = subtitleFor.map { subtitle in
+            items.contains { item in
+                guard let value = subtitle(item) else { return false }
+                return !value.isEmpty
+            }
+        } ?? false
+        let rowHeight: CGFloat = hasSubtitles ? 50 : 36
+        let spacing = CGFloat(max(0, items.count - 1)) * 2
+        let verticalPadding: CGFloat = 8 + (header == nil ? 8 : 0)
+        let contentHeight = CGFloat(max(items.count, 1)) * rowHeight + spacing + verticalPadding
+        let headerHeight: CGFloat = header == nil ? 0 : 32
+        return min(contentHeight, max(44, 360 - headerHeight))
     }
 
     private func row(for item: Item) -> some View {

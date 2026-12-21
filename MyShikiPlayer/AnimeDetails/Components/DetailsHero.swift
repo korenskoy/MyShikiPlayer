@@ -289,7 +289,7 @@ private extension DetailsHero {
 
     private func iconButton(name: DSIconName, active: Bool, disabled: Bool, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            DSIcon(name: name, size: 18, weight: active ? .bold : .medium)
+            DSIcon(name: name, size: 18, weight: active ? .bold : .medium, filled: active)
                 .foregroundStyle(active ? theme.accent : theme.fg2)
                 .frame(width: 44, height: 44)
                 .overlay(

@@ -107,11 +107,16 @@ struct DSIcon: View {
     let name: DSIconName
     var size: CGFloat = 16
     var weight: Font.Weight = .medium
+    var filled: Bool = false
 
     var body: some View {
-        Image(systemName: name.symbolName)
+        Image(systemName: symbolName)
             .font(.system(size: size, weight: weight))
             .symbolRenderingMode(.monochrome)
+    }
+
+    private var symbolName: String {
+        name == .heart && filled ? "heart.fill" : name.symbolName
     }
 }
 
