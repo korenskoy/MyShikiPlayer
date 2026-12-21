@@ -1,8 +1,8 @@
 // Single source of truth for app version and build number (CFBundleShortVersionString / CFBundleVersion).
 // Included from Shikimori.xcconfig (app) and used as base for test targets.
 
-MARKETING_VERSION = 1.4.0
-CURRENT_PROJECT_VERSION = 327
+MARKETING_VERSION = 2.0.0
+CURRENT_PROJECT_VERSION = 328
 
 // Allow per-machine signing overrides (DEVELOPMENT_TEAM, etc.) to flow into test targets too.
 #include? "Local.xcconfig"
