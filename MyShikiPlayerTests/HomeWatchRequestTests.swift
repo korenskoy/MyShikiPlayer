@@ -252,8 +252,8 @@ private final class HomeWatchMutationStub: UserRateMutating {
     }
 
     func createUserRate(
-        configuration: ShikimoriConfiguration, animeId: Int, userId: Int, status: String,
-        score: Int?, episodesWatched: Int?
+        configuration: ShikimoriConfiguration, animeId: Int, userId: Int,
+        entry: NewUserRate
     ) async throws -> UserRateMutationResult {
         throw URLError(.unsupportedURL)
     }

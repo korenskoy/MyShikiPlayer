@@ -160,35 +160,18 @@ final class LibraryFilteringTests: XCTestCase {
             .all
         )
     }
+}
 
+// MARK: - Persistence and sorting
+
+extension LibraryFilteringTests {
     func testSanitizeDropsHiddenFiltersAndPreservesWorkingState() {
         let scope = "test.library.sanitize.\(UUID())"
         defer { UserDefaults.standard.removeObject(forKey: "animeFilter.v1.\(scope)") }
         let filter = AnimeFilterViewModel(scope: scope)
         let referenceDate = Calendar.current.date(from: DateComponents(year: 2026, month: 6, day: 1))!
 
-        filter.selectedKinds = [.tv, .tvSpecial]
-        filter.excludedKinds = [.movie, .music]
-        filter.selectedStatuses = [.ongoing, .latest]
-        filter.selectedYears = [2026, 2019]
-        filter.selectedRatings = [.pg13]
-        filter.selectedDurations = [.medium]
-        filter.selectedSeasons = [.range23to24]
-        filter.selectedSeasonExpressions = [.range(from: 2001, to: 2009), .season(.spring, year: 2009)]
-        filter.selectedOrigins = [.manga]
-        filter.selectedGenreIds = [1]
-        filter.excludedGenreIds = [14]
-        filter.selectedGenreV2Ids = ["1"]
-        filter.excludedGenreV2Ids = ["14"]
-        filter.selectedStudioIds = [2]
-        filter.selectedMyListStatuses = [.watching, .planned]
-        filter.excludeMyList = true
-        filter.selectedOrder = .ranked
-        filter.selectedAscending = true
-        filter.licensedOnly = true
-        filter.excludeCensored = true
-        filter.minScore = 7
-        filter.searchText = "hidden"
+        configureHiddenFilters(filter)
 
         LibraryFiltering.sanitize(filter, referenceDate: referenceDate)
         filter.flushPersistence()
@@ -226,6 +209,31 @@ final class LibraryFilteringTests: XCTestCase {
         XCTAssertEqual(restored.selectedOrder, .ranked)
         XCTAssertTrue(restored.selectedAscending)
         XCTAssertEqual(restored.searchText, "")
+    }
+
+    private func configureHiddenFilters(_ filter: AnimeFilterViewModel) {
+        filter.selectedKinds = [.tv, .tvSpecial]
+        filter.excludedKinds = [.movie, .music]
+        filter.selectedStatuses = [.ongoing, .latest]
+        filter.selectedYears = [2026, 2019]
+        filter.selectedRatings = [.pg13]
+        filter.selectedDurations = [.medium]
+        filter.selectedSeasons = [.range23to24]
+        filter.selectedSeasonExpressions = [.range(from: 2001, to: 2009), .season(.spring, year: 2009)]
+        filter.selectedOrigins = [.manga]
+        filter.selectedGenreIds = [1]
+        filter.excludedGenreIds = [14]
+        filter.selectedGenreV2Ids = ["1"]
+        filter.excludedGenreV2Ids = ["14"]
+        filter.selectedStudioIds = [2]
+        filter.selectedMyListStatuses = [.watching, .planned]
+        filter.excludeMyList = true
+        filter.selectedOrder = .ranked
+        filter.selectedAscending = true
+        filter.licensedOnly = true
+        filter.excludeCensored = true
+        filter.minScore = 7
+        filter.searchText = "hidden"
     }
 
     func testSortingByRankedAndAiredOnPreservesOrderAndDirection() {

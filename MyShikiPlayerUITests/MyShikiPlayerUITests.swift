@@ -232,7 +232,7 @@ final class MyShikiPlayerUITests: XCTestCase {
     }
 
     // XCUITest needs a character that the active keyboard layout can type.
-    private func localizedKey(_ keyCode: Int, fallback: String) -> String {
+    func localizedKey(_ keyCode: Int, fallback: String) -> String {
       guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
             let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return fallback }
 

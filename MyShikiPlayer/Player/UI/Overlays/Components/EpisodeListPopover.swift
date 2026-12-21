@@ -53,7 +53,7 @@ struct EpisodeListPopover: View {
 
     private func row(for episode: Int) -> some View {
         let selected = episode == currentEpisode
-        return Button(action: { onSelect(episode) }) {
+        return Button(action: { onSelect(episode) }, label: {
             HStack(spacing: 10) {
                 Text(String(format: "%02d", episode))
                     .font(.dsMono(11, weight: selected ? .bold : .semibold))
@@ -80,7 +80,7 @@ struct EpisodeListPopover: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(selected ? Color.white.opacity(0.06) : Color.clear)
             )
-        }
+        })
         .buttonStyle(.plain)
     }
 }

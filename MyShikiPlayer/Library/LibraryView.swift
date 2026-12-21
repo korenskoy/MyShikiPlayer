@@ -225,9 +225,9 @@ struct LibraryView: View {
         } else if let error = model.errorMessage, model.allItems.isEmpty {
             errorState(message: error)
         } else if model.allItems.isEmpty {
-            emptyState
+            placeholder(title: "Пока пусто", message: "Открой каталог и добавляй тайтлы в списки — они появятся здесь.")
         } else if items.isEmpty {
-            noMatchesState
+            placeholder(title: "Ничего не найдено", message: "Выбери другую вкладку или измени фильтры слева.")
         } else {
             grid(items: items)
         }
@@ -243,14 +243,14 @@ struct LibraryView: View {
             selectedTab: activeTab
         )
     }
+}
 
-    // MARK: - Helpers
-
-    private func cols(_ count: Int) -> [GridItem] {
+private extension LibraryView {
+    func cols(_ count: Int) -> [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: count >= 8 ? 10 : 14, alignment: .top), count: count)
     }
 
-    private func centered(label: String) -> some View {
+    func centered(label: String) -> some View {
         VStack(spacing: 10) {
             ProgressView().controlSize(.small)
             Text(label).font(.dsBody(13)).foregroundStyle(theme.fg3)
@@ -258,7 +258,7 @@ struct LibraryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func errorState(message: String) -> some View {
+    func errorState(message: String) -> some View {
         VStack(spacing: 10) {
             Text("Ошибка загрузки")
                 .font(.dsTitle(16))
@@ -276,26 +276,12 @@ struct LibraryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var emptyState: some View {
+    func placeholder(title: String, message: String) -> some View {
         VStack(spacing: 10) {
-            Text("Пока пусто")
+            Text(title)
                 .font(.dsTitle(16))
                 .foregroundStyle(theme.fg)
-            Text("Открой каталог и добавляй тайтлы в списки — они появятся здесь.")
-                .font(.dsBody(13))
-                .foregroundStyle(theme.fg2)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var noMatchesState: some View {
-        VStack(spacing: 10) {
-            Text("Ничего не найдено")
-                .font(.dsTitle(16))
-                .foregroundStyle(theme.fg)
-            Text("Выбери другую вкладку или измени фильтры слева.")
+            Text(message)
                 .font(.dsBody(13))
                 .foregroundStyle(theme.fg2)
                 .multilineTextAlignment(.center)
@@ -320,20 +306,17 @@ struct LibraryView: View {
         filter.flushPersistence()
         guard profileTab == nil && requestedTab == nil else { return }
 
-        let statuses = filter.selectedMyListStatuses
-        model.selectedStatuses = Set(statuses.map(\.rawValue))
-        model.selectedTab = LibraryFiltering.resolvedTab(
-            current: model.selectedTab,
-            previousStatuses: statuses,
-            newStatuses: statuses
-        )
+        applyStatuses(previous: filter.selectedMyListStatuses)
     }
 
     private func syncFilterToModel() {
         if profileTab != nil && filter.selectedMyListStatuses.isEmpty { return }
 
         profileTab = nil
-        let previous = Set(model.selectedStatuses.compactMap(MyListStatus.init(rawValue:)))
+        applyStatuses(previous: Set(model.selectedStatuses.compactMap(MyListStatus.init(rawValue:))))
+    }
+
+    private func applyStatuses(previous: Set<MyListStatus>) {
         let statuses = filter.selectedMyListStatuses
         model.selectedStatuses = Set(statuses.map(\.rawValue))
         model.selectedTab = LibraryFiltering.resolvedTab(

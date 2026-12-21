@@ -99,7 +99,6 @@ final class UpdateCheckService: ObservableObject {
                 statusCode: nil,
                 duration: Date().timeIntervalSince(startedAt),
                 responseBytes: nil,
-                responsePreview: nil,
                 errorDescription: error.localizedDescription
             )
             return
@@ -112,8 +111,7 @@ final class UpdateCheckService: ObservableObject {
             statusCode: http?.statusCode,
             duration: Date().timeIntervalSince(startedAt),
             responseBytes: data.count,
-            responsePreview: NetworkLogStore.previewFromResponseData(data, maxBytes: 1024),
-            errorDescription: nil
+            responsePreview: NetworkLogStore.previewFromResponseData(data, maxBytes: 1024)
         )
 
         // Stamp only on definitive HTTP outcomes (2xx success, 404 means "no

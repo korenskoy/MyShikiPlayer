@@ -8,35 +8,7 @@ import Combine
 
 @MainActor
 final class AnimeListViewModel: ObservableObject {
-    /// Persistence keys live in `LibraryFilterPersistence.Key` (Phase 4 split).
-    /// Local typealias keeps the `didSet` lines short.
     private typealias PersistedKey = LibraryFilterPersistence.Key
-
-    enum StatusTab: String, CaseIterable {
-        case all
-        case planned
-        case watching
-        case rewatching
-        case completed
-        case onHold = "on_hold"
-        case dropped
-
-        var title: String {
-            switch self {
-            case .all: return "Все"
-            case .planned: return "Запланировано"
-            case .watching: return "Смотрю"
-            case .rewatching: return "Пересматриваю"
-            case .completed: return "Просмотрено"
-            case .onHold: return "Отложено"
-            case .dropped: return "Брошено"
-            }
-        }
-
-        var apiStatus: String? {
-            self == .all ? nil : rawValue
-        }
-    }
 
     @Published private(set) var allItems: [Item] = []
     @Published var libraryPins: [StatusTab: [Int]]
@@ -60,7 +32,7 @@ final class AnimeListViewModel: ObservableObject {
     private let listCache: LibraryListCache
     private var listLoadedAt: Date?
     @Published private var failedChanges: [LibraryRateChange] = []
-    private let isCurrentAccount: (Int) -> Bool
+    let isCurrentAccount: (Int) -> Bool
     let episodeSync = LibraryEpisodeSyncCoordinator()
 
     var hasPendingEpisodes: Bool { !episodeSync.entries.isEmpty }
@@ -201,10 +173,6 @@ final class AnimeListViewModel: ObservableObject {
 }
 
 extension AnimeListViewModel {
-    func incrementEpisode(for item: Item, configuration: ShikimoriConfiguration, userId: Int) async {
-        queueEpisodeIncrement(for: item, configuration: configuration, userId: userId)
-    }
-
     func setStatus(for item: Item, status: StatusTab, configuration: ShikimoriConfiguration, userId: Int) async {
         guard let status = status.apiStatus, status != item.status else { return }
 
@@ -216,10 +184,6 @@ extension AnimeListViewModel {
         guard score != item.score else { return }
 
         await perform(LibraryRateChange(item: item, score: score), configuration: configuration, userId: userId)
-    }
-
-    func setEpisodesWatched(for item: Item, episodes: Int, configuration: ShikimoriConfiguration, userId: Int) async {
-        queueEpisodeTarget(for: item, episodes: episodes, configuration: configuration, userId: userId)
     }
 
     func retryLastMutation(configuration: ShikimoriConfiguration, userId: Int) async {
@@ -286,78 +250,6 @@ private extension AnimeListViewModel {
 // MARK: - Coalesced episode changes
 
 extension AnimeListViewModel {
-    private func queueEpisodeIncrement(
-        for item: Item,
-        configuration: ShikimoriConfiguration,
-        userId: Int
-    ) {
-        guard let index = episodeSyncIndex(for: item, userId: userId) else { return }
-        let current = allItems[index]
-        guard let target = current.nextWatchedEpisode else { return }
-        queueEpisodeChange(
-            current: current, index: index, target: target,
-            configuration: configuration, userId: userId
-        )
-    }
-
-    private func queueEpisodeTarget(
-        for item: Item,
-        episodes: Int,
-        configuration: ShikimoriConfiguration,
-        userId: Int
-    ) {
-        guard let index = episodeSyncIndex(for: item, userId: userId) else { return }
-        let current = allItems[index]
-        let target = max(0, episodes)
-        guard target != current.episodesWatched, target <= (current.episodeLimit ?? Int.max) else { return }
-        queueEpisodeChange(
-            current: current, index: index, target: target,
-            configuration: configuration, userId: userId
-        )
-    }
-
-    private func scheduleEpisodeSync() {
-        guard episodeSync.drainTask == nil, !episodeSync.order.isEmpty else { return }
-
-        episodeSync.debounceTask?.cancel()
-        let delay = episodeSync.delayNanoseconds
-        episodeSync.debounceTask = Task { [self] in
-            if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
-            guard !Task.isCancelled else { return }
-            episodeSync.debounceTask = nil
-            _ = startEpisodeDrainTask()
-        }
-    }
-
-    private func startEpisodeDrainTask() -> Task<Void, Never>? {
-        if let task = episodeSync.drainTask { return task }
-        guard !episodeSync.order.isEmpty else { return nil }
-        let token = UUID()
-        episodeSync.drainToken = token
-        let task = Task { [self] in
-            await drainPendingEpisodeSyncs()
-            guard episodeSync.drainToken == token else { return }
-            episodeSync.drainTask = nil
-            if !episodeSync.order.isEmpty && activeUserId != nil {
-                scheduleEpisodeSync()
-            }
-        }
-        episodeSync.drainTask = task
-        return task
-    }
-
-    func flushPendingEpisodeChanges() {
-        guard activeUserId != nil else { return }
-        episodeSync.debounceTask?.cancel()
-        episodeSync.debounceTask = nil
-        _ = startEpisodeDrainTask()
-    }
-
-    func flushPendingEpisodeChangesAndWait() async {
-        flushPendingEpisodeChanges()
-        await episodeSync.drainTask?.value
-    }
-
     private func handleUserRateChanged(animeId: Int, userId: Int, payload: CacheEvents.UserRatePayload?) {
         guard activeUserId == userId, let payload else {
             invalidateListCache(userId: userId)
@@ -379,8 +271,7 @@ extension AnimeListViewModel {
         let keys = episodeSync.entries.keys.filter { $0.animeId == animeId && $0.userId == userId }
         guard !keys.isEmpty else { return }
         for key in keys {
-            guard let entry = episodeSync.entries.removeValue(forKey: key) else { continue }
-            episodeSync.order.removeAll { $0 == key }
+            guard let entry = episodeSync.remove(key) else { continue }
             if let index = localEpisodeIndex(for: key) {
                 allItems[index] = entry.baseItem
             }
@@ -389,18 +280,9 @@ extension AnimeListViewModel {
             episodeSync.activeKey = nil
             episodeSync.activeSentEpisodes = nil
         }
-        if episodeSync.order.isEmpty {
-            episodeSync.debounceTask?.cancel()
-            episodeSync.debounceTask = nil
-        }
     }
 
-    private func episodeSyncIndex(for item: Item, userId: Int) -> Int? {
-        guard activeUserId == userId, isCurrentAccount(userId), canQueueEpisode else { return nil }
-        return allItems.firstIndex { $0.id == item.id && $0.shikimoriId == item.shikimoriId }
-    }
-
-    private func queueEpisodeChange(
+    func queueEpisodeChange(
         current: Item,
         index: Int,
         target: Int,
@@ -413,13 +295,8 @@ extension AnimeListViewModel {
 
         if var existing = episodeSync.entries[key] {
             if target == existing.baseItem.episodesWatched, episodeSync.activeKey != key {
-                episodeSync.entries.removeValue(forKey: key)
-                episodeSync.order.removeAll { $0 == key }
+                episodeSync.remove(key)
                 allItems[index] = existing.baseItem
-                if episodeSync.order.isEmpty {
-                    episodeSync.debounceTask?.cancel()
-                    episodeSync.debounceTask = nil
-                }
                 return
             }
             existing.desiredEpisodes = target
@@ -441,22 +318,7 @@ extension AnimeListViewModel {
         scheduleEpisodeSync()
     }
 
-    private func drainPendingEpisodeSyncs() async {
-        while !Task.isCancelled {
-            while let first = episodeSync.order.first, episodeSync.entries[first] == nil {
-                episodeSync.order.removeFirst()
-            }
-            guard let key = episodeSync.order.first, let entry = episodeSync.entries[key] else { return }
-            guard isCurrentAccount(key.userId) else {
-                switchAccount(to: nil)
-                return
-            }
-
-            await sendEpisodeSync(key: key, entry: entry)
-        }
-    }
-
-    private func sendEpisodeSync(key: LibraryEpisodeSyncKey, entry: LibraryEpisodeSyncEntry) async {
+    func sendEpisodeSync(key: LibraryEpisodeSyncKey, entry: LibraryEpisodeSyncEntry) async {
         let generation = accountGeneration
         let sentEpisodes = entry.desiredEpisodes
         let baseItem = entry.baseItem
@@ -484,28 +346,11 @@ extension AnimeListViewModel {
                 return
             }
             guard !Task.isCancelled, let currentEntry = episodeSync.entries[key], currentEntry.id == entry.id else { return }
-            if currentEntry.desiredEpisodes == sentEpisodes {
-                episodeSync.entries.removeValue(forKey: key)
-                episodeSync.order.removeAll { $0 == key }
-                if let index = localEpisodeIndex(for: key) {
-                    allItems[index] = currentEntry.baseItem
-                    applyEditedRate(animeId: key.animeId, result: result, userId: key.userId)
-                }
-            } else {
-                var updated = currentEntry
-                updated.baseItem = currentEntry.baseItem.updating(
-                    rateId: result.rateId, status: result.status,
-                    score: result.score ?? currentEntry.baseItem.score,
-                    episodesWatched: result.episodesWatched, updatedAt: Date()
-                )
-                episodeSync.entries[key] = updated
-                saveCachedItems(allItems, userId: key.userId)
-            }
+            applyEpisodeSync(result, key: key, currentEntry: currentEntry, sentEpisodes: sentEpisodes)
         } catch {
             guard accountGeneration == generation, !Task.isCancelled else { return }
             guard let currentEntry = episodeSync.entries[key], currentEntry.id == entry.id else { return }
-            episodeSync.entries.removeValue(forKey: key)
-            episodeSync.order.removeAll { $0 == key }
+            episodeSync.remove(key)
             if let index = localEpisodeIndex(for: key) {
                 allItems[index] = currentEntry.baseItem
             }
@@ -515,6 +360,28 @@ extension AnimeListViewModel {
                 status: currentEntry.desiredStatus
             ))
             NetworkLogStore.shared.logAppError("user_rate_update_failed \(error.localizedDescription)")
+        }
+    }
+
+    private func applyEpisodeSync(
+        _ result: UserRateMutationResult, key: LibraryEpisodeSyncKey,
+        currentEntry: LibraryEpisodeSyncEntry, sentEpisodes: Int
+    ) {
+        if currentEntry.desiredEpisodes == sentEpisodes {
+            episodeSync.remove(key)
+            if let index = localEpisodeIndex(for: key) {
+                allItems[index] = currentEntry.baseItem
+                applyEditedRate(animeId: key.animeId, result: result, userId: key.userId)
+            }
+        } else {
+            var updated = currentEntry
+            updated.baseItem = currentEntry.baseItem.updating(
+                rateId: result.rateId, status: result.status,
+                score: result.score ?? currentEntry.baseItem.score,
+                episodesWatched: result.episodesWatched, updatedAt: Date()
+            )
+            episodeSync.entries[key] = updated
+            saveCachedItems(allItems, userId: key.userId)
         }
     }
 

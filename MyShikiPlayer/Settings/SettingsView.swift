@@ -12,10 +12,8 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @ObservedObject var auth: ShikimoriAuthController
     @StateObject private var cacheModel = ImageCacheSettingsModel()
-    @StateObject private var hostsModel = SettingsHostsModel()
     @AppStorage("settings.networkLogsEnabled") private var networkLogsEnabled: Bool = false
     @AppStorage(SettingsKeys.autoSkipChapters) private var autoSkipChapters: Bool = false
-    @AppStorage("settings.hostsSectionCollapsed") private var hostsSectionCollapsed: Bool = true
     @AppStorage("settings.subtitlesSectionCollapsed") private var subtitlesSectionCollapsed: Bool = true
     @State private var repoCacheFlash = false
     @State private var isCheckingUpdates = false
@@ -34,7 +32,7 @@ struct SettingsView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 22) {
                         appearanceSection
-                        hostsSection
+                        SettingsHostsSection()
                         playerSection
                         Anime365SettingsSection(onConnected: onAnime365Connected)
                             .id("anime365")
@@ -58,7 +56,6 @@ struct SettingsView: View {
         .frame(minWidth: 520, minHeight: 560)
         .background(theme.bg)
         .task {
-            hostsModel.reloadFromDefaults()
             await cacheModel.refreshSize()
         }
         .sheet(item: $notesUpdate) { info in
@@ -107,122 +104,6 @@ struct SettingsView: View {
                 Divider()
                 TitleLanguagePicker()
             }
-        }
-    }
-
-    // MARK: - Hosts
-
-    private var hostsSection: some View {
-        SettingsSection(
-            title: "Домены",
-            description: "Свои хосты для Shikimori и Kodik + API-токен Kodik. Изменения применятся при следующем запросе. Учётка не сбрасывается.",
-            isCollapsed: $hostsSectionCollapsed
-        ) {
-            VStack(alignment: .leading, spacing: 12) {
-                hostField(
-                    title: "Shikimori API",
-                    placeholder: hostsModel.placeholder(.shikimoriAPI),
-                    text: $hostsModel.shikimoriAPIDraft,
-                    isValid: hostsModel.isValid(.shikimoriAPI),
-                    onCommit: { hostsModel.commit(.shikimoriAPI) }
-                )
-                hostField(
-                    title: "Shikimori OAuth",
-                    placeholder: hostsModel.placeholder(.shikimoriOAuth),
-                    text: $hostsModel.shikimoriOAuthDraft,
-                    isValid: hostsModel.isValid(.shikimoriOAuth),
-                    onCommit: { hostsModel.commit(.shikimoriOAuth) }
-                )
-                kodikAPIField
-                hostField(
-                    title: "Kodik Referer",
-                    placeholder: hostsModel.placeholder(.kodikReferer),
-                    text: $hostsModel.kodikRefererDraft,
-                    isValid: hostsModel.isValid(.kodikReferer),
-                    onCommit: { hostsModel.commit(.kodikReferer) }
-                )
-
-                // Reserve a constant-height row for the autosave feedback so
-                // the section never reflows when a field is committed.
-                HStack(spacing: 6) {
-                    if hostsModel.savedFlash {
-                        Label("Сохранено", systemImage: "checkmark.circle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(.green)
-                    }
-                }
-                .frame(height: 18, alignment: .leading)
-
-                Divider()
-                    .padding(.vertical, 4)
-
-                SettingsKodikTokenField()
-            }
-        }
-    }
-
-    private var kodikAPIField: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            hostField(
-                title: "Kodik API",
-                placeholder: hostsModel.placeholder(.kodikAPI),
-                text: $hostsModel.kodikAPIDraft,
-                isValid: hostsModel.isValid(.kodikAPI),
-                onCommit: { hostsModel.commit(.kodikAPI) }
-            )
-            HStack(spacing: 8) {
-                ForEach(SettingsHostsModel.kodikAPIPresets, id: \.self) { host in
-                    Button(host) { hostsModel.selectKodikAPIHost(host) }
-                }
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-        }
-    }
-
-    @ViewBuilder
-    private func hostField(
-        title: String,
-        placeholder: String,
-        text: Binding<String>,
-        isValid: Bool,
-        onCommit: @escaping () -> Void
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.dsLabel(11, weight: .semibold))
-                .foregroundStyle(theme.fg2)
-            TextField(placeholder, text: text)
-                .accessibilityLabel(title)
-                .textFieldStyle(.roundedBorder)
-                .disableAutocorrection(true)
-                .onSubmit(onCommit)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .stroke(isValid ? Color.clear : Color.red, lineWidth: 1)
-                )
-                .overlay(alignment: .trailing) {
-                    if !text.wrappedValue.isEmpty {
-                        Button {
-                            text.wrappedValue = ""
-                            onCommit()
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 14, weight: .regular))
-                                .foregroundStyle(theme.fg3)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.trailing, 6)
-                        .help("Сбросить к значению по умолчанию")
-                    }
-                }
-            // Reserve a constant-height row for the validation label so the
-            // section never reflows when the user mistypes a host.
-            Text(isValid ? " " : "Невалидный домен")
-                .font(.footnote)
-                .foregroundStyle(isValid ? Color.clear : .red)
-                .frame(height: 14, alignment: .leading)
         }
     }
 
@@ -275,7 +156,7 @@ struct SettingsView: View {
     private var updatesSection: some View {
         SettingsSection(
             title: "Обновления",
-            description: "Текущая версия: \(updateService.currentVersion). Автоматическая проверка GitHub Releases раз в 6 часов; кнопка ниже игнорирует ограничение."
+            description: "Текущая версия: \(updateService.currentVersion). Проверяем обновления каждые 6 часов. Можно проверить вручную."
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 if let info = updateService.availableUpdate {

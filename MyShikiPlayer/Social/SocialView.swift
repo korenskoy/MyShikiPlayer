@@ -231,11 +231,13 @@ struct SocialView: View {
             }
         }
     }
+}
 
+private extension SocialView {
     // MARK: - Tab content
 
     @ViewBuilder
-    private var tabContent: some View {
+    var tabContent: some View {
         switch socialNav.selectedTab {
         case .friends:
             friendsContent
@@ -251,19 +253,14 @@ struct SocialView: View {
     }
 
     @ViewBuilder
-    private var friendsContent: some View {
+    var friendsContent: some View {
         if vm.friendsActivity.isEmpty {
-            if vm.isLoadingFriends {
-                centeredSpinner
-            } else if let err = vm.friendsError {
-                errorBlock(title: "Не удалось загрузить друзей", message: err) {
-                    refreshActiveTab()
-                }
-            } else if auth.profile == nil {
-                centeredText("Авторизуйтесь, чтобы увидеть ленту друзей.")
-            } else {
-                centeredText("Пока никого нет в списке друзей.")
-            }
+            SocialFeedPlaceholder(
+                isLoading: vm.isLoadingFriends, error: vm.friendsError,
+                errorTitle: "Не удалось загрузить друзей",
+                emptyMessage: auth.profile == nil ? "Авторизуйтесь, чтобы увидеть ленту друзей." : "Пока никого нет в списке друзей.",
+                retry: refreshActiveTab
+            )
         } else {
             LazyVStack(alignment: .leading, spacing: 12) {
                 ForEach(vm.friendsActivity) { activity in
@@ -286,15 +283,11 @@ struct SocialView: View {
         section: DiscussionSection = .animanga
     ) -> some View {
         if state.topics.isEmpty {
-            if state.isLoading {
-                centeredSpinner
-            } else if let err = state.error {
-                errorBlock(title: emptyTitle(for: tab), message: err) {
-                    refreshActiveTab()
-                }
-            } else {
-                centeredText(emptyMessage(for: tab))
-            }
+            SocialFeedPlaceholder(
+                isLoading: state.isLoading, error: state.error,
+                errorTitle: tab.feedErrorTitle, emptyMessage: tab.emptyFeedMessage,
+                retry: refreshActiveTab
+            )
         } else {
             LazyVStack(alignment: .leading, spacing: 12) {
                 ForEach(state.topics, id: \.id) { topic in
@@ -357,106 +350,35 @@ extension SocialView {
         publicProfileTarget = PublicProfileTarget(id: id, nickname: nickname, configuration: configuration.withAccessToken(nil))
     }
 
-    // MARK: - Labels
-
-    private func emptyTitle(for tab: SocialTab) -> String {
-        switch tab {
-        case .reviews:     return "Не удалось загрузить обзоры"
-        case .discussions: return "Не удалось загрузить ленту"
-        case .friends:     return "Не удалось загрузить"
-        }
-    }
-
-    private func emptyMessage(for tab: SocialTab) -> String {
-        switch tab {
-        case .reviews:     return "Обзоров пока нет."
-        case .discussions: return "В ленте пока пусто."
-        case .friends:     return "Нет друзей."
-        }
-    }
-
-    // MARK: - States
-
-    private var centeredSpinner: some View {
-        HStack {
-            Spacer()
-            ProgressView().controlSize(.small)
-            Spacer()
-        }
-        .padding(.vertical, 80)
-    }
-
-    private func centeredText(_ text: String) -> some View {
-        Text(text)
-            .font(.dsBody(13))
-            .foregroundStyle(theme.fg3)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.vertical, 80)
-    }
-
-    private func errorBlock(title: String, message: String, retry: @escaping () -> Void) -> some View {
-        VStack(spacing: 10) {
-            Text(title)
-                .font(.dsTitle(16, weight: .semibold))
-                .foregroundStyle(theme.fg)
-            Text(message)
-                .font(.dsBody(12))
-                .foregroundStyle(theme.fg3)
-                .multilineTextAlignment(.center)
-            Button("Повторить", action: retry)
-                .buttonStyle(.bordered)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 80)
-    }
-
     // MARK: - Load helpers
 
-    private func loadActiveTab() async {
+    private var friendFeedUserId: Int? {
+        #if DEBUG
+        if SocialFixture.enabled { return SocialFixture.friendFeedUserId }
+        #endif
+        return auth.profile?.id
+    }
+
+    private func loadActiveTab(forceRefresh: Bool = false) async {
         guard let config = activeConfiguration else { return }
-        switch socialNav.selectedTab {
+        let tab = socialNav.selectedTab
+        let section = socialNav.discussionSection
+
+        switch tab {
         case .friends:
-            #if DEBUG
-            if SocialFixture.enabled {
-                await vm.reloadFriends(configuration: config, userId: SocialFixture.friendFeedUserId)
-                return
-            }
-            #endif
-            guard let userId = auth.profile?.id else { return }
-            await vm.reloadFriends(configuration: config, userId: userId)
+            guard let userId = friendFeedUserId else { return }
+            await vm.reloadFriends(configuration: config, userId: userId, forceRefresh: forceRefresh)
         case .discussions, .reviews:
-            await vm.loadForumFeedIfNeeded(
-                configuration: config,
-                tab: socialNav.selectedTab,
-                section: socialNav.discussionSection
-            )
+            if forceRefresh {
+                await vm.reloadForumFeed(configuration: config, tab: tab, section: section, forceRefresh: true)
+            } else {
+                await vm.loadForumFeedIfNeeded(configuration: config, tab: tab, section: section)
+            }
         }
     }
 
     private func refreshActiveTab() {
-        Task {
-            guard let config = activeConfiguration else { return }
-            switch socialNav.selectedTab {
-            case .friends:
-                #if DEBUG
-                if SocialFixture.enabled {
-                    await vm.reloadFriends(
-                        configuration: config, userId: SocialFixture.friendFeedUserId, forceRefresh: true
-                    )
-                    return
-                }
-                #endif
-                guard let userId = auth.profile?.id else { return }
-                await vm.reloadFriends(configuration: config, userId: userId, forceRefresh: true)
-            case .discussions, .reviews:
-                await vm.reloadForumFeed(
-                    configuration: config,
-                    tab: socialNav.selectedTab,
-                    section: socialNav.discussionSection,
-                    forceRefresh: true
-                )
-            }
-        }
+        Task { await loadActiveTab(forceRefresh: true) }
     }
 }
 

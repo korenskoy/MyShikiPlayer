@@ -8,12 +8,27 @@ import XCTest
 
 @MainActor
 final class FilterCatalogTests: XCTestCase {
-    private func makeFiles() -> (genres: String, studios: String) {
-        let suffix = UUID().uuidString
-        return (
-            "test-filter-catalog-genres-\(suffix).json",
-            "test-filter-catalog-studios-\(suffix).json"
-        )
+    @MainActor
+    private struct TestFiles {
+        let genres = "test-filter-catalog-genres-\(UUID().uuidString).json"
+        let studios = "test-filter-catalog-studios-\(UUID().uuidString).json"
+        let genresV2 = "test-filter-catalog-genres-v2-\(UUID().uuidString).json"
+
+        func catalog(session: URLSession, v2File: String? = nil) -> FilterCatalog {
+            FilterCatalog(
+                session: session,
+                throttler: RequestThrottler(minInterval: 0),
+                genresDiskFilename: genres,
+                studiosDiskFilename: studios,
+                genresV2DiskFilename: v2File ?? genresV2
+            )
+        }
+
+        func remove() {
+            DiskBackup.remove(filename: genres)
+            DiskBackup.remove(filename: studios)
+            DiskBackup.remove(filename: genresV2)
+        }
     }
 
     private func waitUntil(
@@ -29,22 +44,15 @@ final class FilterCatalogTests: XCTestCase {
     }
 
     func testLoadsAnimeGenresAndDeduplicatesStudios() async {
-        let files = makeFiles()
-        defer {
-            DiskBackup.remove(filename: files.genres)
-            DiskBackup.remove(filename: files.studios)
-        }
+        let files = TestFiles()
+        defer { files.remove() }
         let session = MockURLSession.make { req in
             req.url?.path == "/api/genres"
                 ? filterTestResponse(req, filterTestGenresPayload)
                 : filterTestResponse(req, filterTestStudiosPayload)
         }
         let config = ShikimoriConfiguration.testing(apiBaseURL: URL(string: "https://api.test")!)
-        let catalog = FilterCatalog(
-            session: session,
-            genresDiskFilename: files.genres,
-            studiosDiskFilename: files.studios
-        )
+        let catalog = files.catalog(session: session)
 
         catalog.loadIfNeeded(configuration: config)
         let finished = await waitUntil {
@@ -60,32 +68,21 @@ final class FilterCatalogTests: XCTestCase {
     }
 
     func testOfflineStartupUsesPersistedGenresAndStudios() async {
-        let files = makeFiles()
-        defer {
-            DiskBackup.remove(filename: files.genres)
-            DiskBackup.remove(filename: files.studios)
-        }
+        let files = TestFiles()
+        defer { files.remove() }
         let config = ShikimoriConfiguration.testing(apiBaseURL: URL(string: "https://api.test")!)
         let online = MockURLSession.make { req in
             req.url?.path == "/api/genres"
                 ? filterTestResponse(req, filterTestGenresPayload)
                 : filterTestResponse(req, filterTestStudiosPayload)
         }
-        let first = FilterCatalog(
-            session: online,
-            genresDiskFilename: files.genres,
-            studiosDiskFilename: files.studios
-        )
+        let first = files.catalog(session: online)
         first.loadIfNeeded(configuration: config)
         _ = await waitUntil { !first.isLoading && !first.studios.isEmpty }
         DiskBackup.flushPending()
 
         let offline = MockURLSession.make { _ in throw URLError(.notConnectedToInternet) }
-        let restored = FilterCatalog(
-            session: offline,
-            genresDiskFilename: files.genres,
-            studiosDiskFilename: files.studios
-        )
+        let restored = files.catalog(session: offline)
         restored.loadIfNeeded(configuration: config)
 
         XCTAssertEqual(restored.genres.map(\.id), [1, 3, 4])
@@ -97,11 +94,8 @@ final class FilterCatalogTests: XCTestCase {
     }
 
     func testPartialFailurePersistsAndRetriesOnlyFailedCatalog() async {
-        let files = makeFiles()
-        defer {
-            DiskBackup.remove(filename: files.genres)
-            DiskBackup.remove(filename: files.studios)
-        }
+        let files = TestFiles()
+        defer { files.remove() }
         let config = ShikimoriConfiguration.testing(apiBaseURL: URL(string: "https://api.test")!)
         let counter = LockedCounter()
         let session = MockURLSession.make { req in
@@ -110,11 +104,7 @@ final class FilterCatalogTests: XCTestCase {
             if path == "/api/studios" { throw URLError(.timedOut) }
             return filterTestResponse(req, filterTestGenresPayload)
         }
-        let catalog = FilterCatalog(
-            session: session,
-            genresDiskFilename: files.genres,
-            studiosDiskFilename: files.studios
-        )
+        let catalog = files.catalog(session: session)
 
         catalog.loadIfNeeded(configuration: config)
         _ = await waitUntil {
@@ -148,31 +138,20 @@ final class FilterCatalogTests: XCTestCase {
     }
 
     func testPartialFailurePersistsSuccessfulCatalogSeparately() async {
-        let files = makeFiles()
-        defer {
-            DiskBackup.remove(filename: files.genres)
-            DiskBackup.remove(filename: files.studios)
-        }
+        let files = TestFiles()
+        defer { files.remove() }
         let config = ShikimoriConfiguration.testing(apiBaseURL: URL(string: "https://api.test")!)
         let partial = MockURLSession.make { req in
             if req.url?.path == "/api/studios" { throw URLError(.timedOut) }
             return filterTestResponse(req, filterTestGenresPayload)
         }
-        let first = FilterCatalog(
-            session: partial,
-            genresDiskFilename: files.genres,
-            studiosDiskFilename: files.studios
-        )
+        let first = files.catalog(session: partial)
         first.loadIfNeeded(configuration: config)
         _ = await waitUntil { !first.isLoading && !first.genres.isEmpty && first.studiosLoadFailed }
         DiskBackup.flushPending()
 
         let offline = MockURLSession.make { _ in throw URLError(.notConnectedToInternet) }
-        let restored = FilterCatalog(
-            session: offline,
-            genresDiskFilename: files.genres,
-            studiosDiskFilename: files.studios
-        )
+        let restored = files.catalog(session: offline)
         restored.loadIfNeeded(configuration: config)
         XCTAssertEqual(restored.genres.map(\.id), [1, 3, 4])
         XCTAssertTrue(restored.studios.isEmpty)
@@ -180,13 +159,14 @@ final class FilterCatalogTests: XCTestCase {
         XCTAssertEqual(restored.genres.map(\.id), [1, 3, 4])
         XCTAssertTrue(restored.studios.isEmpty)
     }
+}
 
+// MARK: - Loading and domain changes
+
+extension FilterCatalogTests {
     func testConcurrentLoadsDoNotDuplicateRequests() async {
-        let files = makeFiles()
-        defer {
-            DiskBackup.remove(filename: files.genres)
-            DiskBackup.remove(filename: files.studios)
-        }
+        let files = TestFiles()
+        defer { files.remove() }
         let config = ShikimoriConfiguration.testing(apiBaseURL: URL(string: "https://api.test")!)
         let counter = LockedCounter()
         let session = MockURLSession.make { req in
@@ -194,11 +174,7 @@ final class FilterCatalogTests: XCTestCase {
             counter.bump(path)
             return filterTestResponse(req, path == "/api/genres" ? filterTestGenresPayload : filterTestStudiosPayload)
         }
-        let catalog = FilterCatalog(
-            session: session,
-            genresDiskFilename: files.genres,
-            studiosDiskFilename: files.studios
-        )
+        let catalog = files.catalog(session: session)
 
         catalog.loadIfNeeded(configuration: config)
         catalog.loadIfNeeded(configuration: config)
@@ -209,16 +185,8 @@ final class FilterCatalogTests: XCTestCase {
         XCTAssertEqual(counter.count("/api/studios"), 1)
     }
 
-    func testLoadsGenresV2FromGraphQLAndFallsBackToLegacyRESTWhenUnavailable() async {
-        let files = makeFiles()
-        let genresV2File = "test-filter-catalog-genres-v2-\(UUID().uuidString).json"
-        defer {
-            DiskBackup.remove(filename: files.genres)
-            DiskBackup.remove(filename: files.studios)
-            DiskBackup.remove(filename: genresV2File)
-        }
-        let config = ShikimoriConfiguration.testing(apiBaseURL: URL(string: "https://api.test")!)
-        let session = MockURLSession.make { req in
+    private func genreSession() -> URLSession {
+        MockURLSession.make { req in
             switch req.url?.path {
             case "/api/genres":
                 return filterTestResponse(req, filterTestGenresPayload)
@@ -230,12 +198,14 @@ final class FilterCatalogTests: XCTestCase {
                 return filterTestResponse(req, Data())
             }
         }
-        let catalog = FilterCatalog(
-            session: session,
-            genresDiskFilename: files.genres,
-            studiosDiskFilename: files.studios,
-            genresV2DiskFilename: genresV2File
-        )
+    }
+
+    func testLoadsGenresV2FromGraphQLAndFallsBackToLegacyRESTWhenUnavailable() async {
+        let files = TestFiles()
+        defer { files.remove() }
+        let config = ShikimoriConfiguration.testing(apiBaseURL: URL(string: "https://api.test")!)
+        let session = genreSession()
+        let catalog = files.catalog(session: session)
 
         catalog.loadIfNeeded(configuration: config)
         let loaded = await waitUntil {
@@ -258,12 +228,7 @@ final class FilterCatalogTests: XCTestCase {
                 req.url?.path == "/api/genres" ? filterTestGenresPayload : filterTestStudiosPayload
             )
         }
-        let fallback = FilterCatalog(
-            session: fallbackSession,
-            genresDiskFilename: files.genres,
-            studiosDiskFilename: files.studios,
-            genresV2DiskFilename: fallbackV2File
-        )
+        let fallback = files.catalog(session: fallbackSession, v2File: fallbackV2File)
         fallback.loadIfNeeded(configuration: config)
         let settled = await waitUntil {
             !fallback.isLoading && !fallback.genres.isEmpty && fallback.genresV2LoadFailed && !fallback.studios.isEmpty
@@ -276,11 +241,8 @@ final class FilterCatalogTests: XCTestCase {
     }
 
     func testDomainSwitchClearsOtherDomainAndIgnoresStaleResponse() async {
-        let files = makeFiles()
-        defer {
-            DiskBackup.remove(filename: files.genres)
-            DiskBackup.remove(filename: files.studios)
-        }
+        let files = TestFiles()
+        defer { files.remove() }
         let oldGenres = Data(#"[{"id":101,"name":"Old genre","entry_type":"anime"}]"#.utf8)
         let oldStudios = Data(#"[{"id":201,"name":"Old studio"}]"#.utf8)
         let newGenres = Data(#"[{"id":1,"name":"New genre","entry_type":"anime"}]"#.utf8)
@@ -305,11 +267,7 @@ final class FilterCatalogTests: XCTestCase {
         }
         let oldConfig = ShikimoriConfiguration.testing(apiBaseURL: URL(string: "https://old.test")!)
         let newConfig = ShikimoriConfiguration.testing(apiBaseURL: URL(string: "https://new.test")!)
-        let catalog = FilterCatalog(
-            session: session,
-            genresDiskFilename: files.genres,
-            studiosDiskFilename: files.studios
-        )
+        let catalog = files.catalog(session: session)
 
         catalog.loadIfNeeded(configuration: oldConfig)
         await fulfillment(of: [started], timeout: 2)

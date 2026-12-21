@@ -90,52 +90,53 @@ final class PlayerEpisodeDownloadModel: ObservableObject {
             let name = EpisodeDownloadPolicy.safeFilename(
                 title: source.title, episode: source.episode, qualityLabel: source.qualityLabel
             )
-            let destination = await self.presentSavePanel(defaultName: name)
-            guard let destination else {
-                if self.attempt == currentAttempt {
-                    self.finishAttempt(.idle)
-                }
-                return
-            }
-            guard self.attempt == currentAttempt, !Task.isCancelled,
+
+            guard let destination = await self.presentSavePanel(defaultName: name),
+                  self.attempt == currentAttempt, !Task.isCancelled,
                   EpisodeDownloadSource.current(in: session) == source else {
                 if self.attempt == currentAttempt { self.finishAttempt(.idle) }
                 return
             }
 
-            self.phase = .downloading
-            self.progress = 0
-            do {
-                let saved = try await self.service.download(
-                    source,
-                    to: destination,
-                    progress: { [weak self] value in
-                        Task { @MainActor [weak self] in
-                            guard let self, self.attempt == currentAttempt, self.phase == .downloading else { return }
-                            self.progress = value
-                        }
-                    },
-                    isStillCurrent: { [weak self] in
-                        guard let self else { return false }
-                        return self.isStillCurrent(source)
+            await self.download(source, to: destination, session: session, currentAttempt: currentAttempt)
+        }
+    }
+
+    private func download(
+        _ source: EpisodeDownloadSource, to destination: URL, session: PlaybackSession, currentAttempt: Int
+    ) async {
+        self.phase = .downloading
+        self.progress = 0
+        do {
+            let saved = try await self.service.download(
+                source,
+                to: destination,
+                progress: { [weak self] value in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.attempt == currentAttempt, self.phase == .downloading else { return }
+                        self.progress = value
                     }
-                )
-                guard self.attempt == currentAttempt, !Task.isCancelled else { return }
-                self.progress = 1
-                self.finishAttempt(.finished(saved))
-                self.savedSource = source
-                self.finishedSession = session
-                self.externalPlayers = SavedEpisodeFilePolicy.isValid(saved) ? self.playersProvider(saved) : []
-                self.openError = nil
-            } catch is CancellationError {
-                if self.attempt == currentAttempt { self.finishAttempt(.idle) }
-            } catch let error as EpisodeDownloadError {
-                guard self.attempt == currentAttempt, !Task.isCancelled else { return }
-                self.finishAttempt(error == .stale ? .idle : .failed(error.userMessage))
-            } catch {
-                guard self.attempt == currentAttempt, !Task.isCancelled else { return }
-                self.finishAttempt(.failed(EpisodeDownloadError.writeFailed.userMessage))
-            }
+                },
+                isStillCurrent: { [weak self] in
+                    guard let self else { return false }
+                    return self.isStillCurrent(source)
+                }
+            )
+            guard self.attempt == currentAttempt, !Task.isCancelled else { return }
+            self.progress = 1
+            self.finishAttempt(.finished(saved))
+            self.savedSource = source
+            self.finishedSession = session
+            self.externalPlayers = SavedEpisodeFilePolicy.isValid(saved) ? self.playersProvider(saved) : []
+            self.openError = nil
+        } catch is CancellationError {
+            if self.attempt == currentAttempt { self.finishAttempt(.idle) }
+        } catch let error as EpisodeDownloadError {
+            guard self.attempt == currentAttempt, !Task.isCancelled else { return }
+            self.finishAttempt(error == .stale ? .idle : .failed(error.userMessage))
+        } catch {
+            guard self.attempt == currentAttempt, !Task.isCancelled else { return }
+            self.finishAttempt(.failed(EpisodeDownloadError.writeFailed.userMessage))
         }
     }
 

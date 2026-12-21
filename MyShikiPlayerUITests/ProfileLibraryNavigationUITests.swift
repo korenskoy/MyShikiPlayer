@@ -23,7 +23,7 @@ extension MyShikiPlayerUITests {
 
         let notice = app.staticTexts["library.filterNotice"]
         XCTAssertTrue(notice.waitForExistence(timeout: 5))
-        XCTAssertTrue(notice.label.contains("Показано 1 из 2"))
+        XCTAssertTrue((notice.value as? String)?.contains("Показано 1 из 2") == true, notice.debugDescription)
         XCTAssertTrue(app.buttons["library.card.100"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["library.card.102"].exists)
 
@@ -32,6 +32,6 @@ extension MyShikiPlayerUITests {
         app.buttons["libraryProfile.openLibrary"].click()
         XCTAssertTrue(app.buttons["library.card.101"].waitForExistence(timeout: 5))
         XCTAssertTrue(notice.waitForExistence(timeout: 5))
-        XCTAssertTrue(notice.label.contains("Показано 2 из 3"))
+        XCTAssertTrue((notice.value as? String)?.contains("Показано 2 из 3") == true, notice.debugDescription)
     }
 }

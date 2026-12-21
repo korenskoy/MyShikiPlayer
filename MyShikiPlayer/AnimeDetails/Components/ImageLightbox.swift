@@ -250,7 +250,11 @@ struct ImageLightbox: View {
         .disabled(disabled)
         .accessibilityIdentifier(identifier)
     }
+}
 
+// MARK: - Export
+
+private extension ImageLightbox {
     private func copyCurrentImage() {
         guard let url = currentURL, let image = loader.image(for: url) else {
             feedback = "Изображение ещё не загружено."

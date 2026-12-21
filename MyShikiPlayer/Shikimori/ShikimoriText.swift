@@ -82,11 +82,11 @@ enum ShikimoriText {
         text = text.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
         // Common HTML entities.
         text = text.replacingOccurrences(of: "&nbsp;", with: " ")
-        text = text.replacingOccurrences(of: "&amp;",  with: "&")
-        text = text.replacingOccurrences(of: "&lt;",   with: "<")
-        text = text.replacingOccurrences(of: "&gt;",   with: ">")
+        text = text.replacingOccurrences(of: "&amp;", with: "&")
+        text = text.replacingOccurrences(of: "&lt;", with: "<")
+        text = text.replacingOccurrences(of: "&gt;", with: ">")
         text = text.replacingOccurrences(of: "&quot;", with: "\"")
-        text = text.replacingOccurrences(of: "&#39;",  with: "'")
+        text = text.replacingOccurrences(of: "&#39;", with: "'")
         text = text.replacingOccurrences(of: "\n\n\n", with: "\n\n")
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }

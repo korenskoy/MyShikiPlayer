@@ -206,7 +206,7 @@ private final class FakeProfileRepository: ProfileRepository {
     var errors: [Int: Error] = [:]
     var suspendedUserIds: Set<Int> = []
     private(set) var cachedCalls: [(userId: Int, allowStale: Bool)] = []
-    private(set) var snapshotCalls: [(userId: Int, forceRefresh: Bool, accessToken: String?)] = []
+    private(set) var snapshotCalls: [(userId: Int, accessToken: String?)] = []
     private var startedUserIds: [Int] = []
     private var waiters: [(userId: Int, continuation: CheckedContinuation<Void, Never>)] = []
     private var suspensions: [Int: [CheckedContinuation<Void, Never>]] = [:]
@@ -221,7 +221,7 @@ private final class FakeProfileRepository: ProfileRepository {
         userId: Int,
         forceRefresh: Bool
     ) async throws -> ProfileRepo.Snapshot {
-        snapshotCalls.append((userId, forceRefresh, configuration.accessToken))
+        snapshotCalls.append((userId, configuration.accessToken))
         startedUserIds.append(userId)
         resumeWaiters(for: userId)
         if suspendedUserIds.contains(userId) {

@@ -25,49 +25,47 @@ final class PlayerWindowCoordinator: NSObject {
         session: PlaybackSession,
         catalog: TranslationCatalog,
         auth: ShikimoriAuthController,
-        autoWatchStatus: AutoWatchSyncStatus,
-        onRetryAutoWatch: @escaping () -> Void,
+        autoWatch: (status: AutoWatchSyncStatus, retry: () -> Void),
         downloadModel: PlayerEpisodeDownloadModel? = nil,
         onClose: @escaping () -> Void
     ) {
-        if let currentSession, currentSession !== session {
+        if playerWindow != nil && (currentSession !== session || windowMode == nil) {
             closeWindow()
         }
 
         self.onClose = onClose
         self.downloadModel = downloadModel
-
-        if let playerWindow, let windowMode {
-            currentSession = session
-            if let hosting = playerWindow.contentViewController as? NSHostingController<PlayerView> {
-                hosting.rootView = makePlayerView(
-                    session: session, catalog: catalog, auth: auth,
-                    autoWatchStatus: autoWatchStatus, onRetryAutoWatch: onRetryAutoWatch,
-                    windowMode: windowMode, downloadModel: downloadModel
-                )
-            }
-            bindWindowTitle(to: session)
-            playerWindow.title = makeWindowTitle(for: session)
-            playerWindow.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-            return
-        }
-        if playerWindow != nil {
-            closeWindow()
-        }
-
         currentSession = session
-        let windowMode = PlayerWindowModeController()
-        self.windowMode = windowMode
-        let rootView = makePlayerView(
+        let mode = windowMode ?? PlayerWindowModeController()
+        windowMode = mode
+        let rootView = PlayerView(
             session: session, catalog: catalog, auth: auth,
-            autoWatchStatus: autoWatchStatus, onRetryAutoWatch: onRetryAutoWatch,
-            windowMode: windowMode, downloadModel: downloadModel
+            autoWatchStatus: autoWatch.status, onRetryAutoWatch: autoWatch.retry,
+            onRequestClose: { [weak self] in self?.closeWindow() },
+            windowMode: mode,
+            downloadModel: downloadModel
         )
+
+        let window: NSWindow
+        if let playerWindow {
+            window = playerWindow
+            let hosting = playerWindow.contentViewController as? NSHostingController<PlayerView>
+            hosting?.rootView = rootView
+        } else {
+            window = makeWindow(rootView: rootView, mode: mode)
+            playerWindow = window
+        }
+
+        bindWindowTitle(to: session)
+        window.title = makeWindowTitle(for: session)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func makeWindow(rootView: PlayerView, mode: PlayerWindowModeController) -> NSWindow {
         let hosting = NSHostingController(rootView: rootView)
 
         let window = NSWindow(contentViewController: hosting)
-        window.title = makeWindowTitle(for: session)
         window.minSize = PlayerWindowModeController.normalMinSize
         window.setContentSize(NSSize(width: 1280, height: 800))
         window.styleMask.insert(.resizable)
@@ -84,13 +82,10 @@ final class PlayerWindowCoordinator: NSObject {
         // mechanism. The reference is dropped in `windowWillClose`.
         window.isReleasedWhenClosed = false
         window.delegate = self
-        windowMode.attach(to: window)
+        mode.attach(to: window)
         window.center()
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
 
-        playerWindow = window
-        bindWindowTitle(to: session)
+        return window
     }
 
     private func closeWindow() {
@@ -116,24 +111,6 @@ extension PlayerWindowCoordinator: NSWindowDelegate {
 }
 
 private extension PlayerWindowCoordinator {
-    func makePlayerView(
-        session: PlaybackSession,
-        catalog: TranslationCatalog,
-        auth: ShikimoriAuthController,
-        autoWatchStatus: AutoWatchSyncStatus,
-        onRetryAutoWatch: @escaping () -> Void,
-        windowMode: PlayerWindowModeController,
-        downloadModel: PlayerEpisodeDownloadModel?
-    ) -> PlayerView {
-        PlayerView(
-            session: session, catalog: catalog, auth: auth,
-            autoWatchStatus: autoWatchStatus, onRetryAutoWatch: onRetryAutoWatch,
-            onRequestClose: { [weak self] in self?.closeWindow() },
-            windowMode: windowMode,
-            downloadModel: downloadModel
-        )
-    }
-
     func bindWindowTitle(to session: PlaybackSession) {
         sessionObserver?.cancel()
         sessionObserver = session.$selectedSource

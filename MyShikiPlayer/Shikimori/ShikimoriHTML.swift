@@ -93,18 +93,10 @@ enum ShikimoriHTML {
             if !codeText.isEmpty { segments.append(.codeBlock(language: lang, text: codeText)) }
         case "h1", "h2", "h3", "h4", "h5":
             flushInline(&inlineBuf, into: &segments)
-            let level = Int(String(tag.dropFirst())) ?? 1
-            let inner = (try? element.html()) ?? ""
-            if !inner.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                segments.append(.heading(level: level, text: inner))
-            }
+            appendHeading(element, tag: tag, into: &segments)
         case "ul", "ol":
             flushInline(&inlineBuf, into: &segments)
-            let items = element.children().array().compactMap { li -> String? in
-                guard li.tagName().lowercased() == "li" else { return nil }
-                return try? li.html()
-            }
-            if !items.isEmpty { segments.append(.list(items)) }
+            appendList(element, into: &segments)
         case "img":
             // Top-level (not smiley) <img> — direct image embed (`[img]URL[/img]`).
             if classes.contains("smiley") {
@@ -118,22 +110,7 @@ enum ShikimoriHTML {
                 segments.append(.image(url: url))
             }
         case "a":
-            // `<a class="b-image" data-attrs="{id:N}"><img src="…thumb…"></a>`
-            // is a Shikimori-hosted upload (`[image=ID]` BBCode).
-            if classes.contains("b-image") {
-                flushInline(&inlineBuf, into: &segments)
-                if let url = bImageURL(element) {
-                    segments.append(.image(url: url))
-                }
-            } else if let url = anchorAsImageURL(element) {
-                // Plain `<a href="…image.jpg">…</a>` at block level — Shikimori
-                // doesn't wrap pasted image URLs in `b-image`, so we promote
-                // them to a real image embed instead of a red link.
-                flushInline(&inlineBuf, into: &segments)
-                segments.append(.image(url: url))
-            } else {
-                inlineBuf.append((try? element.outerHtml()) ?? "")
-            }
+            appendAnchor(element, classes: classes, segments: &segments, inlineBuf: &inlineBuf)
         case "p":
             // `<p>` is transparent at block level: recurse so anchor-as-image
             // promotion (above) and any nested block constructs surface, while
@@ -205,171 +182,11 @@ enum ShikimoriHTML {
         buf.removeAll(keepingCapacity: true)
     }
 
-    // MARK: - Inline walker
-
-    private static func walkInline(
-        _ node: Node,
-        into inlines: inout [ShikimoriText.Inline],
-        style: ShikimoriText.InlineStyle?
-    ) {
-        if let text = node as? TextNode {
-            let s = text.getWholeText()
-            guard !s.isEmpty else { return }
-            if let style {
-                inlines.append(.styled(text: s, style: style))
-            } else {
-                inlines.append(.text(s))
-            }
-            return
-        }
-        guard let element = node as? Element else { return }
-        let tag = element.tagName().lowercased()
-        let classes = classNames(element)
-
-        switch tag {
-        case "br":
-            inlines.append(.text("\n"))
-        case "b", "strong":
-            recurseStyled(element, into: &inlines, style: style) { $0.bold = true }
-        case "i", "em":
-            recurseStyled(element, into: &inlines, style: style) { $0.italic = true }
-        case "u":
-            recurseStyled(element, into: &inlines, style: style) { $0.underline = true }
-        case "s", "strike", "del":
-            // Inside `<a class="b-mention">` Shikimori uses <s>@</s> for the
-            // visible "@" prefix. The mention handler emits "@nick" itself,
-            // so we drop this <s> to avoid a double-prefix.
-            if isInsideMention(element) { return }
-            recurseStyled(element, into: &inlines, style: style) { $0.strikethrough = true }
-        case "a":
-            handleAnchor(element, classes: classes, into: &inlines)
-        case "img":
-            handleImg(element, classes: classes, into: &inlines)
-        case "code":
-            let inner = (try? element.text()) ?? ""
-            if !inner.isEmpty { inlines.append(.inlineCode(inner)) }
-        case "div" where classes.contains("b-replies"):
-            handleReplies(element, into: &inlines)
-        case "div", "span", "p":
-            // Transparent — recurse into children with same style.
-            recurseInlines(element, into: &inlines, style: style)
-        default:
-            // Unknown inline tag — preserve content by recursing.
-            recurseInlines(element, into: &inlines, style: style)
-        }
-    }
-
-    private static func recurseInlines(
-        _ element: Element,
-        into inlines: inout [ShikimoriText.Inline],
-        style: ShikimoriText.InlineStyle?
-    ) {
-        for child in element.getChildNodes() {
-            walkInline(child, into: &inlines, style: style)
-        }
-    }
-
-    private static func recurseStyled(
-        _ element: Element,
-        into inlines: inout [ShikimoriText.Inline],
-        style: ShikimoriText.InlineStyle?,
-        mutate: (inout ShikimoriText.InlineStyle) -> Void
-    ) {
-        var next = style ?? ShikimoriText.InlineStyle()
-        mutate(&next)
-        recurseInlines(element, into: &inlines, style: next)
-    }
-
-    // MARK: - Anchor / image / replies
-
-    private static func handleAnchor(
-        _ element: Element,
-        classes: Set<String>,
-        into inlines: inout [ShikimoriText.Inline]
-    ) {
-        // Comment mention: `<a class="b-mention bubbled" data-attrs="{type:comment,id:N,userId:N,text:Nick}">`
-        if classes.contains("b-mention"),
-           let attrs = decodeDataAttrs(element),
-           let type = attrs["type"] as? String,
-           type == "comment",
-           let id = attrs["id"] as? Int {
-            let userId = attrs["userId"] as? Int
-            inlines.append(.commentReference(commentId: id, authorId: userId))
-            return
-        }
-        // Entity link: `<a class="bubbled b-link" data-attrs="{type:anime,id:N,name:…,russian:…}">label</a>`
-        if classes.contains("b-link"),
-           let attrs = decodeDataAttrs(element),
-           let type = attrs["type"] as? String,
-           let id = attrs["id"] as? Int {
-            let label = (attrs["russian"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                ?? (attrs["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                ?? ((try? element.text()).flatMap { $0.isEmpty ? nil : $0 })
-                ?? "ссылка"
-            if let inline = ShikimoriText.entityInline(kind: type, id: id, label: label) {
-                inlines.append(inline)
-                return
-            }
-            // Unknown entity kind — fall through to plain external link below.
-        }
-        guard let href = try? element.attr("href"), !href.isEmpty else { return }
-        let absolute = href.hasPrefix("/") ? ShikimoriHostsStore.webOrigin() + href : href
-        guard let url = URL(string: absolute), ShikimoriText.isSafeExternalURL(url) else { return }
-        let label = (try? element.text()) ?? url.absoluteString
-        inlines.append(.external(url: url, label: label.isEmpty ? url.absoluteString : label))
-    }
-
-    private static func handleImg(
-        _ element: Element,
-        classes: Set<String>,
-        into inlines: inout [ShikimoriText.Inline]
-    ) {
-        if classes.contains("smiley") {
-            // `<img class="smiley" alt=":token:" src="…">`. The token is in
-            // the alt attribute; the catalog maps it to a bundled GIF.
-            if let alt = try? element.attr("alt"), !alt.isEmpty {
-                inlines.append(.smiley(token: alt))
-            }
-            return
-        }
-        // Inline avatars / decorative `<img>`: drop. We don't have a
-        // convenient way to size random remote images mid-text without
-        // breaking line-height; block-level <img> goes through walkBlock
-        // separately and gets its own row.
-    }
-
-    private static func handleReplies(_ element: Element, into inlines: inout [ShikimoriText.Inline]) {
-        var ids: [Int] = []
-        let mentions = (try? element.getElementsByClass("b-mention").array()) ?? []
-        for mention in mentions {
-            if let attrs = decodeDataAttrs(mention), let id = attrs["id"] as? Int {
-                ids.append(id)
-            }
-        }
-        if !ids.isEmpty { inlines.append(.replies(ids)) }
-    }
-
-    private static func isInsideMention(_ element: Element) -> Bool {
-        var cursor: Element? = element.parent()
-        while let c = cursor {
-            if classNames(c).contains("b-mention") { return true }
-            cursor = c.parent()
-        }
-        return false
-    }
-
-    /// SwiftSoup returns an `OrderedSet<String>` and the call throws — wrap it
-    /// once so the walkers can use a plain `Set<String>` everywhere.
-    private static func classNames(_ element: Element) -> Set<String> {
-        guard let names = try? element.classNames() else { return [] }
-        return Set(names)
-    }
-
     // MARK: - Helpers
 
     /// Decodes the HTML-encoded `data-attrs` attribute as JSON.
     /// Shikimori emits it inside double quotes with embedded `&quot;`.
-    private static func decodeDataAttrs(_ element: Element) -> [String: Any]? {
+    static func decodeDataAttrs(_ element: Element) -> [String: Any]? {
         guard let raw = try? element.attr("data-attrs"), !raw.isEmpty else { return nil }
         // SwiftSoup auto-decodes HTML entities when reading attributes,
         // so `raw` is already valid JSON. We still defend against the
@@ -398,7 +215,7 @@ enum ShikimoriHTML {
     /// emoji/whitespace), we treat it as a block image embed. The text-equals-
     /// href guard prevents promoting a sentence link like
     /// `[posted this](shot.jpg)` into a freestanding image.
-    private static func anchorAsImageURL(_ element: Element) -> URL? {
+    static func anchorAsImageURL(_ element: Element) -> URL? {
         guard let href = try? element.attr("href"), !href.isEmpty,
               let url = URL(string: href.hasPrefix("/") ? ShikimoriHostsStore.webOrigin() + href : href),
               ShikimoriText.isSafeExternalURL(url),
@@ -412,7 +229,7 @@ enum ShikimoriHTML {
     /// `<a class="b-image" href="ORIG_URL"><img src="THUMB_URL"></a>` — prefer
     /// the `<a href>` (full-resolution original); fall back to the inner
     /// `<img src>` thumbnail.
-    private static func bImageURL(_ element: Element) -> URL? {
+    static func bImageURL(_ element: Element) -> URL? {
         if let href = try? element.attr("href"),
            let url = URL(string: href),
            ShikimoriText.isSafeExternalURL(url) {
@@ -435,5 +252,42 @@ enum ShikimoriHTML {
             return String(token.dropFirst("language-".count))
         }
         return nil
+    }
+
+    private static func appendList(_ element: Element, into segments: inout [ShikimoriText.Segment]) {
+        let items = element.children().array().compactMap { li -> String? in
+            guard li.tagName().lowercased() == "li" else { return nil }
+            return try? li.html()
+        }
+        if !items.isEmpty { segments.append(.list(items)) }
+    }
+
+    private static func appendAnchor(
+        _ element: Element, classes: Set<String>, segments: inout [ShikimoriText.Segment], inlineBuf: inout String
+    ) {
+        // `<a class="b-image" data-attrs="{id:N}"><img src="…thumb…"></a>`
+        // is a Shikimori-hosted upload (`[image=ID]` BBCode).
+        if classes.contains("b-image") {
+            flushInline(&inlineBuf, into: &segments)
+            if let url = bImageURL(element) {
+                segments.append(.image(url: url))
+            }
+        } else if let url = anchorAsImageURL(element) {
+            // Plain `<a href="…image.jpg">…</a>` at block level — Shikimori
+            // doesn't wrap pasted image URLs in `b-image`, so we promote
+            // them to a real image embed instead of a red link.
+            flushInline(&inlineBuf, into: &segments)
+            segments.append(.image(url: url))
+        } else {
+            inlineBuf.append((try? element.outerHtml()) ?? "")
+        }
+    }
+
+    private static func appendHeading(_ element: Element, tag: String, into segments: inout [ShikimoriText.Segment]) {
+        let level = Int(String(tag.dropFirst())) ?? 1
+        let inner = (try? element.html()) ?? ""
+        if !inner.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            segments.append(.heading(level: level, text: inner))
+        }
     }
 }

@@ -98,6 +98,22 @@ extension AnimeFilterViewModel {
         items.append(contentsOf: selectedMyListStatuses.map {
             ActiveFilterFacet(target: .myList($0), label: $0.displayName)
         })
+        items.append(contentsOf: catalogFacets(catalog, showUnknownIDs: showUnknownIDs))
+
+        if excludeMyList {
+            items.append(ActiveFilterFacet(target: .excludeMyList, label: "Нет в моём списке"))
+        }
+        if excludeCensored {
+            items.append(ActiveFilterFacet(target: .excludeCensored, label: "Без цензурируемого"))
+        }
+        if licensedOnly {
+            items.append(ActiveFilterFacet(target: .licensedOnly, label: "Лицензировано"))
+        }
+        return items
+    }
+
+    private func catalogFacets(_ catalog: FilterCatalog, showUnknownIDs: Bool) -> [ActiveFilterFacet] {
+        var items: [ActiveFilterFacet] = []
         items.append(contentsOf: selectedGenreIds.sorted().compactMap { id in
             guard let name = catalog.genres.first(where: { $0.id == id })?.displayName
                 ?? (showUnknownIDs ? "Жанр #\(id)" : nil) else { return nil }
@@ -123,15 +139,7 @@ extension AnimeFilterViewModel {
                 ?? (showUnknownIDs ? "Студия #\(id)" : nil) else { return nil }
             return ActiveFilterFacet(target: .studio(id: id), label: name)
         })
-        if excludeMyList {
-            items.append(ActiveFilterFacet(target: .excludeMyList, label: "Нет в моём списке"))
-        }
-        if excludeCensored {
-            items.append(ActiveFilterFacet(target: .excludeCensored, label: "Без цензурируемого"))
-        }
-        if licensedOnly {
-            items.append(ActiveFilterFacet(target: .licensedOnly, label: "Лицензировано"))
-        }
+
         return items
     }
 

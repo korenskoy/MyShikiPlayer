@@ -91,48 +91,15 @@ final class Anime365Service {
     }
     let episodeDetail = try await fetchJSON(Anime365EpisodeDetail.self, from: episodeURL)
 
-    // 5. Filter translations
-    let filtered = episodeDetail.translations.filter { translation in
-      guard translation.isActive == 1 else { return false }
-      guard translation.typeKind.lowercased() == "sub" else { return false }
-      if lang == .all { return true }
-      return translation.type.lowercased() == lang.rawValue.lowercased()
-    }
+    let candidates = episodeDetail.translations.compactMap { translation -> SubtitleCandidate? in
+      guard translation.isActive == 1, translation.typeKind.lowercased() == "sub",
+            lang == .all || translation.type.lowercased() == lang.rawValue.lowercased(),
+            let assURL = Anime365Endpoint.assURL(host: config.host, translationId: translation.id),
+            let vttURL = Anime365Endpoint.vttURL(host: config.host, translationId: translation.id) else { return nil }
 
-    // 6. Build candidates (optionally checking ASS availability concurrently)
-    let buildable = filtered.compactMap { translation -> (Anime365Translation, URL, URL)? in
-      guard
-        let assURL = Anime365Endpoint.assURL(host: config.host, translationId: translation.id),
-        let vttURL = Anime365Endpoint.vttURL(host: config.host, translationId: translation.id)
-      else { return nil }
-      return (translation, assURL, vttURL)
-    }
-
-    let availability: [Int: Bool]
-    if checkAss {
-      availability = await withTaskGroup(of: (Int, Bool).self) { group in
-        for (translation, assURL, _) in buildable {
-          let id = translation.id
-          group.addTask { (id, await self.checkAssAvailable(assURL)) }
-        }
-        var result: [Int: Bool] = [:]
-        for await (id, ok) in group { result[id] = ok }
-        return result
-      }
-    } else {
-      availability = [:]
-    }
-
-    let candidates: [SubtitleCandidate] = buildable.compactMap { (translation, assURL, vttURL) in
-      if checkAss, availability[translation.id] != true { return nil }
       return SubtitleCandidate(
-        translationId: translation.id,
-        type: translation.type,
-        typeKind: translation.typeKind,
-        title: translation.title,
-        authorsSummary: translation.authorsSummary,
-        assURL: assURL,
-        vttURL: vttURL
+        translationId: translation.id, type: translation.type, typeKind: translation.typeKind,
+        title: translation.title, authorsSummary: translation.authorsSummary, assURL: assURL, vttURL: vttURL
       )
     }
 
@@ -142,8 +109,25 @@ final class Anime365Service {
       seriesId: series.id,
       seriaId: seria.id,
       title: series.title,
-      subtitles: candidates
+      subtitles: checkAss ? await availableSubtitles(candidates) : candidates
     )
+  }
+
+  private func availableSubtitles(_ candidates: [SubtitleCandidate]) async -> [SubtitleCandidate] {
+    await withTaskGroup(of: Int?.self) { group in
+      for candidate in candidates {
+        group.addTask {
+          await self.checkAssAvailable(candidate.assURL) ? candidate.translationId : nil
+        }
+      }
+
+      var available = Set<Int>()
+      for await id in group {
+        if let id { available.insert(id) }
+      }
+
+      return candidates.filter { available.contains($0.translationId) }
+    }
   }
 
   // MARK: - Private helpers

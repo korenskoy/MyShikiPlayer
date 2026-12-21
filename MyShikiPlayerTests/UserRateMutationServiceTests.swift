@@ -117,9 +117,7 @@ struct UserRateMutationServiceTests {
             configuration: Self.configuration,
             animeId: 50,
             userId: 12,
-            status: "watching",
-            score: 8,
-            episodesWatched: 5
+            entry: NewUserRate(status: "watching", score: 8, episodesWatched: 5)
         )
 
         #expect(capturedMethod == "POST")
@@ -151,9 +149,7 @@ struct UserRateMutationServiceTests {
             configuration: Self.configuration,
             animeId: 1,
             userId: 1,
-            status: "planned",
-            score: nil,
-            episodesWatched: nil
+            entry: NewUserRate(status: "planned")
         )
 
         let userRate = capturedBody?["user_rate"] as? [String: Any]
@@ -245,7 +241,9 @@ struct UserRateMutationServiceTests {
         #expect(userRate?["episodes"] as? String == "7")
         #expect(result.status == "watching") // server preserved
     }
+}
 
+extension UserRateMutationServiceTests {
     // MARK: - deleteUserRate
 
     @Test func deleteUserRateIssuesDeleteAndPostsRemovedEvent() async throws {

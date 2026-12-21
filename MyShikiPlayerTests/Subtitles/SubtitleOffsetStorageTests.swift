@@ -93,10 +93,8 @@ final class SubtitleOffsetStorageTests: XCTestCase {
       storage.setOffset(1.0, forShikimoriId: i, translationId: i)
     }
     var present = 0
-    for i in 0..<205 {
-      if storage.offset(forShikimoriId: i, translationId: i) != 0 {
-        present += 1
-      }
+    for i in 0..<205 where storage.offset(forShikimoriId: i, translationId: i) != 0 {
+      present += 1
     }
     // After reading each entry we may have touched access times and the
     // stored count isn't directly accessible, but we know at most 200 were

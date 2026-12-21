@@ -15,7 +15,7 @@
 import SwiftUI
 
 struct EpisodeGrid: View {
-    @Environment(\.appTheme) private var theme
+    @Environment(\.appTheme) var theme
 
     @Binding var jump: EpisodeJump?
     let episodeCount: Int
@@ -59,11 +59,11 @@ struct EpisodeGrid: View {
     private var shouldChunk: Bool { episodeCount >= chunkingThreshold }
     private var totalChunks: Int { (episodeCount + chunkSize - 1) / chunkSize }
 
-    private func isWatched(_ episode: Int) -> Bool {
+    func isWatched(_ episode: Int) -> Bool {
         episode <= watchedUpTo || locallyWatched.contains(episode)
     }
 
-    private var nextUnwatchedEpisode: Int {
+    var nextUnwatchedEpisode: Int {
         var episode = max(1, watchedUpTo + 1)
         while episode < Int.max, locallyWatched.contains(episode) {
             episode += 1
@@ -184,16 +184,18 @@ struct EpisodeGrid: View {
         }
         .buttonStyle(.plain)
     }
+}
 
+extension EpisodeGrid {
     // MARK: - Compact (8-column numbered tiles) — when there are no previews
 
-    private let compactColumns: [GridItem] = Array(
+    private static let compactColumns: [GridItem] = Array(
         repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
         count: 8
     )
 
     private func compactGrid(range: ClosedRange<Int>) -> some View {
-        LazyVGrid(columns: compactColumns, alignment: .leading, spacing: 8) {
+        LazyVGrid(columns: Self.compactColumns, alignment: .leading, spacing: 8) {
             ForEach(range, id: \.self) { ep in
                 compactTile(for: ep)
                     .episodeTarget(ep, jump: jump, color: theme.accent)
@@ -207,13 +209,7 @@ struct EpisodeGrid: View {
         let reason = gridAvailability.reason(for: episode, availability: availability)
         let current = episode == nextUnwatchedEpisode && !watched && available
 
-        return Button {
-            if available {
-                onTap(episode)
-            } else if reason == .serviceFailed {
-                onServiceFailureTap?(episode)
-            }
-        } label: {
+        return episodeButton(episode, watched: watched, available: available, reason: reason) {
             VStack(spacing: 4) {
                 Text(String(format: "%02d", episode))
                     .font(.dsMono(15, weight: current ? .bold : .semibold))
@@ -246,14 +242,6 @@ struct EpisodeGrid: View {
                     .stroke(current ? theme.accent : theme.line, lineWidth: 1)
             )
         }
-        .buttonStyle(.plain)
-        .episodeActions(
-            episode, availability, reason: reason,
-            retryService: onServiceFailureTap == nil ? nil : gridAvailability.failedService(for: episode),
-            onMark: canMarkWatched(episode) ? onMarkWatched : nil,
-            onDiscuss: onDiscussEpisode
-        )
-        .accessibilityValue(watched ? "просмотрено" : "")
     }
 
     @ViewBuilder
@@ -294,165 +282,13 @@ struct EpisodeGrid: View {
         if watched { return theme.chipBg.opacity(0.5) }
         return theme.card
     }
-}
 
-// MARK: - Card grid (3-column with thumbnails) — when previews exist
-
-private extension EpisodeGrid {
-    static let cardColumns = Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 3)
-
-    func cardGrid(range: ClosedRange<Int>) -> some View {
-        LazyVGrid(columns: Self.cardColumns, alignment: .leading, spacing: 10) {
-            ForEach(range, id: \.self) { ep in
-                card(for: ep)
-                    .episodeTarget(ep, jump: jump, color: theme.accent)
-            }
-        }
-    }
-
-    func card(for episode: Int) -> some View {
-        let watched = isWatched(episode)
-        let available = availability.canPlay(episode)
-        let reason = gridAvailability.reason(for: episode, availability: availability)
-        let current = episode == nextUnwatchedEpisode && !watched && available
-        let preview = episodePreviews[episode]
-
-        return Button {
-            if available {
-                onTap(episode)
-            } else if reason == .serviceFailed {
-                onServiceFailureTap?(episode)
-            }
-        } label: {
-            HStack(spacing: 12) {
-                thumbnail(preview: preview, watched: watched, current: current, episode: episode)
-                    .frame(width: 100)
-                    .aspectRatio(16.0/9.0, contentMode: .fit)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Эпизод \(episode)")
-                        .font(.dsBody(13, weight: current ? .bold : .semibold))
-                        .foregroundStyle(current ? theme.accent : theme.fg)
-                        .lineLimit(1)
-                    cardStatusText(
-                        watched: watched, current: current, available: available,
-                        reason: reason, episode: episode
-                    )
-                    if reason == .notAired, let release = gridAvailability.release(for: episode) {
-                        Text(EpisodeReleaseText.string(from: release.date))
-                            .font(.dsMono(10))
-                            .foregroundStyle(theme.fg3)
-                            .lineLimit(1)
-                            .accessibilityIdentifier("episode.release.\(episode)")
-                    } else if let minutes = episodeDurationMinutes, minutes > 0 {
-                        Text("\(minutes) мин")
-                            .font(.dsMono(10))
-                            .foregroundStyle(theme.fg3)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.trailing, 4)
-            }
-            .padding(10)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(current ? theme.chipBg : theme.card)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(current ? theme.accent : theme.line, lineWidth: 1)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .episodeActions(
-            episode, availability, reason: reason,
-            retryService: onServiceFailureTap == nil ? nil : gridAvailability.failedService(for: episode),
-            onMark: canMarkWatched(episode) ? onMarkWatched : nil,
-            onDiscuss: onDiscussEpisode
-        )
-        .accessibilityValue(watched ? "просмотрено" : "")
-    }
-
-    @ViewBuilder
-    func cardStatusText(
-        watched: Bool, current: Bool, available: Bool,
-        reason: EpisodeAccessReason?, episode: Int
+    func episodeButton<Label: View>(
+        _ episode: Int, watched: Bool, available: Bool, reason: EpisodeAccessReason?,
+        @ViewBuilder label: () -> Label
     ) -> some View {
-        if watched {
-            Text("ПРОСМОТРЕНО")
-                .font(.dsLabel(9))
-                .tracking(1.2)
-                .foregroundStyle(theme.good)
-        } else if current {
-            Text("СЕЙЧАС")
-                .font(.dsLabel(9))
-                .tracking(1.4)
-                .foregroundStyle(theme.accent)
-        } else if !available {
-            Text(reason?.cardLabel ?? "НЕТ ИСТОЧНИКА")
-                .font(.dsLabel(9))
-                .tracking(0.4)
-                .foregroundStyle(reason == .serviceFailed ? theme.accent : theme.fg2)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .accessibilityIdentifier("episode.status.\(episode)")
-        }
-    }
-
-    @ViewBuilder
-    func thumbnail(preview: URL?, watched: Bool, current: Bool, episode: Int) -> some View {
-        ZStack {
-            if let preview {
-                CachedRemoteImage(
-                    url: preview,
-                    contentMode: .fill,
-                    placeholder: { fallbackThumb(episode: episode) },
-                    failure: { fallbackThumb(episode: episode) }
-                )
-            } else {
-                fallbackThumb(episode: episode)
-            }
-
-            if watched {
-                Color.black.opacity(0.55)
-                DSIcon(name: .check, size: 22, weight: .bold)
-                    .foregroundStyle(Color.white)
-            } else if current {
-                Circle()
-                    .fill(theme.accent)
-                    .frame(width: 30, height: 30)
-                DSIcon(name: .play, size: 14, weight: .bold)
-                    .foregroundStyle(theme.mode == .dark ? Color(hex: 0x0B0A0D) : Color.white)
-                    .offset(x: 1)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .stroke(theme.line, lineWidth: 0.5)
-        )
-    }
-
-    func fallbackThumb(episode: Int) -> some View {
-        ZStack {
-            theme.bg2
-            Text(String(format: "%02d", episode))
-                .font(.dsMono(18, weight: .bold))
-                .foregroundStyle(theme.fg3)
-        }
-    }
-}
-
-private extension View {
-    func episodeActions(
-        _ episode: Int,
-        _ availability: EpisodeAvailability,
-        reason: EpisodeAccessReason?,
-        retryService: String?,
-        onMark: ((Int) -> Void)?,
-        onDiscuss: ((Int) -> Void)?
-    ) -> some View {
+        let retryService = onServiceFailureTap == nil ? nil : gridAvailability.failedService(for: episode)
+        let onMark = canMarkWatched(episode) ? onMarkWatched : nil
         let alternative = availability.hasAlternative(episode)
         let unchecked = availability.isUnchecked(episode)
         let action = alternative ? "Выбрать другой перевод" : "Проверить наличие перевода"
@@ -464,7 +300,17 @@ private extension View {
             hint = reason?.explanation ?? (alternative || unchecked ? action : "Смотреть")
         }
 
-        return overlay(alignment: .topTrailing) {
+        return Button {
+            if available {
+                onTap(episode)
+            } else if reason == .serviceFailed {
+                onServiceFailureTap?(episode)
+            }
+        } label: {
+            label()
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
             if alternative || unchecked {
                 DSIcon(name: alternative ? .list : .search, size: 10, weight: .semibold)
                     .foregroundStyle(.secondary)
@@ -473,17 +319,18 @@ private extension View {
                     .accessibilityHidden(true)
             }
         }
-        .disabled(!availability.canPlay(episode) && onMark == nil && onDiscuss == nil && !allowsRetryTap)
+        .disabled(!availability.canPlay(episode) && onMark == nil && onDiscussEpisode == nil && !allowsRetryTap)
         .contextMenu {
             if let onMark {
                 Button("Просмотрено по \(episode)-ю включительно") { onMark(episode) }
             }
-            if let onDiscuss {
+            if let onDiscuss = onDiscussEpisode {
                 Button("Обсудить серию \(episode)") { onDiscuss(episode) }
             }
         }
         .help(hint)
         .accessibilityHint(hint)
+        .accessibilityValue(watched ? "просмотрено" : "")
         .accessibilityIdentifier("translation.episode.\(episode)")
     }
 }

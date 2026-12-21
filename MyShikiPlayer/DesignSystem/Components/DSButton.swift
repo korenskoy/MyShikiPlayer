@@ -44,7 +44,7 @@ struct DSButton<Label: View>: View {
     }
 
     var body: some View {
-        Button(role: role, action: { if !isLoading { action() } }) {
+        Button(role: role, action: { if !isLoading { action() } }, label: {
             HStack(spacing: 8) {
                 if isLoading {
                     ProgressView()
@@ -72,19 +72,31 @@ struct DSButton<Label: View>: View {
                     .stroke(borderColor, lineWidth: 1)
             )
             .opacity(isLoading ? 0.85 : 1)
-        }
+        })
         .buttonStyle(.plain)
         .disabled(isLoading)
     }
 
     private var horizontalPadding: CGFloat {
-        switch size { case .small: 12; case .medium: 16; case .large: 20 }
+        switch size {
+        case .small: 12
+        case .medium: 16
+        case .large: 20
+        }
     }
     private var verticalPadding: CGFloat {
-        switch size { case .small: 7; case .medium: 9; case .large: 12 }
+        switch size {
+        case .small: 7
+        case .medium: 9
+        case .large: 12
+        }
     }
     private var fontSize: CGFloat {
-        switch size { case .small: 12; case .medium: 13; case .large: 14 }
+        switch size {
+        case .small: 12
+        case .medium: 13
+        case .large: 14
+        }
     }
     private var iconSize: CGFloat { fontSize + 2 }
 

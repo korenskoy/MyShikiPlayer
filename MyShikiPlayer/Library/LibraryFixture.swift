@@ -183,23 +183,21 @@ final class LibraryFixtureRateService: UserRateMutating {
         configuration: ShikimoriConfiguration,
         animeId: Int,
         userId: Int,
-        status: String,
-        score: Int?,
-        episodesWatched: Int?
+        entry: NewUserRate
     ) async throws -> UserRateMutationResult {
         if failNext {
             failNext = false
             throw URLError(.notConnectedToInternet)
         }
         let rateId = (rates.keys.max() ?? 0) + 1
-        let episodes = episodesWatched ?? 0
-        let value = score ?? 0
+        let episodes = entry.episodesWatched ?? 0
+        let value = entry.score ?? 0
         rates[rateId] = Rate(
-            animeId: animeId, userId: userId, status: status, score: value,
+            animeId: animeId, userId: userId, status: entry.status, score: value,
             episodes: episodes, rewatches: 0, note: ""
         )
         return UserRateMutationResult(
-            rateId: rateId, status: status, score: value,
+            rateId: rateId, status: entry.status, score: value,
             episodesWatched: episodes, rewatches: 0, text: ""
         )
     }
@@ -229,9 +227,7 @@ final class LibraryFixtureRateService: UserRateMutating {
                 configuration: configuration,
                 animeId: animeId,
                 userId: userId,
-                status: status,
-                score: nil,
-                episodesWatched: nil
+                entry: NewUserRate(status: status)
             )
         }
         CacheEvents.postUserRateChanged(

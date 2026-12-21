@@ -7,45 +7,49 @@ struct SearchView: View {
     ]
   }
 
-  @Environment(\.appTheme) private var theme
+  @Environment(\.appTheme) var theme
   @Environment(\.openURL) private var openURL
   @ObservedObject var auth: ShikimoriAuthController
   @Binding var focusRequested: Bool
   let isDetailVisible: Bool
   let onOpenDetails: (Int) -> Void
 
-  @StateObject private var filter = AnimeFilterViewModel(scope: "search")
-  @StateObject private var model = ExploreViewModel(pinQueryFields: SearchQueryPolicy.apply)
-  @StateObject private var filterCatalog = FilterCatalog()
+  #if DEBUG
+  @StateObject var filter = AnimeFilterViewModel(scope: "search", persists: !SearchFixture.enabled)
+  #else
+  @StateObject var filter = AnimeFilterViewModel(scope: "search")
+  #endif
+  @StateObject var model = ExploreViewModel(pinQueryFields: SearchQueryPolicy.apply)
+  @StateObject var filterCatalog = FilterCatalog()
   @StateObject private var recents = SearchHistoryStore()
-  @StateObject private var entityModel = SearchEntityViewModel()
+  @StateObject var entityModel = SearchEntityViewModel()
   @FocusState private var fieldFocused: Bool
   @State private var filtersOpen = false
   @State private var recentHighlight: Int?
-  @State private var mode: SearchMode = .anime
+  @State private(set) var mode: SearchMode = .anime
   @State private var entityQuery = ""
   @State private var retryCount = 0
-  @State private var entityHighlight: Int?
+  @State private(set) var entityHighlight: Int?
   @State private var entityPresentation: ShikimoriEntityPresentation?
   @AppStorage("search.variant") private var variantRaw = CatalogVariant.grid.rawValue
 
   private var query: AnimeListQuery { model.makeQuery(from: filter) }
 
-  private var animeTextQuery: String {
+  var animeTextQuery: String {
     filter.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
-  private var entityTextQuery: String {
+  var entityTextQuery: String {
     entityQuery.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   private var facetCount: Int { filter.activeFacetCount - (animeTextQuery.isEmpty ? 0 : 1) }
-  private var hasAnimeQuery: Bool { !animeTextQuery.isEmpty || facetCount > 0 }
+  var hasAnimeQuery: Bool { !animeTextQuery.isEmpty || facetCount > 0 }
   private var hasQuery: Bool {
     mode == .anime ? hasAnimeQuery : !entityTextQuery.isEmpty
   }
   private var isPending: Bool { model.activeQuery != query }
-  private var isSearching: Bool {
+  var isSearching: Bool {
     if mode == .anime { return hasAnimeQuery && (isPending || model.isLoading) }
     return !entityTextQuery.isEmpty && entityModel.state == .loading
   }
@@ -65,7 +69,7 @@ struct SearchView: View {
     )
   }
 
-  private var activeConfiguration: ShikimoriConfiguration? {
+  var activeConfiguration: ShikimoriConfiguration? {
     #if DEBUG
     if SearchFixture.enabled { return .testing() }
     #endif
@@ -76,7 +80,7 @@ struct SearchView: View {
     SearchTaskKey(mode: mode, animeRequest: query, entityQuery: entityTextQuery, retry: retryCount)
   }
 
-  private var variant: Binding<CatalogVariant> {
+  var variant: Binding<CatalogVariant> {
     CatalogVariant.binding(raw: $variantRaw)
   }
 
@@ -200,9 +204,9 @@ private extension SearchView {
           text: searchFieldText,
           focused: $fieldFocused,
           isLoading: isSearching,
-          placeholder: searchPlaceholder,
-          accessibilityLabel: searchAccessibilityLabel,
-          accessibilityHint: searchAccessibilityHint,
+          placeholder: mode.searchPlaceholder,
+          accessibilityLabel: mode.searchAccessibilityLabel,
+          accessibilityHint: mode.searchAccessibilityHint,
           onClear: clearText,
           onSubmit: submit
         )
@@ -258,152 +262,12 @@ private extension SearchView {
     }
     .zIndex(1)
   }
-
-  @ViewBuilder
-  private var header: some View {
-    if mode == .anime {
-      let facets = filter.activeFacetItems(catalog: filterCatalog, showUnknownIDs: true)
-      CatalogHeader(
-        title: "Поиск",
-        totalCount: model.items.count,
-        order: .constant(nil),
-        ascending: .constant(false),
-        variant: variant,
-        orderOptions: nil,
-        activeFacets: facets,
-        onRemoveFacet: { facet in filter.remove(facet) },
-        onResetFilters: filter.clearFacets
-      )
-    } else {
-      HStack(alignment: .lastTextBaseline) {
-        Text("Поиск")
-          .font(.dsTitle(28, weight: .bold))
-          .tracking(-0.4)
-          .foregroundStyle(theme.fg)
-        Spacer()
-        if entityModel.state == .loaded, !entityModel.items.isEmpty {
-          Text("\(entityModel.items.count)")
-            .font(.dsMono(12, weight: .semibold))
-            .foregroundStyle(theme.fg3)
-        }
-      }
-      .accessibilityIdentifier("search.entity.header")
-    }
-  }
-
-  private var content: some View {
-    ScrollViewReader { proxy in
-      ScrollView {
-        VStack(alignment: .leading, spacing: 16) {
-          if mode == .anime {
-            animeContent
-          } else {
-            entityContent
-          }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-      }
-      .onChange(of: entityHighlight) { _, index in
-        guard let index, entityModel.items.indices.contains(index) else { return }
-        proxy.scrollTo(entityModel.items[index].id)
-      }
-    }
-  }
-
-  @ViewBuilder
-  private var animeContent: some View {
-    if hasAnimeQuery && animeTextQuery.isEmpty {
-      Text("Результаты по фильтрам без названия")
-        .font(.dsBody(13))
-        .foregroundStyle(theme.fg2)
-    }
-
-    if !hasAnimeQuery || !animeTextQuery.isEmpty {
-      suggestions
-    }
-
-    if hasAnimeQuery {
-      SearchResultsView(
-        model: model,
-        variant: variant.wrappedValue,
-        isSearching: isSearching,
-        isDetailVisible: isDetailVisible,
-        configuration: activeConfiguration,
-        onOpen: open,
-        onReload: reload
-      )
-    }
-  }
-
-  @ViewBuilder
-  private var entityContent: some View {
-    if entityTextQuery.isEmpty {
-      Text(mode.prompt)
-        .font(.dsBody(13))
-        .foregroundStyle(theme.fg3)
-        .padding(.vertical, 12)
-        .accessibilityIdentifier("search.entity.prompt")
-    } else {
-      SearchEntityResultsView(
-        model: entityModel,
-        mode: mode,
-        highlightedIndex: entityHighlight,
-        onOpen: openEntity,
-        onRetry: reloadEntity
-      )
-    }
-  }
-
-  private var suggestions: some View {
-    SearchSuggestions(
-      query: animeTextQuery,
-      catalog: filterCatalog,
-      onSelectGenre: { source in
-        filter.selectGenreFilter(source)
-        filter.searchText = ""
-      },
-      onSelectStudio: { id in
-        filter.selectedStudioIds.insert(id)
-        filter.searchText = ""
-      }
-    )
-  }
 }
 
 // MARK: - Search lifecycle
 
-private extension SearchView {
-  var searchPlaceholder: String {
-    switch mode {
-    case .anime:      return "Найти аниме…"
-    case .characters: return "Найти персонажа…"
-    case .people:     return "Найти человека…"
-    case .manga:      return "Найти мангу…"
-    case .ranobe:     return "Найти ранобэ…"
-    }
-  }
-
-  var searchAccessibilityLabel: String {
-    switch mode {
-    case .anime:      return "Название аниме"
-    case .characters: return "Имя персонажа"
-    case .people:     return "Имя человека"
-    case .manga:      return "Название манги"
-    case .ranobe:     return "Название ранобэ"
-    }
-  }
-
-  var searchAccessibilityHint: String {
-    switch mode {
-    case .anime:      return "Введите название. Нажмите Return, чтобы открыть первый результат."
-    case .characters: return "Введите имя персонажа. Нажмите Return, чтобы открыть первый результат."
-    case .people:     return "Введите имя человека. Нажмите Return, чтобы открыть первый результат."
-    case .manga:      return "Введите название манги. Нажмите Return, чтобы открыть карточку на Shikimori."
-    case .ranobe:     return "Введите название ранобэ. Нажмите Return, чтобы открыть карточку на Shikimori."
-    }
-  }
-
-  func runSearch(for request: AnimeListQuery) async {
+extension SearchView {
+  private func runSearch(for request: AnimeListQuery) async {
     guard !Task.isCancelled, request == query else { return }
     model.clear()
     guard hasAnimeQuery else { return }
@@ -422,7 +286,7 @@ private extension SearchView {
     NetworkLogStore.shared.logUIEvent("search_reload facets=\(facetCount) text_length=\(animeTextQuery.count)")
   }
 
-  func clearText() {
+  private func clearText() {
     switch mode {
     case .anime:
       filter.searchText = ""
@@ -435,7 +299,7 @@ private extension SearchView {
     NetworkLogStore.shared.logUIEvent("search_clear mode=\(mode.rawValue)")
   }
 
-  func submit() {
+  private func submit() {
     if mode == .anime {
       if showsRecentAutocomplete,
          let index = recentHighlight,
@@ -492,7 +356,7 @@ private extension SearchView {
   }
 
   @ViewBuilder
-  func entitySheet(for presentation: ShikimoriEntityPresentation) -> some View {
+  private func entitySheet(for presentation: ShikimoriEntityPresentation) -> some View {
     if let configuration = activeConfiguration {
       ShikimoriEntitySheet(
         route: presentation.route,

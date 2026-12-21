@@ -41,6 +41,12 @@ enum UserRateStatusMutationError: LocalizedError, Equatable {
     }
 }
 
+struct NewUserRate: Sendable {
+    let status: String
+    var score: Int?
+    var episodesWatched: Int?
+}
+
 /// Typed partial edit for an existing `user_rate`. `nil` means the field was
 /// not edited and is omitted from the PATCH body; `0` and `""` are real
 /// values (clear score/rewatches or note).
@@ -83,9 +89,7 @@ protocol UserRateMutating: UserRateEditing {
         configuration: ShikimoriConfiguration,
         animeId: Int,
         userId: Int,
-        status: String,
-        score: Int?,
-        episodesWatched: Int?
+        entry: NewUserRate
     ) async throws -> UserRateMutationResult
 
     /// Removes an existing `user_rate` and notifies subscribed caches.
@@ -185,19 +189,17 @@ final class UserRateMutationService: UserRateMutating {
         configuration: ShikimoriConfiguration,
         animeId: Int,
         userId: Int,
-        status: String,
-        score: Int?,
-        episodesWatched: Int?
+        entry: NewUserRate
     ) async throws -> UserRateMutationResult {
         let rest = ShikimoriRESTClient(configuration: configuration, session: session)
         let body = UserRateV2CreateBody(userRate: .init(
             userId: String(userId),
             targetId: String(animeId),
             targetType: "Anime",
-            status: status,
-            score: score.map(String.init),
+            status: entry.status,
+            score: entry.score.map(String.init),
             chapters: nil,
-            episodes: episodesWatched.map(String.init),
+            episodes: entry.episodesWatched.map(String.init),
             volumes: nil,
             rewatches: nil,
             text: nil
@@ -207,7 +209,7 @@ final class UserRateMutationService: UserRateMutating {
               created.userId == userId,
               created.targetId == animeId,
               created.targetType == "Anime",
-              created.status == status else {
+              created.status == entry.status else {
             throw UserRateStatusMutationError.invalidResponse
         }
         let result = UserRateMutationResult(
@@ -257,9 +259,7 @@ final class UserRateMutationService: UserRateMutating {
             configuration: configuration,
             animeId: animeId,
             userId: userId,
-            status: status,
-            score: nil,
-            episodesWatched: nil
+            entry: NewUserRate(status: status)
         )
     }
 

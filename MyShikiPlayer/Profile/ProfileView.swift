@@ -12,6 +12,7 @@ import SwiftUI
 struct ProfileView: View {
     @Environment(\.appTheme) private var theme
     @ObservedObject var auth: ShikimoriAuthController
+    @ObservedObject private var index = MyListIndex.shared
     @StateObject private var vm = ProfileViewModel()
     @State private var isSettingsPresented: Bool = false
     @State private var failedToOpenClubs = false
@@ -29,6 +30,7 @@ struct ProfileView: View {
                 } else {
                     ProfileContent(
                         snapshot: vm.snapshot, isLoading: vm.isLoading,
+                        watchedEpisodes: vm.profile.flatMap { index.watchedEpisodes(for: $0.id) },
                         configuration: auth.configuration, onOpenAnime: onOpenAnime, onOpenStatus: onOpenStatus
                     )
                 }
@@ -43,6 +45,7 @@ struct ProfileView: View {
         .background(theme.bg)
         .task(id: auth.profile?.id) {
             guard let config = auth.configuration, let userId = auth.profile?.id else { return }
+            index.loadIfNeeded(configuration: config, userId: userId)
             await vm.reload(configuration: config, userId: userId)
         }
         .alert("Не удалось открыть клубы на Shikimori", isPresented: $failedToOpenClubs) {
@@ -138,8 +141,9 @@ struct ProfileView: View {
                 .multilineTextAlignment(.center)
             Button("Повторить") {
                 Task {
-                    guard let config = auth.configuration, let uid = auth.profile?.id else { return }
-                    await vm.reload(configuration: config, userId: uid, forceRefresh: true)
+                    guard let config = auth.configuration, let userId = auth.profile?.id else { return }
+                    index.loadIfNeeded(configuration: config, userId: userId)
+                    await vm.reload(configuration: config, userId: userId, forceRefresh: true)
                 }
             }
             .buttonStyle(.bordered)

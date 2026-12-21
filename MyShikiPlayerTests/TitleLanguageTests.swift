@@ -148,7 +148,10 @@ final class TitleLanguageTests: XCTestCase {
         let remoteItem = try XCTUnwrap(HistoryMerger.mapRemote(remote))
         XCTAssertEqual(remoteItem.displayTitle(for: .russian), "Атака титанов")
         XCTAssertEqual(remoteItem.displayTitle(for: .romaji), "Shingeki no Kyojin")
+    }
 
+    func testJournalPreservesBothTitlesAndReadsLegacyEvents() throws {
+        let day = Date(timeIntervalSince1970: 1_800_000_000)
         let local = WatchHistoryStore.Event(
             id: UUID(),
             shikimoriId: 42,

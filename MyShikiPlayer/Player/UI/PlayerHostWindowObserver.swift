@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import Combine
 import SwiftUI
 
 struct PlayerHostWindowObserver: NSViewRepresentable {
@@ -27,35 +28,25 @@ struct PlayerHostWindowObserver: NSViewRepresentable {
         var onWindow: ((NSWindow?) -> Void)?
         var onKeyStatus: ((Bool) -> Void)?
 
+        private var keyObserver: AnyCancellable?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            NotificationCenter.default.removeObserver(self)
+            keyObserver = nil
             onWindow?(window)
             guard let window else {
                 onKeyStatus?(false)
                 return
             }
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(keyChanged),
-                name: NSWindow.didBecomeKeyNotification,
-                object: window
-            )
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(keyChanged),
-                name: NSWindow.didResignKeyNotification,
-                object: window
-            )
+            let center = NotificationCenter.default
+            keyObserver = center.publisher(for: NSWindow.didBecomeKeyNotification, object: window)
+                .merge(with: center.publisher(for: NSWindow.didResignKeyNotification, object: window))
+                .sink { [weak self] _ in self?.keyChanged() }
             keyChanged()
         }
 
-        @objc private func keyChanged() {
+        private func keyChanged() {
             onKeyStatus?(window?.isKeyWindow == true)
-        }
-
-        deinit {
-            NotificationCenter.default.removeObserver(self)
         }
     }
 }

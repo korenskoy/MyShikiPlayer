@@ -115,8 +115,7 @@ final class AnimeRolesTests: XCTestCase {
         XCTAssertTrue(loader.entries(matching: "unknown").isEmpty)
     }
 
-    func testVoiceActorsLoadOnDemandOnceCacheEmptyAndRetryErrors() async {
-        let log = RolesRequestLog()
+    private func voiceActorSession(log: RolesRequestLog) -> URLSession {
         let rolesPayload = Data("""
         [
           {"roles":["Main"],"roles_russian":["Главный"],
@@ -127,7 +126,7 @@ final class AnimeRolesTests: XCTestCase {
            "character":{"id":503,"name":"Sakura Haruno","russian":"Сакура Харуно"},"person":null}
         ]
         """.utf8)
-        let session = MockURLSession.make { request in
+        return MockURLSession.make { request in
             log.record(request)
             switch request.url?.path {
             case "/api/animes/77/roles":
@@ -149,6 +148,11 @@ final class AnimeRolesTests: XCTestCase {
                 return (rolesResponse(request, status: 404), Data("{}".utf8))
             }
         }
+    }
+
+    func testVoiceActorsLoadOnDemandOnceCacheEmptyAndRetryErrors() async {
+        let log = RolesRequestLog()
+        let session = voiceActorSession(log: log)
         let loader = AnimeRolesLoader(session: session)
         await loader.load(animeId: 77, configuration: configuration)
         XCTAssertEqual(log.characterPaths().count, 0)

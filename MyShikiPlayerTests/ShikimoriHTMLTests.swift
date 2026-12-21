@@ -214,7 +214,8 @@ struct ShikimoriHTMLInlineTests {
         // Decoded data-attrs: {"type":"comment","id":42,"userId":7,"text":"Nick"}
         let html = #"""
         <a class="b-mention bubbled"
-           data-attrs="{&quot;type&quot;:&quot;comment&quot;,&quot;id&quot;:42,&quot;userId&quot;:7,&quot;text&quot;:&quot;Nick&quot;}">@Nick</a>
+           data-attrs="{&quot;type&quot;:&quot;comment&quot;,&quot;id&quot;:42,&quot;userId&quot;:7,
+            &quot;text&quot;:&quot;Nick&quot;}">@Nick</a>
         """#
         let runs = ShikimoriHTML.parseInlines(html)
         // `<s>` prefix handling and other quirks may surround it; assert at least one
@@ -231,7 +232,8 @@ struct ShikimoriHTMLInlineTests {
     @Test func bLinkAnimeBecomesAnimeInline() {
         let html = #"""
         <a class="bubbled b-link"
-           data-attrs="{&quot;type&quot;:&quot;anime&quot;,&quot;id&quot;:9999,&quot;name&quot;:&quot;Foo&quot;,&quot;russian&quot;:&quot;Фу&quot;}">label</a>
+           data-attrs="{&quot;type&quot;:&quot;anime&quot;,&quot;id&quot;:9999,&quot;name&quot;:&quot;Foo&quot;,
+            &quot;russian&quot;:&quot;Фу&quot;}">label</a>
         """#
         let runs = ShikimoriHTML.parseInlines(html)
         #expect(runs.count == 1)

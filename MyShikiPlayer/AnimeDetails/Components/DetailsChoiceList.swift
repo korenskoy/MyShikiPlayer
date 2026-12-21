@@ -46,7 +46,7 @@ struct DetailsChoiceList<Item: Hashable>: View {
 
     private func row(for item: Item) -> some View {
         let selected = isSelected(item)
-        return Button(action: { onSelect(item) }) {
+        return Button(action: { onSelect(item) }, label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(titleFor(item))
@@ -71,7 +71,7 @@ struct DetailsChoiceList<Item: Hashable>: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(selected ? theme.chipBg : Color.clear)
             )
-        }
+        })
         .buttonStyle(.plain)
     }
 }

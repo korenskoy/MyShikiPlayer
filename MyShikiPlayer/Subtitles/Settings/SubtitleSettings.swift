@@ -9,57 +9,6 @@
 import SwiftUI
 import Observation
 
-// MARK: - Enums
-
-enum SubtitlePreferredLanguage: String, CaseIterable, Codable, Sendable {
-  case auto
-  case subRu
-  case subEn
-  case off
-}
-
-enum SubtitleFontWeight: String, CaseIterable, Codable, Sendable {
-  case regular
-  case medium
-  case semibold
-  case bold
-  case heavy
-
-  var swiftUIWeight: Font.Weight {
-    switch self {
-    case .regular:  return .regular
-    case .medium:   return .medium
-    case .semibold: return .semibold
-    case .bold:     return .bold
-    case .heavy:    return .heavy
-    }
-  }
-}
-
-enum SubtitleBackgroundStyle: String, CaseIterable, Codable, Sendable {
-  case none
-  case shadow
-  case box
-}
-
-// MARK: - Defaults
-
-private enum Defaults {
-  static let preferredLanguage = SubtitlePreferredLanguage.auto
-  static let useStudioStyle = true
-  static let fontFamily = "SF Pro Display"
-  static let fontSize: Double = 28
-  static let fontWeight = SubtitleFontWeight.semibold
-  static let textColorHex = "#FFFFFF"
-  static let outlineColorHex = "#000000"
-  static let outlineWidth: Double = 2.0
-  static let shadowEnabled = true
-  static let backgroundStyle = SubtitleBackgroundStyle.shadow
-  static let backgroundOpacity: Double = 0.35
-  static let verticalPosition: Double = 0.92
-  static let maxLines = 3
-}
-
 // MARK: - SubtitleSettings
 
 /// Computed properties below explicitly call `access(keyPath:)` and `withMutation(keyPath:)`
@@ -109,7 +58,7 @@ final class SubtitleSettings {
   private var _preferredLanguage = Backing<SubtitlePreferredLanguage>(
     read: { d in
       guard let raw = d.string(forKey: SettingsKeys.subtitlesPreferredLanguage),
-            let v = SubtitlePreferredLanguage(rawValue: raw) else { return Defaults.preferredLanguage }
+            let v = SubtitlePreferredLanguage(rawValue: raw) else { return SubtitleDefaults.preferredLanguage }
       return v
     },
     write: { d, v in d.set(v.rawValue, forKey: SettingsKeys.subtitlesPreferredLanguage) }
@@ -119,26 +68,26 @@ final class SubtitleSettings {
   private var _useStudioStyle = Backing<Bool>(
     read: { d in
       guard let stored = d.object(forKey: SettingsKeys.subtitlesUseStudioStyle) else {
-        return Defaults.useStudioStyle
+        return SubtitleDefaults.useStudioStyle
       }
-      return (stored as? Bool) ?? Defaults.useStudioStyle
+      return (stored as? Bool) ?? SubtitleDefaults.useStudioStyle
     },
     write: { d, v in d.set(v, forKey: SettingsKeys.subtitlesUseStudioStyle) }
   )
 
   @ObservationIgnored
   private var _fontFamily = Backing<String>(
-    read: { d in d.string(forKey: SettingsKeys.subtitlesFontFamily) ?? Defaults.fontFamily },
+    read: { d in d.string(forKey: SettingsKeys.subtitlesFontFamily) ?? SubtitleDefaults.fontFamily },
     write: { d, v in d.set(v, forKey: SettingsKeys.subtitlesFontFamily) }
   )
 
   @ObservationIgnored
   private var _fontSize = Backing<Double>(
     read: { d in
-      guard let stored = d.object(forKey: SettingsKeys.subtitlesFontSize) else { return Defaults.fontSize }
+      guard let stored = d.object(forKey: SettingsKeys.subtitlesFontSize) else { return SubtitleDefaults.fontSize }
       if let v = stored as? Double { return v }
       if let v = stored as? Int { return Double(v) }
-      return Defaults.fontSize
+      return SubtitleDefaults.fontSize
     },
     write: { d, v in d.set(v, forKey: SettingsKeys.subtitlesFontSize) }
   )
@@ -147,7 +96,7 @@ final class SubtitleSettings {
   private var _fontWeight = Backing<SubtitleFontWeight>(
     read: { d in
       guard let raw = d.string(forKey: SettingsKeys.subtitlesFontWeight),
-            let v = SubtitleFontWeight(rawValue: raw) else { return Defaults.fontWeight }
+            let v = SubtitleFontWeight(rawValue: raw) else { return SubtitleDefaults.fontWeight }
       return v
     },
     write: { d, v in d.set(v.rawValue, forKey: SettingsKeys.subtitlesFontWeight) }
@@ -175,11 +124,11 @@ final class SubtitleSettings {
   private var _outlineWidth = Backing<Double>(
     read: { d in
       guard let stored = d.object(forKey: SettingsKeys.subtitlesOutlineWidth) else {
-        return Defaults.outlineWidth
+        return SubtitleDefaults.outlineWidth
       }
       if let v = stored as? Double { return v }
       if let v = stored as? Int { return Double(v) }
-      return Defaults.outlineWidth
+      return SubtitleDefaults.outlineWidth
     },
     write: { d, v in d.set(v, forKey: SettingsKeys.subtitlesOutlineWidth) }
   )
@@ -188,9 +137,9 @@ final class SubtitleSettings {
   private var _shadowEnabled = Backing<Bool>(
     read: { d in
       guard let stored = d.object(forKey: SettingsKeys.subtitlesShadowEnabled) else {
-        return Defaults.shadowEnabled
+        return SubtitleDefaults.shadowEnabled
       }
-      return (stored as? Bool) ?? Defaults.shadowEnabled
+      return (stored as? Bool) ?? SubtitleDefaults.shadowEnabled
     },
     write: { d, v in d.set(v, forKey: SettingsKeys.subtitlesShadowEnabled) }
   )
@@ -199,7 +148,7 @@ final class SubtitleSettings {
   private var _backgroundStyle = Backing<SubtitleBackgroundStyle>(
     read: { d in
       guard let raw = d.string(forKey: SettingsKeys.subtitlesBackgroundStyle),
-            let v = SubtitleBackgroundStyle(rawValue: raw) else { return Defaults.backgroundStyle }
+            let v = SubtitleBackgroundStyle(rawValue: raw) else { return SubtitleDefaults.backgroundStyle }
       return v
     },
     write: { d, v in d.set(v.rawValue, forKey: SettingsKeys.subtitlesBackgroundStyle) }
@@ -209,11 +158,11 @@ final class SubtitleSettings {
   private var _backgroundOpacity = Backing<Double>(
     read: { d in
       guard let stored = d.object(forKey: SettingsKeys.subtitlesBackgroundOpacity) else {
-        return Defaults.backgroundOpacity
+        return SubtitleDefaults.backgroundOpacity
       }
       if let v = stored as? Double { return v }
       if let v = stored as? Int { return Double(v) }
-      return Defaults.backgroundOpacity
+      return SubtitleDefaults.backgroundOpacity
     },
     write: { d, v in d.set(v, forKey: SettingsKeys.subtitlesBackgroundOpacity) }
   )
@@ -222,11 +171,11 @@ final class SubtitleSettings {
   private var _verticalPosition = Backing<Double>(
     read: { d in
       guard let stored = d.object(forKey: SettingsKeys.subtitlesVerticalPosition) else {
-        return Defaults.verticalPosition
+        return SubtitleDefaults.verticalPosition
       }
       if let v = stored as? Double { return v }
       if let v = stored as? Int { return Double(v) }
-      return Defaults.verticalPosition
+      return SubtitleDefaults.verticalPosition
     },
     write: { d, v in d.set(v, forKey: SettingsKeys.subtitlesVerticalPosition) }
   )
@@ -234,10 +183,10 @@ final class SubtitleSettings {
   @ObservationIgnored
   private var _maxLines = Backing<Int>(
     read: { d in
-      guard let stored = d.object(forKey: SettingsKeys.subtitlesMaxLines) else { return Defaults.maxLines }
+      guard let stored = d.object(forKey: SettingsKeys.subtitlesMaxLines) else { return SubtitleDefaults.maxLines }
       if let v = stored as? Int { return v }
       if let v = stored as? Double { return Int(v) }
-      return Defaults.maxLines
+      return SubtitleDefaults.maxLines
     },
     write: { d, v in d.set(v, forKey: SettingsKeys.subtitlesMaxLines) }
   )
@@ -247,7 +196,9 @@ final class SubtitleSettings {
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
   }
+}
 
+extension SubtitleSettings {
   // MARK: - Properties
 
   var preferredLanguage: SubtitlePreferredLanguage {
@@ -437,49 +388,4 @@ final class SubtitleSettings {
     _verticalPosition.invalidate()
     _maxLines.invalidate()
   }
-
-  // MARK: - Language resolution
-
-  /// Returns the typed language for the current preferredLanguage, resolved against the system locale.
-  /// Returns nil when the user has disabled automatic subtitle selection.
-  var resolvedLanguage: SubtitleLanguage? {
-    resolvedLanguage(locale: Locale.current)
-  }
-
-  /// Overload that accepts an explicit locale for testing.
-  func resolvedLanguage(locale: Locale) -> SubtitleLanguage? {
-    switch preferredLanguage {
-    case .off:
-      return nil
-    case .subRu:
-      return .ru
-    case .subEn:
-      return .en
-    case .auto:
-      let lang = locale.language.languageCode?.identifier ?? ""
-      return lang == "ru" ? .ru : .en
-    }
-  }
-
-  /// String API-token form, kept for callers that still need it.
-  var resolvedAPILanguageFilter: String? {
-    resolvedAPILanguageFilter(locale: Locale.current)
-  }
-
-  /// Overload that accepts an explicit locale for testing.
-  func resolvedAPILanguageFilter(locale: Locale) -> String? {
-    resolvedLanguage(locale: locale)?.apiToken
-  }
-}
-
-extension SubtitleSettings {
-  nonisolated static let availableFontFamilies: [String] = [
-    "SF Pro Display",
-    "SF Pro Text",
-    "SF Pro Rounded",
-    "SF Mono",
-    "Helvetica Neue",
-    "Avenir Next",
-    "Menlo"
-  ]
 }

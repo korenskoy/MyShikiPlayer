@@ -266,7 +266,9 @@ final class Anime365ServiceTests: XCTestCase {
     let result = try await service.searchSubtitles(shikimoriId: 60, episode: 1, checkAss: true)
     XCTAssertEqual(result.subtitles.map(\.translationId), [600])
   }
+}
 
+extension Anime365ServiceTests {
   // MARK: - episodeInt wire format
 
   /// Anime365 switched `episodeInt` from a string to a JSON number. Decoding it as a
@@ -312,18 +314,18 @@ final class Anime365ServiceTests: XCTestCase {
   // MARK: - unwrapData (envelope)
 
   func test_wrappedDataEnvelopeDecodes() throws {
-    let json = """
+    let json = Data("""
     {"data": [{"id": 1, "myAnimeListId": 5}]}
-    """.data(using: .utf8)!
+    """.utf8)
     let envelope = try JSONDecoder().decode(Anime365DataEnvelope<[Anime365Series]>.self, from: json)
     XCTAssertEqual(envelope.value.count, 1)
     XCTAssertEqual(envelope.value[0].id, 1)
   }
 
   func test_flatArrayDecodes() throws {
-    let json = """
+    let json = Data("""
     [{"id": 2, "myAnimeListId": 9}]
-    """.data(using: .utf8)!
+    """.utf8)
     let envelope = try JSONDecoder().decode(Anime365DataEnvelope<[Anime365Series]>.self, from: json)
     XCTAssertEqual(envelope.value.count, 1)
     XCTAssertEqual(envelope.value[0].myAnimeListId, 9)

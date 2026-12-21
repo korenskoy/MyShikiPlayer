@@ -9,8 +9,12 @@ final class ShikimoriRESTClient: Sendable {
     private let http: ShikimoriHTTPClient
     private let apiBase: URL
 
-    init(configuration: ShikimoriConfiguration, session: URLSession = .shared) {
-        self.http = ShikimoriHTTPClient(configuration: configuration, session: session)
+    init(
+        configuration: ShikimoriConfiguration,
+        session: URLSession = .shared,
+        throttler: RequestThrottler = .shared
+    ) {
+        self.http = ShikimoriHTTPClient(configuration: configuration, session: session, throttler: throttler)
         self.apiBase = configuration.apiBaseURL
     }
 
@@ -181,6 +185,21 @@ final class ShikimoriRESTClient: Sendable {
 
     func userRates(query: UserRatesListQuery = UserRatesListQuery()) async throws -> [UserRateV2] {
         try await get("api/v2/user_rates", queryItems: query.queryItems())
+    }
+
+    /// The unpaginated endpoint returns the entire anime list.
+    func animeRates(userId: Int) async throws -> [Int: UserRateV2] {
+        var query = UserRatesListQuery()
+        query.userId = userId
+        query.targetType = "Anime"
+        let rates = try await userRates(query: query)
+        guard rates.allSatisfy({ $0.userId == userId && $0.targetType == "Anime" && $0.episodes >= 0 }) else {
+            throw URLError(.badServerResponse)
+        }
+
+        return Dictionary(rates.map { ($0.targetId, $0) }, uniquingKeysWith: { first, second in
+            first.updatedAt > second.updatedAt ? first : second
+        })
     }
 
     func userRate(id: Int) async throws -> UserRateV2 {

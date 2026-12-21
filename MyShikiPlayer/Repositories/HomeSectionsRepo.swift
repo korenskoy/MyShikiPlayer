@@ -86,40 +86,22 @@ final class HomeSectionsRepo: HomeRepository {
         let session = self.session
         return try await pending.run(for: key) { [weak self] in
             // Step 1: REST (all in parallel — they are fast and not rate-limited).
-            async let trendingRaw = Self.fetchSectionRaw(
-                configuration,
-                session: session,
-                query: Self.trendingQuery(),
-                label: "trending"
+            let loaded = await Self.loadSections(
+                configuration, session: session, userId: userId
             )
-            async let newEpisodesRaw = Self.fetchSectionRaw(
-                configuration,
-                session: session,
-                query: Self.newEpisodesQuery(),
-                label: "new_episodes"
-            )
-            async let recommendationsRaw = Self.fetchSectionRaw(
-                configuration,
-                session: session,
-                query: Self.recommendationsQuery(),
-                label: "recommendations"
-            )
-            async let ratesResult = Self.fetchRates(configuration, session: session, userId: userId)
-
-            let (trending, newEpisodes, recommendations, rates) = await (trendingRaw, newEpisodesRaw, recommendationsRaw, ratesResult)
             try Task.checkCancellation()
 
-            let sections = [trending, newEpisodes, recommendations]
+            let sections = [loaded.trending, loaded.newEpisodes, loaded.recommendations]
             var ids = Set(sections.joined().lazy.filter(\.needsPosterEnrichment).map(\.id))
-            let watched = try? rates.get()
+            let watched = try? loaded.rates.get()
             if let watched { ids.formUnion(watched.map(\.targetId)) }
 
             let summariesById = await Self.fetchSummaries(configuration, session: session, ids: Array(ids))
             try Task.checkCancellation()
 
-            let tEnriched = Self.applyPosters(to: trending, summaries: summariesById, label: "trending")
-            let nEnriched = Self.applyPosters(to: newEpisodes, summaries: summariesById, label: "new_episodes")
-            let rEnriched = Self.applyPosters(to: recommendations, summaries: summariesById, label: "recommendations")
+            let tEnriched = Self.applyPosters(to: loaded.trending, summaries: summariesById, label: "trending")
+            let nEnriched = Self.applyPosters(to: loaded.newEpisodes, summaries: summariesById, label: "new_episodes")
+            let rEnriched = Self.applyPosters(to: loaded.recommendations, summaries: summariesById, label: "recommendations")
             let continueItems = Self.buildContinueItems(rates: watched ?? [], summaries: summariesById)
             let snap = Snapshot(
                 featuredHero: tEnriched.first,
@@ -156,7 +138,9 @@ final class HomeSectionsRepo: HomeRepository {
         pending.cancelAll()
         DiskBackup.remove(filename: diskFilename)
     }
+}
 
+private extension HomeSectionsRepo {
     // MARK: - Queries
 
     private static func trendingQuery() -> AnimeListQuery {
@@ -183,6 +167,41 @@ final class HomeSectionsRepo: HomeRepository {
     }
 
     // MARK: - REST loaders
+
+    private struct Sections {
+        let trending: [AnimeListItem]
+        let newEpisodes: [AnimeListItem]
+        let recommendations: [AnimeListItem]
+        let rates: Result<[UserRateV2], Error>
+    }
+
+    private static func loadSections(
+        _ configuration: ShikimoriConfiguration, session: URLSession, userId: Int?
+    ) async -> Sections {
+        async let trendingRaw = Self.fetchSectionRaw(
+            configuration,
+            session: session,
+            query: Self.trendingQuery(),
+            label: "trending"
+        )
+        async let newEpisodesRaw = Self.fetchSectionRaw(
+            configuration,
+            session: session,
+            query: Self.newEpisodesQuery(),
+            label: "new_episodes"
+        )
+        async let recommendationsRaw = Self.fetchSectionRaw(
+            configuration,
+            session: session,
+            query: Self.recommendationsQuery(),
+            label: "recommendations"
+        )
+        async let ratesResult = Self.fetchRates(configuration, session: session, userId: userId)
+        return await Sections(
+            trending: trendingRaw, newEpisodes: newEpisodesRaw,
+            recommendations: recommendationsRaw, rates: ratesResult
+        )
+    }
 
     private static func fetchSectionRaw(
         _ config: ShikimoriConfiguration,
@@ -243,10 +262,9 @@ final class HomeSectionsRepo: HomeRepository {
                     NetworkLogStore.shared.logUIEvent(
                         "home_enrich_429 attempt=\(attempt) will_retry=\(willRetry)"
                     )
-                }
-            ) {
-                try await gql.animes(ids: ids)
-            }
+                },
+                { try await gql.animes(ids: ids) }
+            )
             if retryCount > 0 {
                 NetworkLogStore.shared.logUIEvent(
                     "home_enrich_retry_success attempt=\(retryCount) got=\(summaries.count)"

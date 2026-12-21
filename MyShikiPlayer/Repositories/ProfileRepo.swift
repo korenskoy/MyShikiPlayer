@@ -61,21 +61,25 @@ final class ProfileRepo: ProfileRepository {
         let favourites: [AnimeListItem]
         let favouriteCharacters: [UserFavouriteEntity]
         let favouritePeople: [UserFavouriteEntity]
+        let watchedEpisodes: Int?
 
         init(
             profile: UserProfile,
             favourites: [AnimeListItem],
             favouriteCharacters: [UserFavouriteEntity] = [],
-            favouritePeople: [UserFavouriteEntity] = []
+            favouritePeople: [UserFavouriteEntity] = [],
+            watchedEpisodes: Int? = nil
         ) {
             self.profile = profile
             self.favourites = favourites
             self.favouriteCharacters = favouriteCharacters
             self.favouritePeople = favouritePeople
+            self.watchedEpisodes = watchedEpisodes
         }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
+            watchedEpisodes = try c.decodeIfPresent(Int.self, forKey: .watchedEpisodes)
             profile = try c.decode(UserProfile.self, forKey: .profile)
             favourites = try c.decode([AnimeListItem].self, forKey: .favourites)
             favouriteCharacters = try c.decodeIfPresent([UserFavouriteEntity].self, forKey: .favouriteCharacters) ?? []
@@ -110,6 +114,7 @@ final class ProfileRepo: ProfileRepository {
             let loadedProfile = try await profile
             guard loadedProfile.id == userId else { throw URLError(.badServerResponse) }
 
+            async let progress = publicOnly ? (try? rest.animeRates(userId: userId)) : nil
             let loadedFavourites = try? await favourites
             let rawFavs = loadedFavourites?.animes ?? []
             let favs = await Self.loadFavouriteListItems(
@@ -118,13 +123,15 @@ final class ProfileRepo: ProfileRepository {
                 rawFavs: rawFavs,
                 publicOnly: publicOnly
             )
+            let episodes = await progress.flatMap { UserRateV2.episodeTotal($0.values.lazy.map(\.episodes)) }
             try Task.checkCancellation()
 
             let snap = Snapshot(
                 profile: loadedProfile,
                 favourites: favs,
                 favouriteCharacters: loadedFavourites?.favouriteCharacters ?? [],
-                favouritePeople: loadedFavourites?.favouritePeople ?? []
+                favouritePeople: loadedFavourites?.favouritePeople ?? [],
+                watchedEpisodes: episodes
             )
             self?.cache.set(snap, for: userId)
             if let strongSelf = self, !publicOnly {

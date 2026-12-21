@@ -76,11 +76,6 @@ final class TTLCache<Key: Hashable, Value> {
 
     var count: Int { storage.count }
 
-    /// Snapshot of all entries with their timestamps — for disk serialization.
-    var allEntries: [(key: Key, value: Value, storedAt: Date)] {
-        storage.map { (key: $0.key, value: $0.value.value, storedAt: $0.value.storedAt) }
-    }
-
     /// Restore an entry preserving its original timestamp — for loading from
     /// disk. If the entry is already past TTL, `get(_)` returns nil, but
     /// `getStale(_)` will return it (SWR).
@@ -99,5 +94,17 @@ final class TTLCache<Key: Hashable, Value> {
               let oldest = storage.min(by: { $0.value.storedAt < $1.value.storedAt }) else { return }
 
         storage.removeValue(forKey: oldest.key)
+    }
+}
+
+extension TTLCache where Key: Codable, Value: Codable {
+    struct Snapshot: Codable {
+        let key: Key
+        let value: Value
+        let storedAt: Date
+    }
+
+    var allEntries: [Snapshot] {
+        storage.map { Snapshot(key: $0.key, value: $0.value.value, storedAt: $0.value.storedAt) }
     }
 }

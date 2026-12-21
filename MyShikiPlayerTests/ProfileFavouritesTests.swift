@@ -31,6 +31,13 @@ final class ProfileFavouritesTests: XCTestCase {
         )
     }
 
+    func testEpisodeTotalRejectsInvalidCountsAndOverflow() {
+        XCTAssertEqual(UserRateV2.episodeTotal([]), 0)
+        XCTAssertEqual(UserRateV2.episodeTotal([1, 0, 3]), 4)
+        XCTAssertNil(UserRateV2.episodeTotal([-1]))
+        XCTAssertNil(UserRateV2.episodeTotal([Int.max, 1]))
+    }
+
     func testFavouritesDecodeSeparatesTypesAndDeduplicatesPeopleWithoutFailingOnOneField() throws {
         let data = Data("""
         {"animes":[{"id":1,"name":"Anime"}],
@@ -84,9 +91,20 @@ final class ProfileFavouritesTests: XCTestCase {
         XCTAssertTrue(decoded.favouritePeople.isEmpty)
     }
 
-    func testProfileRepoKeepsFavouriteDataPerUserAndType() async throws {
-        let session = MockURLSession.make { request in
+    private func favouritesSession() -> URLSession {
+        MockURLSession.make { request in
             switch request.url?.path {
+            case "/api/v2/user_rates":
+                guard request.value(forHTTPHeaderField: "Authorization") == nil,
+                      request.url?.query?.contains("user_id=42") == true else {
+                    return (HTTPURLResponse(url: request.url!, statusCode: 403, httpVersion: nil, headerFields: nil)!, Data())
+                }
+                let row = """
+                {"id":1,"user_id":42,"target_id":50,"target_type":"Anime","status":"watching","score":0,
+                 "episodes":7,"volumes":0,"chapters":0,"rewatches":0,
+                 "created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-02T00:00:00Z"}
+                """
+                return profileResponse(request, body: "[\(row),\(row)]")
             case "/api/users/42":
                 return profileResponse(request, body: #"{"id":42,"nickname":"A"}"#)
             case "/api/users/42/favourites":
@@ -120,12 +138,19 @@ final class ProfileFavouritesTests: XCTestCase {
                 )!, Data())
             }
         }
+    }
+
+    func testProfileRepoKeepsFavouriteDataPerUserAndType() async throws {
+        let session = favouritesSession()
         let repo = ProfileRepo(session: session, publicOnly: true)
 
-        let first = try await repo.snapshot(configuration: configuration, userId: 42)
+        let owner = configuration.withAccessToken("test-owner")
+        let first = try await repo.snapshot(configuration: owner, userId: 42)
         let second = try await repo.snapshot(configuration: configuration, userId: 43)
 
         XCTAssertEqual(first.profile.id, 42)
+        XCTAssertEqual(first.watchedEpisodes, 7)
+        XCTAssertNil(second.watchedEpisodes)
         XCTAssertEqual(first.favourites.map(\.id), [700])
         XCTAssertEqual(first.favouriteCharacters.map(\.id), [501])
         XCTAssertEqual(first.favouriteCharacters.first?.name, "Character 42")
@@ -141,6 +166,17 @@ final class ProfileFavouritesTests: XCTestCase {
     func testProfileViewModelReplacesFavouriteEntitiesWhenUserChanges() async {
         let session = MockURLSession.make { request in
             switch request.url?.path {
+            case "/api/v2/user_rates":
+                guard request.value(forHTTPHeaderField: "Authorization") == nil,
+                      request.url?.query?.contains("user_id=42") == true else {
+                    return (HTTPURLResponse(url: request.url!, statusCode: 403, httpVersion: nil, headerFields: nil)!, Data())
+                }
+                let row = """
+                {"id":1,"user_id":42,"target_id":50,"target_type":"Anime","status":"watching","score":0,
+                 "episodes":7,"volumes":0,"chapters":0,"rewatches":0,
+                 "created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-02T00:00:00Z"}
+                """
+                return profileResponse(request, body: "[\(row),\(row)]")
             case "/api/users/42":
                 return profileResponse(request, body: #"{"id":42,"nickname":"A"}"#)
             case "/api/users/42/favourites":
@@ -179,7 +215,6 @@ final class ProfileFavouritesTests: XCTestCase {
         """.utf8)
         let stats = ProfileStatistics(stats: try JSONDecoder().decode(UserStats.self, from: data))
         XCTAssertEqual(stats.totalTitles, 3)
-        XCTAssertEqual(stats.totalWatchedEpisodes, 24)
         XCTAssertEqual(stats.ratingHistogram[7], 2)
         XCTAssertEqual(stats.averageScore, 7)
         XCTAssertNil(ProfileStatistics(stats: nil).averageScore)

@@ -4,6 +4,7 @@ struct ProfileContent: View {
     @Environment(\.appTheme) private var theme
     let snapshot: ProfileRepo.Snapshot?
     let isLoading: Bool
+    var watchedEpisodes: Int?
     let configuration: ShikimoriConfiguration?
     let onOpenAnime: (Int) -> Void
     let onOpenStatus: ((AnimeListViewModel.StatusTab) -> Void)?
@@ -14,10 +15,7 @@ struct ProfileContent: View {
             ProfileHero(profile: snapshot.profile)
             HStack(spacing: 14) {
                 ProfileStatCard(value: "\(stats.totalTitles)", label: "Тайтлов")
-                ProfileStatCard(
-                    value: "\(stats.totalWatchedEpisodes)", label: "Серий",
-                    caption: onOpenStatus == nil ? nil : "Считаем по просмотренным статусам"
-                )
+                ProfileStatCard(value: (watchedEpisodes ?? snapshot.watchedEpisodes).map(AppFormatters.count) ?? "—", label: "Серий")
                 ProfileStatCard(
                     value: stats.averageScore.map { String(format: "%.2f", $0) } ?? "—",
                     label: "Средняя оценка"

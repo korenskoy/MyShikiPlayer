@@ -283,7 +283,9 @@ struct CatalogFilterSidebar: View {
             }
         }
     }
+}
 
+extension CatalogFilterSidebar {
     // MARK: - Toggles
 
     private func toggleGenre(_ source: GenreFilterSource) {

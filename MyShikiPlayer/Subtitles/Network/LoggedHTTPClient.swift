@@ -79,7 +79,6 @@ struct LoggedHTTPClient: Sendable {
         statusCode: statusCode,
         duration: duration,
         responseBytes: byteCount,
-        responsePreview: nil,
         errorDescription: errorDescription
       )
     }

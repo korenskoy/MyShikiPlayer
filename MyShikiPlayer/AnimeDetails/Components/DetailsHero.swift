@@ -97,7 +97,9 @@ struct DetailsHero: View {
         .frame(maxWidth: 1440, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
 
+private extension DetailsHero {
     // MARK: - Pieces
 
     private var posterCard: some View {

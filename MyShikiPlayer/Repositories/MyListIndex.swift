@@ -26,6 +26,10 @@ final class MyListIndex: ObservableObject {
     /// Bumped on every wipe so open screens can refetch the index themselves.
     @Published private(set) var resetGeneration: Int = 0
 
+    private var episodeTotal: Int?
+    private var episodesByTitle: [Int: Int] = [:] {
+        didSet { episodeTotal = nil }
+    }
     private var ownerUserId: Int?
     private var loadTask: Task<Void, Never>?
     private var loadGeneration = 0
@@ -41,8 +45,8 @@ final class MyListIndex: ObservableObject {
         // carries no payload, so it is ignored here and the removal observer
         // below handles it.
         cacheObservers.add(CacheEvents.observeUserRateChanged { [weak self] animeId, userId, payload in
-            guard let raw = payload?.status, let status = MyListStatus(rawValue: raw) else { return }
-            self?.applyLocal(status, animeId: animeId, userId: userId)
+            guard let payload, let status = MyListStatus(rawValue: payload.status) else { return }
+            self?.applyLocal(status, episodes: payload.episodes, animeId: animeId, userId: userId)
         })
         cacheObservers.add(CacheEvents.observeUserRateRemoved { [weak self] animeId, userId in
             self?.applyLocal(nil, animeId: animeId, userId: userId)
@@ -54,6 +58,15 @@ final class MyListIndex: ObservableObject {
 
     func status(for animeId: Int) -> MyListStatus? {
         statuses[animeId]
+    }
+
+    func watchedEpisodes(for userId: Int) -> Int? {
+        guard isReady, ownerUserId == userId else { return nil }
+
+        if let episodeTotal { return episodeTotal }
+
+        episodeTotal = UserRateV2.episodeTotal(episodesByTitle.values)
+        return episodeTotal
     }
 
     func contains(_ animeId: Int) -> Bool {
@@ -86,23 +99,20 @@ final class MyListIndex: ObservableObject {
                 deletedDuringLoad.removeAll()
             }
         }
-        var query = UserRatesListQuery()
-        query.userId = userId
-        query.targetType = "Anime"
 
         do {
-            let rates = try await ShikimoriRESTClient(configuration: configuration, session: session)
-                .userRates(query: query)
+            let client = ShikimoriRESTClient(configuration: configuration, session: session)
+            let rates = try await client.animeRates(userId: userId)
             guard !Task.isCancelled, loadGeneration == generation else { return }
-            let loaded = Dictionary(
-                rates.compactMap { rate in MyListStatus(rawValue: rate.status).map { (rate.targetId, $0) } },
-                uniquingKeysWith: { _, latest in latest }
-            )
+
+            let loaded = rates.compactMapValues { MyListStatus(rawValue: $0.status) }
+            episodesByTitle = rates.mapValues(\.episodes).merging(episodesByTitle) { _, local in local }
             // Local changes are newer than what the response carries — keep
             // them, and drop titles removed while the request was in flight.
             var merged = loaded.merging(statuses) { _, local in local }
             for animeId in deletedDuringLoad {
                 merged[animeId] = nil
+                episodesByTitle[animeId] = nil
             }
             statuses = merged
             isReady = true
@@ -117,8 +127,10 @@ final class MyListIndex: ObservableObject {
         }
     }
 
-    private func applyLocal(_ status: MyListStatus?, animeId: Int, userId: Int) {
+    private func applyLocal(_ status: MyListStatus?, episodes: Int? = nil, animeId: Int, userId: Int) {
         if let ownerUserId, ownerUserId != userId { return }
+        ownerUserId = userId
+        episodesByTitle[animeId] = episodes
         statuses[animeId] = status
         if loadTask != nil {
             if status == nil {
@@ -135,6 +147,7 @@ final class MyListIndex: ObservableObject {
         loadGeneration += 1
         deletedDuringLoad.removeAll()
         ownerUserId = nil
+        episodesByTitle.removeAll()
         statuses = [:]
         isReady = false
         loadFailed = false

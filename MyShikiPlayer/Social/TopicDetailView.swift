@@ -300,43 +300,13 @@ extension TopicDetailView {
 
     private func commentsSection(proxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .lastTextBaseline, spacing: 10) {
-                Text("КОММЕНТАРИИ")
-                    .font(.dsLabel(10, weight: .bold))
-                    .tracking(1.8)
-                    .foregroundStyle(theme.accent)
-                if let total = vm.topic?.commentsCount, total > 0 {
-                    Text("\(total)")
-                        .font(.dsMono(12, weight: .semibold))
-                        .foregroundStyle(theme.fg)
-                }
-                Spacer()
-                Text(commentsCounterText)
-                    .font(.dsMono(12))
-                    .foregroundStyle(theme.fg3)
-                Button {
-                    Task { await vm.load(configuration: configuration, forceRefresh: true) }
-                } label: {
-                    DSIcon(name: .refresh, size: 12, weight: .semibold)
-                        .foregroundStyle(theme.fg2)
-                        .padding(6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(theme.chipBg)
-                        )
-                }
-                .buttonStyle(.plain)
-                .disabled(vm.isLoading || vm.isLoadingMore)
-                .help("Обновить топик и комментарии")
-            }
+            TopicCommentsHeader(vm: vm, configuration: configuration)
 
             if vm.comments.isEmpty && vm.isLoading {
-                HStack {
-                    Spacer()
-                    ProgressView().controlSize(.small)
-                    Spacer()
-                }
-                .padding(.vertical, 20)
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
             } else if vm.comments.isEmpty {
                 Text("Комментариев пока нет.")
                     .font(.dsBody(12))
@@ -346,11 +316,10 @@ extension TopicDetailView {
             } else {
                 let resolvers = buildCommentResolvers()
                 let topicAuthorId = vm.topic?.user?.id
-                // Order under the comments header: load-more on top (so the
-                // older history is reached without crossing the pager
-                // visually), then the decorative pageNav, then posts, then
-                // a trailing pageNav copy for symmetry.
-                loadMoreCommentsControl(proxy: proxy)
+                let jump = { (id: Int) in jumpToComment(id, proxy: proxy) }
+                let border = RoundedRectangle(cornerRadius: 12, style: .continuous)
+
+                TopicOlderCommentsButton(vm: vm, configuration: configuration, proxy: proxy)
                 pageNav
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(vm.comments.enumerated()), id: \.element.id) { idx, comment in
@@ -358,30 +327,23 @@ extension TopicDetailView {
                             comment: comment,
                             isFirst: idx == 0,
                             segments: vm.commentSegments[comment.id],
-                            isTopicAuthor: topicAuthorId != nil
-                                && comment.user?.id == topicAuthorId,
+                            isTopicAuthor: topicAuthorId != nil && comment.user?.id == topicAuthorId,
                             parentRef: vm.parentRefs[comment.id],
                             isHighlighted: highlightedCommentId == comment.id,
                             onOpenAnimeId: onOpenAnime,
                             onOpenCharacterId: openCharacter,
                             onOpenPersonId: openPerson,
-                            onOpenCommentId: { id in jumpToComment(id, proxy: proxy) },
+                            onOpenCommentId: jump,
                             onOpenImageURL: { lightboxImageURL = $0 },
                             commentResolvers: resolvers,
-                            onJumpToParent: { id in jumpToComment(id, proxy: proxy) }
+                            onJumpToParent: jump
                         )
                         .id(comment.id)
                     }
                 }
                 .padding(.horizontal, 22)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(theme.card)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(theme.line, lineWidth: 1)
-                )
+                .background(border.fill(theme.card))
+                .overlay(border.stroke(theme.line, lineWidth: 1))
                 pageNav
             }
         }
@@ -404,79 +366,6 @@ extension TopicDetailView {
                 total: vm.topic?.commentsCount ?? vm.comments.count
             )
         }
-    }
-
-    /// Shown above the comments list (matches Shikimori's web layout where
-    /// older history is reached by walking up). Mirrors the wording on the
-    /// site: "Загрузить ещё N из M комментариев". The button captures the
-    /// id of the currently-topmost comment before triggering `loadMore` and,
-    /// after the older batch is prepended, asks `proxy` to scroll back to
-    /// that id with a `.top` anchor — without the re-anchor SwiftUI keeps
-    /// the user's pixel offset and the previously-visible row jumps down by
-    /// 30 rows' worth of height. The spinner state lives inside the same
-    /// button shell with a fixed inner height so the row's vertical
-    /// footprint is identical in both states (no layout shift).
-    @ViewBuilder
-    private func loadMoreCommentsControl(proxy: ScrollViewProxy) -> some View {
-        if vm.canLoadMore || vm.isLoadingMore {
-            Button {
-                let anchorId = vm.comments.first?.id
-                Task {
-                    await vm.loadMore(configuration: configuration)
-                    guard let anchorId else { return }
-                    // Hand off one frame so the prepended rows are laid out
-                    // and registered with the scroll proxy before the
-                    // animated scroll runs. Plain `Task.yield()` stays on
-                    // the actor and doesn't wait for SwiftUI's layout pass.
-                    try? await Task.sleep(nanoseconds: 16_000_000)
-                    await MainActor.run {
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            proxy.scrollTo(anchorId, anchor: .top)
-                        }
-                    }
-                }
-            } label: {
-                Group {
-                    if vm.isLoadingMore {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(theme.accent)
-                    } else {
-                        Text(loadMoreButtonText)
-                            .font(.dsMono(11, weight: .semibold))
-                            .tracking(1)
-                            .foregroundStyle(theme.accent)
-                    }
-                }
-                .frame(height: 16)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(theme.chipBg)
-                )
-            }
-            .buttonStyle(.plain)
-            .disabled(vm.isLoading || vm.isLoadingMore)
-        }
-    }
-
-    private var commentsCounterText: String {
-        if let total = vm.topic?.commentsCount, total > vm.comments.count {
-            return "\(vm.comments.count) из \(total)"
-        }
-        return "\(vm.comments.count)"
-    }
-
-    private var loadMoreButtonText: String {
-        let total = vm.topic?.commentsCount ?? 0
-        let remaining = max(0, total - vm.comments.count)
-        let nextBatch = min(30, remaining)
-        if total > 0, remaining > 0 {
-            return "Загрузить ещё \(nextBatch) из \(total) комментариев"
-        }
-        return "Загрузить ещё"
     }
 
     // MARK: - Helpers

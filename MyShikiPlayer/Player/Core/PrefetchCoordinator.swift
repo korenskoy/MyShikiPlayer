@@ -68,8 +68,7 @@ final class PrefetchCoordinator {
     func evaluateTick(
         currentShikimoriId: Int?,
         currentEpisode: Int,
-        position: Double,
-        duration: Double,
+        playback: (position: Double, duration: Double),
         availableEpisodes: [Int],
         preferredTranslationId: Int?,
         provider: SourceProvider? = nil
@@ -77,8 +76,8 @@ final class PrefetchCoordinator {
         guard provider == nil || provider == .kodik, sourceRegistry.adapters[.kodik] != nil else { return }
         guard prefetchTriggeredForEpisode != currentEpisode else { return }
         guard let shikimoriId = currentShikimoriId else { return }
-        guard duration > 0 else { return }
-        guard position / duration >= triggerRatio else { return }
+        guard playback.duration > 0 else { return }
+        guard playback.position / playback.duration >= triggerRatio else { return }
         let nextEpisode = currentEpisode + 1
         // Skip prefetch if the episode is not present in the catalog at all.
         if !availableEpisodes.isEmpty, !availableEpisodes.contains(nextEpisode) { return }

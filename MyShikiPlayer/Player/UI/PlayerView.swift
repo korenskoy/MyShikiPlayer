@@ -270,7 +270,11 @@ struct PlayerView: View {
     private var downloadSourceIdentity: EpisodeDownloadSource? {
         EpisodeDownloadSource.current(in: session)
     }
+}
 
+// MARK: - Window and overlay actions
+
+private extension PlayerView {
     private func requestClose() {
         downloadModel.reset()
         if let onRequestClose {

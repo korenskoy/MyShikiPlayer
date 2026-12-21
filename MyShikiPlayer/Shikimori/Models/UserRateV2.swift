@@ -20,6 +20,16 @@ struct UserRateV2: Codable, Sendable, Equatable {
     let textHtml: String?
     let createdAt: Date
     let updatedAt: Date
+
+    static func episodeTotal(_ counts: some Sequence<Int>) -> Int? {
+        var total = 0
+        for count in counts {
+            guard count >= 0, count <= Int.max - total else { return nil }
+            total += count
+        }
+
+        return total
+    }
 }
 
 /// API expects string numbers inside `user_rate`; use `JSONEncoder.keyEncodingStrategy = .convertToSnakeCase`.

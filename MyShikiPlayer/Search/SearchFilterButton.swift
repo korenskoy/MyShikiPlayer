@@ -32,6 +32,7 @@ struct SearchFilterButton: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
+    .accessibilityIdentifier("search.filters")
     .accessibilityLabel(selectedFacets > 0 ? "Фильтры, выбрано \(selectedFacets)" : "Фильтры")
   }
 

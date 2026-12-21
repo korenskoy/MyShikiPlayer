@@ -45,22 +45,7 @@ struct KodikAdapter: SourceAdapter {
                 )
                 return SourceResolutionResult(streams: streams)
             } catch let kodikError as KodikSourceError {
-                let mapped = Self.mapToPlayerError(kodikError)
-                await log(
-                    "resolve_translation_fail translation_id=\(material.translation.id)"
-                    + " kind=\(Self.diagnosticName(for: kodikError))"
-                    + " mapped=\(Self.diagnosticName(for: mapped))"
-                )
-                // Auth / banned must not be silently swallowed: surface them so
-                // the UI can prompt the user for the right action instead of
-                // generically saying "no streams".
-                switch kodikError {
-                case .auth, .banned:
-                    throw mapped
-                case .transient, .parse, .network:
-                    lastFatalError = mapped
-                    continue
-                }
+                lastFatalError = try await handleFailure(kodikError, translationId: material.translation.id)
             } catch {
                 await log(
                     "resolve_translation_fail translation_id=\(material.translation.id) error=\(error.localizedDescription)"
@@ -77,6 +62,22 @@ struct KodikAdapter: SourceAdapter {
 
         await log("resolve_fail reason=no_streams")
         throw PlayerError.noStreamFound
+    }
+
+    private func handleFailure(_ error: KodikSourceError, translationId: Int) async throws -> PlayerError {
+        let mapped = Self.mapToPlayerError(error)
+        await log(
+            "resolve_translation_fail translation_id=\(translationId)"
+            + " kind=\(Self.diagnosticName(for: error))"
+            + " mapped=\(Self.diagnosticName(for: mapped))"
+        )
+
+        switch error {
+        case .auth, .banned:
+            throw mapped
+        case .transient, .parse, .network:
+            return mapped
+        }
     }
 
     private func loadCatalog(shikimoriId: Int) async throws -> [KodikCatalogEntry] {

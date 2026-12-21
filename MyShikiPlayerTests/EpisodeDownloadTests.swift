@@ -50,21 +50,21 @@ private final class ValidationProbe: @unchecked Sendable {
 final class EpisodeDownloadTests: XCTestCase {
     private let sourceURL = URL(string: "https://cdn.example/video")!
 
-    private func makeSource(_ url: URL? = nil) -> EpisodeDownloadSource {
+    func makeSource(_ url: URL? = nil) -> EpisodeDownloadSource {
         EpisodeDownloadSource(
             shikimoriId: 1, episode: 3, streamURL: url ?? sourceURL, qualityLabel: "720p",
             title: "Тестовый сериал", studioId: 7, generation: 4
         )
     }
 
-    private func makeDirectory() throws -> URL {
+    func makeDirectory() throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("episode-download-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
 
-    private func httpResponse(
+    func httpResponse(
         _ request: URLRequest,
         status: Int = 200,
         headers: [String: String] = ["Content-Type": "video/mp4"],
@@ -101,7 +101,9 @@ final class EpisodeDownloadTests: XCTestCase {
         for raw in rejected {
             XCTAssertFalse(EpisodeDownloadPolicy.isCandidateURL(URL(string: raw)!), raw)
         }
+    }
 
+    func testPolicyValidatesResponseMetadataAndFinalURL() throws {
         let request = URLRequest(url: sourceURL)
         let confirmed = httpResponse(
             request, headers: ["Content-Type": "video/mp4; charset=binary", "Content-Length": "10"]
@@ -192,7 +194,11 @@ final class EpisodeDownloadTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: destination), data)
         }
     }
+}
 
+// MARK: - Download service
+
+extension EpisodeDownloadTests {
     func testServiceDownloadsValidatesAndAtomicallyReplacesOldFile() async throws {
         let root = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -242,6 +248,37 @@ final class EpisodeDownloadTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["episode.mp4"])
     }
 
+    private struct RejectedResponse {
+        let name: String
+        let url: URL
+        let status: Int
+        let headers: [String: String]
+        let body: Data
+        let capacity: Int64
+        let expected: EpisodeDownloadError
+    }
+
+    private var invalidResponses: [RejectedResponse] {
+        [
+            RejectedResponse(
+                name: "html", url: sourceURL, status: 200, headers: ["Content-Type": "text/html", "Content-Length": "4"],
+                body: Data("html".utf8), capacity: 100, expected: .unsupportedFormat
+            ),
+            RejectedResponse(
+                name: "incomplete", url: sourceURL, status: 200, headers: ["Content-Type": "video/mp4", "Content-Length": "10"],
+                body: Data("1234".utf8), capacity: 100, expected: .incomplete
+            ),
+            RejectedResponse(
+                name: "http", url: sourceURL, status: 503, headers: ["Content-Type": "video/mp4", "Content-Length": "4"],
+                body: Data("1234".utf8), capacity: 100, expected: .httpFailure
+            ),
+            RejectedResponse(
+                name: "space", url: sourceURL, status: 200, headers: ["Content-Type": "video/mp4", "Content-Length": "4"],
+                body: Data("1234".utf8), capacity: 3, expected: .notEnoughSpace
+            ),
+        ]
+    }
+
     func testServiceRejectsInvalidResponsesAndPreservesDestination() async throws {
         let root = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -249,35 +286,7 @@ final class EpisodeDownloadTests: XCTestCase {
         let old = Data("old".utf8)
         try old.write(to: destination)
 
-        struct Case {
-            let name: String
-            let url: URL
-            let status: Int
-            let headers: [String: String]
-            let body: Data
-            let capacity: Int64
-            let expected: EpisodeDownloadError
-        }
-        let cases: [Case] = [
-            Case(
-                name: "html", url: sourceURL, status: 200, headers: ["Content-Type": "text/html", "Content-Length": "4"],
-                body: Data("html".utf8), capacity: 100, expected: .unsupportedFormat
-            ),
-            Case(
-                name: "incomplete", url: sourceURL, status: 200, headers: ["Content-Type": "video/mp4", "Content-Length": "10"],
-                body: Data("1234".utf8), capacity: 100, expected: .incomplete
-            ),
-            Case(
-                name: "http", url: sourceURL, status: 503, headers: ["Content-Type": "video/mp4", "Content-Length": "4"],
-                body: Data("1234".utf8), capacity: 100, expected: .httpFailure
-            ),
-            Case(
-                name: "space", url: sourceURL, status: 200, headers: ["Content-Type": "video/mp4", "Content-Length": "4"],
-                body: Data("1234".utf8), capacity: 3, expected: .notEnoughSpace
-            ),
-        ]
-
-        for item in cases {
+        for item in invalidResponses {
             let session = MockURLSession.make { request in
                 (self.httpResponse(request, status: item.status, headers: item.headers), item.body)
             }
@@ -365,112 +374,5 @@ final class EpisodeDownloadTests: XCTestCase {
         }
         XCTAssertEqual(try Data(contentsOf: destination), old)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["episode.mp4"])
-    }
-}
-
-extension EpisodeDownloadTests {
-    func testServiceCancellationDuringValidationKeepsOldFileAndCleansUp() async throws {
-        let root = try makeDirectory()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let destination = root.appendingPathComponent("episode.mp4")
-        let old = Data("old".utf8)
-        try old.write(to: destination)
-        let body = Data("video".utf8)
-
-        let session = MockURLSession.make { request in
-            (
-                self.httpResponse(
-                    request, headers: ["Content-Type": "video/mp4", "Content-Length": "\(body.count)"]
-                ),
-                body
-            )
-        }
-        let started = expectation(description: "Validation started")
-        let gate = ValidationGate()
-        let service = EpisodeDownloadService(
-            session: session,
-            validator: { _ in
-                started.fulfill()
-                await gate.wait()
-            },
-            capacity: { _ in 100 }
-        )
-        let task = Task {
-            try await service.download(
-                makeSource(), to: destination, progress: { _ in }, isStillCurrent: { true }
-            )
-        }
-        await fulfillment(of: [started], timeout: 2)
-        task.cancel()
-        gate.open()
-        do {
-            _ = try await task.value
-            XCTFail("Expected cancellation")
-        } catch is CancellationError {
-            // Expected.
-        } catch {
-            XCTFail("Unexpected cancellation error: \(error)")
-        }
-        XCTAssertEqual(try Data(contentsOf: destination), old)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["episode.mp4"])
-    }
-
-    @MainActor
-    func testCurrentSourceRequiresAnime365SelectedEpisodeAndSupportedURL() throws {
-        let session = PlaybackSession(sourceRegistry: SourceRegistry(adapters: [:]))
-        XCTAssertNil(EpisodeDownloadSource.current(in: session))
-
-        func mediaSource(
-            provider: SourceProvider = .anime365,
-            url: String = "https://cdn.example/video.mp4",
-            quality: String = "720p",
-            episode: Int = 1
-        ) -> PlaybackSession.MediaSource {
-            PlaybackSession.MediaSource(
-                provider: provider, streamURL: URL(string: url)!, qualityLabel: quality,
-                studioLabel: "Студия", studioId: 7, openingRangeSeconds: nil,
-                endingRangeSeconds: nil, episode: episode, title: "Тестовый сериал"
-            )
-        }
-
-        session.select(source: mediaSource(provider: .kodik))
-        XCTAssertNil(EpisodeDownloadSource.current(in: session))
-
-        let current = mediaSource()
-        session.select(source: current)
-        XCTAssertEqual(EpisodeDownloadSource.current(in: session)?.episode, 1)
-        XCTAssertEqual(EpisodeDownloadSource.current(in: session)?.streamURL, current.streamURL)
-        XCTAssertEqual(EpisodeDownloadSource.current(in: session)?.qualityLabel, "720p")
-
-        session.select(source: mediaSource(url: "https://cdn.example/video.m3u8"))
-        XCTAssertNil(EpisodeDownloadSource.current(in: session))
-    }
-}
-
-private final class ValidationGate: @unchecked Sendable {
-    private let lock = NSLock()
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-    private var isOpen = false
-
-    func wait() async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            lock.lock()
-            if isOpen {
-                lock.unlock()
-                continuation.resume()
-            } else {
-                waiters.append(continuation)
-                lock.unlock()
-            }
-        }
-    }
-
-    func open() {
-        lock.lock()
-        isOpen = true
-        let pending = waiters
-        waiters.removeAll()
-        lock.unlock()
-        pending.forEach { $0.resume() }
     }
 }

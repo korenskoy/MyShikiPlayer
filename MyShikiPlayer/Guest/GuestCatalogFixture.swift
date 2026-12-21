@@ -53,63 +53,25 @@ enum GuestCatalogFixture {
     ]
 
     static let details: [Int: AnimeDetail] = {
+        let metadata = [
+            101: ("pg_13", "Локальное описание для гостевого просмотра."),
+            102: ("g", "Второе локальное описание."),
+            103: ("r", "Недоступное описание.")
+        ]
+
         var result: [Int: AnimeDetail] = [:]
-        if let first = decodeDetail(
-            id: 101,
-            name: "Guest Offline",
-            russian: "Гостевой тайтл",
-            kind: "tv",
-            score: "8.1",
-            episodes: 12,
-            rating: "pg_13",
-            description: "Локальное описание для гостевого просмотра."
-        ) {
-            result[101] = first
+        for item in items {
+            guard let (rating, description) = metadata[item.id] else { continue }
+            let json = """
+            {"id":\(item.id),"name":"\(item.name)","russian":"\(item.russian ?? "")","kind":"\(item.kind ?? "")",
+             "score":"\(item.score ?? "")","status":"released","episodes":\(item.episodes ?? 0),
+             "episodesAired":\(item.episodesAired ?? 0),"rating":"\(rating)","description":"\(description)"}
+            """
+            result[item.id] = try? JSONDecoder().decode(AnimeDetail.self, from: Data(json.utf8))
         }
-        if let second = decodeDetail(
-            id: 102,
-            name: "Second Offline",
-            russian: "Второй гостевой тайтл",
-            kind: "movie",
-            score: "7.5",
-            episodes: 1,
-            rating: "g",
-            description: "Второе локальное описание."
-        ) {
-            result[102] = second
-        }
-        if let restricted = decodeDetail(
-            id: 103,
-            name: "Restricted Offline",
-            russian: "Заблокированный тайтл",
-            kind: "tv",
-            score: "6.0",
-            episodes: 1,
-            rating: "r",
-            description: "Недоступное описание."
-        ) {
-            result[103] = restricted
-        }
+
         return result
     }()
-
-    private static func decodeDetail(
-        id: Int,
-        name: String,
-        russian: String,
-        kind: String,
-        score: String,
-        episodes: Int,
-        rating: String,
-        description: String
-    ) -> AnimeDetail? {
-        let json = """
-        {"id":\(id),"name":"\(name)","russian":"\(russian)","kind":"\(kind)",
-         "score":"\(score)","status":"released","episodes":\(episodes),
-         "episodesAired":\(episodes),"rating":"\(rating)","description":"\(description)"}
-        """
-        return try? JSONDecoder().decode(AnimeDetail.self, from: Data(json.utf8))
-    }
 }
 
 final class GuestCatalogFixtureService: GuestCatalogServing, @unchecked Sendable {

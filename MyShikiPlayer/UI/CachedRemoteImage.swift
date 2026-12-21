@@ -145,7 +145,7 @@ actor ImageCacheStore {
         // Reuse the regular fetch path so the file ends up on disk for the
         // next thumbnail request and the network round-trip is shared with
         // any concurrent full-size loaders.
-        guard let _ = await image(for: url) else { return nil }
+        guard await image(for: url) != nil else { return nil }
         let fileURL = fileURL(for: url)
         guard
             let source = CGImageSourceCreateWithURL(fileURL as CFURL, nil),

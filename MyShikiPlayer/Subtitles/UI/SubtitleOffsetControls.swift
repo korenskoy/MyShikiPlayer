@@ -58,7 +58,7 @@ struct SubtitleOffsetControls: View {
   }
 
   private var resetButton: some View {
-    Button(action: { store.resetOffset() }) {
+    Button(action: { store.resetOffset() }, label: {
       Text("Сброс")
         .font(.dsMono(9, weight: .semibold))
         .foregroundStyle(Color(hex: 0xFF4D5E))
@@ -71,7 +71,7 @@ struct SubtitleOffsetControls: View {
           RoundedRectangle(cornerRadius: 6, style: .continuous)
             .stroke(Color(hex: 0xFF4D5E).opacity(0.25), lineWidth: 1)
         )
-    }
+    })
     .buttonStyle(.plain)
   }
 }

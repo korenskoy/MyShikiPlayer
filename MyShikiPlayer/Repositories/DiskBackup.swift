@@ -23,12 +23,6 @@ import AppKit
 import Foundation
 
 enum DiskBackup {
-    private struct PersistedEntry<K: Codable, V: Codable>: Codable {
-        let key: K
-        let value: V
-        let storedAt: Date
-    }
-
     /// Debounce window for cache flushes. Short enough that a normal app quit
     /// (which also force-flushes) never loses anything a user would notice.
     static let flushInterval: TimeInterval = 3
@@ -84,7 +78,7 @@ enum DiskBackup {
         guard let url = fileURL(filename: filename),
               let data = try? Data(contentsOf: url) else { return 0 }
         do {
-            let entries = try JSONDecoder().decode([PersistedEntry<K, V>].self, from: data)
+            let entries = try JSONDecoder().decode([TTLCache<K, V>.Snapshot].self, from: data)
             for entry in entries {
                 cache.restore(key: entry.key, value: entry.value, storedAt: entry.storedAt)
             }
@@ -115,11 +109,8 @@ enum DiskBackup {
         filename: String
     ) {
         guard let url = fileURL(filename: filename) else { return }
-        let entries = cache.allEntries.map {
-            PersistedEntry(key: $0.key, value: $0.value, storedAt: $0.storedAt)
-        }
         do {
-            let data = try JSONEncoder().encode(entries)
+            let data = try JSONEncoder().encode(cache.allEntries)
             try data.write(to: url, options: [.atomic])
         } catch {
             NetworkLogStore.shared.logAppError(

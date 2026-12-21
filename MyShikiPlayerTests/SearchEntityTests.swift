@@ -138,7 +138,11 @@ final class SearchEntityTests: XCTestCase {
     )
     XCTAssertNil(manga.publicURL(configuration: untrusted))
   }
+}
 
+// MARK: - Search state
+
+extension SearchEntityTests {
   func testSearchViewModelDoesNotRequestEmptyQueryAndDebounces() async {
     let gate = SearchDebounceGate()
     var calls: [(mode: SearchMode, query: String)] = []

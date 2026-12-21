@@ -11,7 +11,6 @@ import SwiftUI
 
 struct RailListsBlock: View {
     @Environment(\.appTheme) private var theme
-    let stats: [AnimeStatusesStat]
 
     private struct Row { let status: String; let count: Int; let fraction: Double; let formattedCount: String }
 
@@ -22,11 +21,10 @@ struct RailListsBlock: View {
     private let formattedTotal: String
 
     init(stats: [AnimeStatusesStat]) {
-        self.stats = stats
         let computed = Self.compute(stats: stats)
         self.orderedRows = computed.rows
         self.total = computed.total
-        self.formattedTotal = computed.formattedTotal
+        self.formattedTotal = AppFormatters.count(computed.total)
     }
 
     var body: some View {
@@ -91,7 +89,7 @@ struct RailListsBlock: View {
 
     private static func compute(
         stats: [AnimeStatusesStat]
-    ) -> (rows: [Row], total: Int, formattedTotal: String) {
+    ) -> (rows: [Row], total: Int) {
         let order = ["completed", "watching", "planned", "on_hold", "dropped", "rewatching"]
         var byStatus: [String: Int] = [:]
         for s in stats { byStatus[s.status] = (byStatus[s.status] ?? 0) + s.count }
@@ -119,7 +117,7 @@ struct RailListsBlock: View {
                 formattedCount: AppFormatters.count(entry.count)
             )
         }
-        return (rows, total, AppFormatters.count(total))
+        return (rows, total)
     }
 
     private func label(for status: String) -> String {

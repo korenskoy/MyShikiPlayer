@@ -45,3 +45,31 @@ enum LibraryFilterPersistence {
         return snapshot
     }
 }
+
+extension AnimeListViewModel {
+    enum StatusTab: String, CaseIterable {
+        case all
+        case planned
+        case watching
+        case rewatching
+        case completed
+        case onHold = "on_hold"
+        case dropped
+
+        var title: String {
+            switch self {
+            case .all: return "Все"
+            case .planned: return "Запланировано"
+            case .watching: return "Смотрю"
+            case .rewatching: return "Пересматриваю"
+            case .completed: return "Просмотрено"
+            case .onHold: return "Отложено"
+            case .dropped: return "Брошено"
+            }
+        }
+
+        var apiStatus: String? {
+            self == .all ? nil : rawValue
+        }
+    }
+}

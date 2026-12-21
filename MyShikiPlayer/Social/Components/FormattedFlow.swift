@@ -259,7 +259,7 @@ enum InlineFlowAttr {
     static func styled(text: String, style: ShikimoriText.InlineStyle) -> AttributedString {
         var part = AttributedString(text)
         var intent: InlinePresentationIntent = []
-        if style.bold   { intent.insert(.stronglyEmphasized) }
+        if style.bold { intent.insert(.stronglyEmphasized) }
         if style.italic { intent.insert(.emphasized) }
         if !intent.isEmpty { part.inlinePresentationIntent = intent }
         if style.underline { part.underlineStyle = .single }

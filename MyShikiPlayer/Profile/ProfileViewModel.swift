@@ -130,14 +130,4 @@ struct ProfileStatistics {
     var totalTitles: Int {
         statusBuckets.reduce(0) { $0 + $1.count }
     }
-
-    /// Approximate number of watched episodes. Shikimori's stats has no
-    /// ready-made counter — use completed * 12 as a rough estimate.
-    var totalWatchedEpisodes: Int {
-        let completed = statusBuckets.first { bucket in
-            let key = bucket.groupedId?.split(separator: ",").first.map(String.init) ?? bucket.name?.lowercased()
-            return key == "completed"
-        }?.count ?? 0
-        return completed * 12
-    }
 }

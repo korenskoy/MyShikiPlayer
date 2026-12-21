@@ -43,6 +43,15 @@ final class ScheduleMyListLoadingTests: XCTestCase {
         XCTAssertTrue(index.isReady)
         XCTAssertFalse(index.loadFailed)
         XCTAssertEqual(index.status(for: 904_501), .watching)
+        XCTAssertEqual(index.watchedEpisodes(for: 904_500), 1)
+
+        postRate(animeId: 904_501, status: "watching", episodes: 6)
+        await waitUntil { index.watchedEpisodes(for: 904_500) == 6 }
+        XCTAssertEqual(index.watchedEpisodes(for: 904_500), 6)
+
+        CacheEvents.postUserRateRemoved(animeId: 904_501, userId: 904_500)
+        await waitUntil { index.status(for: 904_501) == nil }
+        XCTAssertEqual(index.watchedEpisodes(for: 904_500), 0)
     }
 
     func testRemovalDuringLoadIsNotRevivedAndLaterAdditionWins() async {
@@ -80,6 +89,8 @@ final class ScheduleMyListLoadingTests: XCTestCase {
 
         XCTAssertEqual(index.status(for: 904_501), .completed)
         XCTAssertNil(index.status(for: 904_503))
+        XCTAssertEqual(index.watchedEpisodes(for: 904_500), 2)
+        XCTAssertNil(index.watchedEpisodes(for: 904_501))
         XCTAssertEqual(index.status(for: 904_502), .planned)
     }
 
@@ -89,7 +100,7 @@ final class ScheduleMyListLoadingTests: XCTestCase {
         let payload = ratesPayload([
             (904_611, "watching"),
             (904_617, "watching"),
-        ])
+        ], userId: 904_601)
         let session = MockURLSession.make { request in
             started.fulfill()
             _ = gate.wait(timeout: .now() + 3)
@@ -126,8 +137,8 @@ final class ScheduleMyListLoadingTests: XCTestCase {
         let firstStarted = expectation(description: "first user request started")
         let secondStarted = expectation(description: "second user request started")
         let firstGate = DispatchSemaphore(value: 0)
-        let firstPayload = ratesPayload([(904_611, "watching")])
-        let secondPayload = ratesPayload([(904_612, "planned")])
+        let firstPayload = ratesPayload([(904_611, "watching")], userId: 904_601)
+        let secondPayload = ratesPayload([(904_612, "planned")], userId: 904_602)
         let session = MockURLSession.make { request in
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
             let userId = query?.first { $0.name == "user_id" }?.value
@@ -190,7 +201,7 @@ final class ScheduleMyListLoadingTests: XCTestCase {
         XCTAssertFalse(index.loadFailed)
     }
 
-    private func postRate(animeId: Int, status: String, userId: Int = 904_500) {
+    private func postRate(animeId: Int, status: String, userId: Int = 904_500, episodes: Int = 1) {
         CacheEvents.postUserRateChanged(
             animeId: animeId,
             userId: userId,
@@ -198,18 +209,18 @@ final class ScheduleMyListLoadingTests: XCTestCase {
                 rateId: animeId,
                 status: status,
                 score: 0,
-                episodes: 1,
+                episodes: episodes,
                 updatedAt: nil
             )
         )
     }
 
-    private func ratesPayload(_ rates: [(animeId: Int, status: String)]) -> Data {
+    private func ratesPayload(_ rates: [(animeId: Int, status: String)], userId: Int = 904_500) -> Data {
         let rows = rates.map { rate in
             """
             {
               "id": \(rate.animeId),
-              "user_id": 904500,
+              "user_id": \(userId),
               "target_id": \(rate.animeId),
               "target_type": "Anime",
               "score": 0,

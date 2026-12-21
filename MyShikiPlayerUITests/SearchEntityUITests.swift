@@ -3,41 +3,55 @@
 //  MyShikiPlayerUITests
 //
 
+import Carbon.HIToolbox
 import XCTest
 
 extension MyShikiPlayerUITests {
+  // XCTest can send Command shortcuts when the active keyboard cannot type Latin characters.
+  private var usesCyrillic: Bool {
+    localizedKey(kVK_ANSI_X, fallback: "x") == "ч"
+  }
+
+  @MainActor
+  private func launchSearch(_ arguments: String...) -> XCUIApplication {
+    let app = XCUIApplication()
+    app.launchArguments += ["-search-ui-test", "-AppleLanguages", "(ru)"] + arguments
+    app.launch()
+
+    return app
+  }
+
   @MainActor
   func testSearchModeSwitchEntitiesKeyboardAndSheetReturnOnLocalData() throws {
-    let app = XCUIApplication()
-    app.launchArguments += [
-      "-search-ui-test", "-entity-ui-test", "-AppleLanguages", "(ru)"
-    ]
-    app.launch()
+    let app = launchSearch("-entity-ui-test")
 
     let charactersMode = app.buttons["search.mode.characters"]
     XCTAssertTrue(charactersMode.waitForExistence(timeout: 10))
     let field = app.textFields["searchQuery"]
     XCTAssertTrue(field.waitForExistence(timeout: 5))
     field.click()
-    field.typeText("cowboy")
-    XCTAssertTrue(app.buttons["Фильтры"].waitForExistence(timeout: 5))
+    XCTAssertEqual(field.value as? String, "")
+    let animeQuery = usesCyrillic ? "ковбой" : "cowboy"
+    field.typeText(animeQuery)
+    XCTAssertEqual(field.value as? String, animeQuery)
+    XCTAssertTrue(app.buttons["search.filters"].waitForExistence(timeout: 5))
     charactersMode.click()
-    XCTAssertFalse(app.buttons["Фильтры"].exists)
+    XCTAssertFalse(app.buttons["search.filters"].exists)
     XCTAssertEqual(field.value as? String, "")
 
     app.buttons["search.mode.anime"].click()
-    XCTAssertEqual(field.value as? String, "cowboy")
-    XCTAssertTrue(app.buttons["Фильтры"].exists)
+    XCTAssertEqual(field.value as? String, animeQuery)
+    XCTAssertTrue(app.buttons["search.filters"].exists)
     charactersMode.click()
     field.click()
-    field.typeText("naruto")
+    field.typeText(usesCyrillic ? "наруто" : "naruto")
     let character = app.buttons["search.entity.row.501"]
     XCTAssertTrue(character.waitForExistence(timeout: 5))
     app.typeKey(.return, modifierFlags: [])
 
     let title = app.staticTexts["entitySheet.title"].firstMatch
     XCTAssertTrue(title.waitForExistence(timeout: 5))
-    XCTAssertEqual(title.label, "Наруто Узумаки")
+    XCTAssertEqual(title.value as? String, "Наруто Узумаки")
     let close = app.buttons["entitySheet.close"]
     XCTAssertTrue(close.waitForExistence(timeout: 5))
     close.click()
@@ -50,14 +64,14 @@ extension MyShikiPlayerUITests {
     XCTAssertTrue(peopleMode.waitForExistence(timeout: 5))
     peopleMode.click()
     field.click()
-    field.typeText("junko")
+    field.typeText(usesCyrillic ? "дзюнко" : "junko")
     let person = app.buttons["search.entity.row.601"]
     XCTAssertTrue(person.waitForExistence(timeout: 5))
     app.typeKey(.downArrow, modifierFlags: [])
     app.typeKey(.return, modifierFlags: [])
 
     XCTAssertTrue(title.waitForExistence(timeout: 5))
-    XCTAssertEqual(title.label, "Дзюнко Такэути")
+    XCTAssertEqual(title.value as? String, "Дзюнко Такэути")
     let work = app.buttons.matching(identifier: "entitySheet.anime.203").firstMatch
     XCTAssertTrue(work.waitForExistence(timeout: 5))
     work.click()
@@ -66,11 +80,7 @@ extension MyShikiPlayerUITests {
 
   @MainActor
   func testSearchMangaAndRanobeOnLocalData() throws {
-    let app = XCUIApplication()
-    app.launchArguments += [
-      "-search-ui-test", "-AppleLanguages", "(ru)"
-    ]
-    app.launch()
+    let app = launchSearch()
 
     let mangaMode = app.buttons["search.mode.manga"]
     let ranobeMode = app.buttons["search.mode.ranobe"]
@@ -80,9 +90,9 @@ extension MyShikiPlayerUITests {
     XCTAssertTrue(field.waitForExistence(timeout: 5))
 
     mangaMode.click()
-    XCTAssertFalse(app.buttons["Фильтры"].exists)
+    XCTAssertFalse(app.buttons["search.filters"].exists)
     field.click()
-    field.typeText("berserk")
+    field.typeText(usesCyrillic ? "берсерк" : "berserk")
     let manga = app.buttons["search.entity.row.2"]
     XCTAssertTrue(manga.waitForExistence(timeout: 5))
     XCTAssertTrue(manga.label.contains("Берсерк"))
@@ -95,7 +105,7 @@ extension MyShikiPlayerUITests {
     if clear.exists { clear.click() }
     ranobeMode.click()
     field.click()
-    field.typeText("sword")
+    field.typeText(usesCyrillic ? "мастера" : "sword")
     let ranobe = app.buttons["search.entity.row.21479"]
     XCTAssertTrue(ranobe.waitForExistence(timeout: 5))
     XCTAssertTrue(ranobe.label.contains("Мастера меча онлайн"))

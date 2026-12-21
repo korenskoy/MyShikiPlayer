@@ -35,6 +35,19 @@ struct PlaybackSessionAutoSkipTests {
         return session
     }
 
+    @Test func skipsEachSegmentOnceUntilTheSourceChanges() {
+        let skip = PlaybackAutoSkip()
+
+        #expect(!skip.shouldSkip(.opening, range: 10...30, now: 9))
+        #expect(!skip.shouldSkip(.opening, range: 10...30, now: 29.8))
+        #expect(skip.shouldSkip(.opening, range: 10...30, now: 10))
+        #expect(!skip.shouldSkip(.opening, range: 10...30, now: 15))
+        #expect(skip.shouldSkip(.ending, range: 100...140, now: 120))
+
+        skip.reset()
+        #expect(skip.shouldSkip(.opening, range: 10...30, now: 10))
+    }
+
     /// A freshly loaded item has `canStartPlayback == false` until AVFoundation
     /// reports `.readyToPlay`. A position inside the ending range must not fire
     /// there — that is exactly the between-episodes window.

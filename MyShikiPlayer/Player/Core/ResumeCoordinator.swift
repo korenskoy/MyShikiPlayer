@@ -17,6 +17,34 @@ import Foundation
 final class ResumeCoordinator {
     let progressStore: WatchProgressStore
     private let historyStore: WatchHistoryStore
+    private var lastProgressSaveAt: Date?
+    var lastSavedPosition: Double?
+    private var reportedWatchedEpisodes: Set<Int> = []
+
+    func shouldSave(position: Double, at timestamp: Date, interval: TimeInterval) -> Bool {
+        if let lastSavedPosition, abs(position - lastSavedPosition) < 0.5 { return false }
+        if let lastProgressSaveAt, timestamp.timeIntervalSince(lastProgressSaveAt) < interval { return false }
+
+        lastProgressSaveAt = timestamp
+        return true
+    }
+
+    func resetProgressSaveThrottle() {
+        lastProgressSaveAt = nil
+        lastSavedPosition = nil
+    }
+
+    func wasReported(_ episode: Int) -> Bool {
+        reportedWatchedEpisodes.contains(episode)
+    }
+
+    func beginReporting(_ episode: Int) -> Bool {
+        reportedWatchedEpisodes.insert(episode).inserted
+    }
+
+    func resetWatchedEpisodes() {
+        reportedWatchedEpisodes.removeAll()
+    }
 
     init(
         progressStore: WatchProgressStore,

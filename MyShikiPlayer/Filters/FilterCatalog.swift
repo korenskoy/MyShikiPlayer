@@ -28,6 +28,7 @@ final class FilterCatalog: ObservableObject {
     }
 
     private let session: URLSession
+    private let throttler: RequestThrottler
     private let genresDiskFilename: String
     private let genresV2DiskFilename: String
     private let studiosDiskFilename: String
@@ -45,11 +46,13 @@ final class FilterCatalog: ObservableObject {
 
     init(
         session: URLSession = .shared,
+        throttler: RequestThrottler = .shared,
         genresDiskFilename: String = "filter-catalog-genres.json",
         studiosDiskFilename: String = "filter-catalog-studios.json",
         genresV2DiskFilename: String = "filter-catalog-genres-v2.json"
     ) {
         self.session = session
+        self.throttler = throttler
         self.genresDiskFilename = genresDiskFilename
         self.genresV2DiskFilename = genresV2DiskFilename
         self.studiosDiskFilename = studiosDiskFilename
@@ -73,65 +76,54 @@ final class FilterCatalog: ObservableObject {
         }
 
         activeConfiguration = configuration
-        let rest = ShikimoriRESTClient(configuration: configuration, session: session)
-        let graphql = ShikimoriGraphQLClient(configuration: configuration, session: session)
+        let rest = ShikimoriRESTClient(configuration: configuration, session: session, throttler: throttler)
+        let graphql = ShikimoriGraphQLClient(configuration: configuration, session: session, throttler: throttler)
 
         if genresState == .idle || genresState == .failed {
-            genresState = .loading
-            genresTask = Task { [weak self] in
-                do {
-                    let result = try await rest.genres()
-                    guard let self, !Task.isCancelled else { return }
-
-                    genres = Self.curatedGenres(result)
-                    genresCache.set(genres, for: domain)
-                    DiskBackup.save(cache: genresCache, filename: genresDiskFilename)
-                    genresState = .loaded
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    self?.genresState = .failed
-                }
-            }
+            genresTask = load(state: \.genresState, fetch: { try await rest.genres() }, store: { catalog, result in
+                catalog.genres = Self.curatedGenres(result)
+                catalog.genresCache.set(catalog.genres, for: domain)
+                DiskBackup.save(cache: catalog.genresCache, filename: catalog.genresDiskFilename)
+            })
         }
 
         if genresV2State == .idle || genresV2State == .failed {
-            genresV2State = .loading
-            genresV2Task = Task { [weak self] in
-                do {
-                    let result = try await graphql.genresV2()
-                    guard let self, !Task.isCancelled else { return }
+            genresV2Task = load(state: \.genresV2State, fetch: { try await graphql.genresV2() }, store: { catalog, result in
+                let curated = Self.curatedGenresV2(result)
+                guard !curated.isEmpty else { throw URLError(.cannotParseResponse) }
 
-                    let curated = Self.curatedGenresV2(result)
-                    guard !curated.isEmpty else {
-                        genresV2State = .failed
-                        return
-                    }
-                    genresV2 = curated
-                    genresV2Cache.set(genresV2, for: domain)
-                    DiskBackup.save(cache: genresV2Cache, filename: genresV2DiskFilename)
-                    genresV2State = .loaded
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    self?.genresV2State = .failed
-                }
-            }
+                catalog.genresV2 = curated
+                catalog.genresV2Cache.set(curated, for: domain)
+                DiskBackup.save(cache: catalog.genresV2Cache, filename: catalog.genresV2DiskFilename)
+            })
         }
 
         if studiosState == .idle || studiosState == .failed {
-            studiosState = .loading
-            studiosTask = Task { [weak self] in
-                do {
-                    let result = try await rest.studios()
-                    guard let self, !Task.isCancelled else { return }
+            studiosTask = load(state: \.studiosState, fetch: { try await rest.studios() }, store: { catalog, result in
+                catalog.studios = Self.deduplicated(result)
+                catalog.studiosCache.set(catalog.studios, for: domain)
+                DiskBackup.save(cache: catalog.studiosCache, filename: catalog.studiosDiskFilename)
+            })
+        }
+    }
 
-                    studios = Self.deduplicated(result)
-                    studiosCache.set(studios, for: domain)
-                    DiskBackup.save(cache: studiosCache, filename: studiosDiskFilename)
-                    studiosState = .loaded
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    self?.studiosState = .failed
-                }
+    private func load<Item>(
+        state: ReferenceWritableKeyPath<FilterCatalog, LoadState>,
+        fetch: @escaping @MainActor () async throws -> [Item],
+        store: @escaping (FilterCatalog, [Item]) throws -> Void
+    ) -> Task<Void, Never> {
+        self[keyPath: state] = .loading
+
+        return Task { [weak self] in
+            do {
+                let items = try await fetch()
+                guard let self, !Task.isCancelled else { return }
+
+                try store(self, items)
+                self[keyPath: state] = .loaded
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?[keyPath: state] = .failed
             }
         }
     }

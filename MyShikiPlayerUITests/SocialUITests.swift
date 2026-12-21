@@ -34,7 +34,7 @@ extension MyShikiPlayerUITests {
         back.click()
 
         XCTAssertTrue(newsTopic.waitForExistence(timeout: 5))
-        XCTAssertTrue(menu.label.contains("Новости"))
+        XCTAssertTrue(menu.title.contains("Новости"), menu.debugDescription)
         menu.click()
         let articlesItem = app.menuItems["Статьи"]
         XCTAssertTrue(articlesItem.waitForExistence(timeout: 5))

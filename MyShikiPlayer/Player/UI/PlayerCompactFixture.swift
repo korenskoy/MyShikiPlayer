@@ -48,8 +48,7 @@ final class PlayerCompactFixtureModel: ObservableObject {
             session: session,
             catalog: catalog,
             auth: auth,
-            autoWatchStatus: autoWatchStatus,
-            onRetryAutoWatch: {},
+            autoWatch: (autoWatchStatus, {}),
             downloadModel: episodeDownloadModel,
             onClose: {}
         )

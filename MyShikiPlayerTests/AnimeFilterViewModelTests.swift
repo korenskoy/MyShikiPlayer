@@ -125,7 +125,11 @@ final class AnimeFilterViewModelTests: XCTestCase {
     if let facet = facets.first(where: { $0.label == "Без жанра №10" }) { filter.remove(facet) }
     XCTAssertTrue(filter.excludedGenreIds.isEmpty)
   }
+}
 
+// MARK: - Seasons and genres
+
+extension AnimeFilterViewModelTests {
   func testSeasonExpressionsValidateYearsOrderAndRawValues() {
     XCTAssertEqual(
       AnimeSeasonExpression.range(fromText: " 2001 ", toText: "2009"),

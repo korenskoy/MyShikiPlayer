@@ -50,8 +50,8 @@ final class NetworkLogStore: ObservableObject {
         statusCode: Int?,
         duration: TimeInterval,
         responseBytes: Int?,
-        responsePreview: String?,
-        errorDescription: String?
+        responsePreview: String? = nil,
+        errorDescription: String? = nil
     ) {
         guard Self.isEnabled else { return }
         let statusPart = statusCode.map { "\($0)" } ?? "ERR"

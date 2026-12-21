@@ -70,20 +70,39 @@ final class EpisodeExternalPlayerTests: XCTestCase {
         XCTAssertFalse(SavedEpisodeFilePolicy.isValid(URL(string: "https://cdn.example/video.mp4")!))
     }
 
+    private func downloadService() throws -> EpisodeDownloadService {
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/episode-av.mp4")
+        let payload = try Data(contentsOf: fixture)
+        let urlSession = MockURLSession.make { request in
+            (
+                HTTPURLResponse(
+                    url: request.url!, statusCode: 200, httpVersion: nil,
+                    headerFields: ["Content-Type": "video/mp4", "Content-Length": "\(payload.count)"]
+                )!,
+                payload
+            )
+        }
+        return EpisodeDownloadService(
+            session: urlSession, capacity: { _ in Int64(payload.count) + 1 }
+        )
+    }
+
+    private func episodeSource(_ name: String) -> PlaybackSession.MediaSource {
+        let sessionURL = URL(string: "https://cdn.example/\(name).mp4")!
+        return PlaybackSession.MediaSource(
+            provider: .anime365, streamURL: sessionURL, qualityLabel: "720p",
+            studioLabel: "Студия", studioId: 7, openingRangeSeconds: nil,
+            endingRangeSeconds: nil, episode: 1, title: "Тестовый сериал"
+        )
+    }
+
     @MainActor
     func testFinishedSaveListsPlayersAndOpeningPausesWithoutMarkingWatched() async throws {
         let root = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let destination = root.appendingPathComponent("episode.mp4")
-        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/episode-av.mp4")
-        let payload = try Data(contentsOf: fixture)
-        let sessionURL = URL(string: "https://cdn.example/episode.mp4")!
-        let source = PlaybackSession.MediaSource(
-            provider: .anime365, streamURL: sessionURL, qualityLabel: "720p",
-            studioLabel: "Студия", studioId: 7, openingRangeSeconds: nil,
-            endingRangeSeconds: nil, episode: 1, title: "Тестовый сериал"
-        )
+        let source = episodeSource("episode")
         let playback = PlaybackSession(sourceRegistry: SourceRegistry(adapters: [:]))
         playback.select(source: source)
         let watchedCount = ExternalTestBox<Int>(0)
@@ -96,18 +115,7 @@ final class EpisodeExternalPlayerTests: XCTestCase {
             name: "Тестовый плеер",
             applicationURL: URL(fileURLWithPath: "/Applications/TestPlayer.app")
         )
-        let urlSession = MockURLSession.make { request in
-            (
-                HTTPURLResponse(
-                    url: request.url!, statusCode: 200, httpVersion: nil,
-                    headerFields: ["Content-Type": "video/mp4", "Content-Length": "\(payload.count)"]
-                )!,
-                payload
-            )
-        }
-        let service = EpisodeDownloadService(
-            session: urlSession, capacity: { _ in Int64(payload.count) + 1 }
-        )
+        let service = try downloadService()
         let model = PlayerEpisodeDownloadModel(
             service: service,
             chooseDestination: { _ in destination },
@@ -122,25 +130,12 @@ final class EpisodeExternalPlayerTests: XCTestCase {
             }
         )
 
-        model.save(from: playback)
-        let result = await waitForFinished(model)
-        let savedURL = try XCTUnwrap(result, "Unexpected save state \(model.phase)")
-        XCTAssertEqual(savedURL.standardizedFileURL, destination.standardizedFileURL)
-        XCTAssertEqual(
-            providerCalls.get().map(\.standardizedFileURL),
-            [destination.standardizedFileURL]
+        try await checkSavedFile(
+            model, playback: playback, destination: destination, player: player, providerCalls: providerCalls
         )
-        XCTAssertEqual(model.externalPlayers, [player])
-        XCTAssertNil(model.openError)
 
-        playback.engine.load(url: destination, autoPlay: false)
+        try await checkPlayback(playback, file: destination)
         defer { playback.engine.stopAndUnload() }
-        for _ in 0..<200 where !playback.engine.canStartPlayback {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        XCTAssertTrue(playback.engine.canStartPlayback)
-        playback.engine.play()
-        XCTAssertTrue(playback.engine.isPlaying)
 
         await model.openSavedFile(with: player)
         XCTAssertEqual(opened.get().count, 1)
@@ -157,13 +152,35 @@ final class EpisodeExternalPlayerTests: XCTestCase {
         XCTAssertEqual(opened.get().count, 2)
         XCTAssertEqual(model.openError, "Не удалось открыть файл во внешнем плеере.")
 
-        let otherSource = PlaybackSession.MediaSource(
-            provider: .anime365,
-            streamURL: URL(string: "https://cdn.example/episode2.mp4")!,
-            qualityLabel: "720p", studioLabel: "Студия", studioId: 7,
-            openingRangeSeconds: nil, endingRangeSeconds: nil,
-            episode: 1, title: "Тестовый сериал"
+        try await checkUnavailableFile(
+            model, playback: playback, destination: destination, player: player, opened: opened
         )
+    }
+
+    @MainActor
+    private func checkSavedFile(
+        _ model: PlayerEpisodeDownloadModel, playback: PlaybackSession, destination: URL,
+        player: ExternalVideoPlayer, providerCalls: ExternalTestBox<[URL]>
+    ) async throws {
+        model.save(from: playback)
+        let result = await waitForFinished(model)
+        let savedURL = try XCTUnwrap(result, "Unexpected save state \(model.phase)")
+        XCTAssertEqual(savedURL.standardizedFileURL, destination.standardizedFileURL)
+        XCTAssertEqual(
+            providerCalls.get().map(\.standardizedFileURL),
+            [destination.standardizedFileURL]
+        )
+        XCTAssertEqual(model.externalPlayers, [player])
+        XCTAssertNil(model.openError)
+    }
+
+    @MainActor
+    private func checkUnavailableFile(
+        _ model: PlayerEpisodeDownloadModel, playback: PlaybackSession, destination: URL,
+        player: ExternalVideoPlayer, opened: ExternalTestBox<[(URL, ExternalVideoPlayer)]>
+    ) async throws {
+        let source = try XCTUnwrap(playback.selectedSource)
+        let otherSource = episodeSource("episode2")
         playback.select(source: otherSource)
         let countBefore = opened.get().count
         await model.openSavedFile(with: player)
@@ -175,6 +192,17 @@ final class EpisodeExternalPlayerTests: XCTestCase {
         await model.openSavedFile(with: player)
         XCTAssertEqual(opened.get().count, countBefore)
         XCTAssertEqual(model.openError, "Сохранённый файл недоступен.")
+    }
+
+    @MainActor
+    private func checkPlayback(_ playback: PlaybackSession, file destination: URL) async throws {
+        playback.engine.load(url: destination, autoPlay: false)
+        for _ in 0..<200 where !playback.engine.canStartPlayback {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(playback.engine.canStartPlayback)
+        playback.engine.play()
+        XCTAssertTrue(playback.engine.isPlaying)
     }
 }
 

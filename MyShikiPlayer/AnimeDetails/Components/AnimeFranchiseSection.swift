@@ -92,28 +92,7 @@ struct AnimeFranchiseSection: View {
                     .accessibilityIdentifier("details.franchise.current")
                 }
                 if let next {
-                    Button {
-                        onOpen(next)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text("ДАЛЕЕ")
-                                .font(.dsMono(10, weight: .semibold))
-                                .tracking(1.1)
-                                .foregroundStyle(theme.fg3)
-                            Text(next.displayTitle(for: language))
-                                .font(.dsBody(12, weight: .semibold))
-                                .foregroundStyle(theme.accent)
-                                .lineLimit(1)
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(theme.accent)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Ближайшее непросмотренное продолжение")
-                    .accessibilityLabel("Ближайшее непросмотренное продолжение: \(next.displayTitle(for: language))")
-                    .accessibilityIdentifier("details.franchise.next")
+                    nextSeasonButton(next)
                 }
             }
             .padding(.horizontal, 12)
@@ -128,6 +107,31 @@ struct AnimeFranchiseSection: View {
                     .stroke(theme.chipBr, lineWidth: 1)
             )
         }
+    }
+
+    private func nextSeasonButton(_ next: AnimeListItem) -> some View {
+        Button {
+            onOpen(next)
+        } label: {
+            HStack(spacing: 6) {
+                Text("ДАЛЕЕ")
+                    .font(.dsMono(10, weight: .semibold))
+                    .tracking(1.1)
+                    .foregroundStyle(theme.fg3)
+                Text(next.displayTitle(for: language))
+                    .font(.dsBody(12, weight: .semibold))
+                    .foregroundStyle(theme.accent)
+                    .lineLimit(1)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(theme.accent)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Ближайшее непросмотренное продолжение")
+        .accessibilityLabel("Ближайшее непросмотренное продолжение: \(next.displayTitle(for: language))")
+        .accessibilityIdentifier("details.franchise.next")
     }
 
     private func modeSwitch(showOptions: Bool) -> some View {

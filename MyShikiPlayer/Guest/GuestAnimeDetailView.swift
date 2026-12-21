@@ -76,34 +76,7 @@ struct GuestAnimeDetailView: View {
 
     private func detailContent(_ detail: AnimeDetail) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 18) {
-                GuestPosterImage(
-                    loader: posterLoader,
-                    itemId: item.id,
-                    image: detail.image ?? item.image
-                )
-                .frame(width: 110, height: 165)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(displayTitle(for: detail))
-                        .font(.dsTitle(26, weight: .bold))
-                        .foregroundStyle(theme.fg)
-                        .accessibilityIdentifier("guest.detail.title")
-                    if let alternate = alternateTitle(for: detail) {
-                        Text(alternate)
-                            .font(.dsMono(11))
-                            .foregroundStyle(theme.fg3)
-                    }
-                    FlowLayout(spacing: 6) {
-                        ForEach(metadata(for: detail), id: \.self) { value in
-                            DSChip(title: value, size: .small, mono: true)
-                        }
-                    }
-                    Text("Возрастной рейтинг: \(ratingText(for: detail))")
-                        .font(.dsBody(12))
-                        .foregroundStyle(theme.fg2)
-                        .accessibilityIdentifier("guest.detail.rating")
-                }
-            }
+            detailHeader(detail)
 
             if let description = nonEmpty(ShikimoriText.toPlain(nonEmpty(detail.descriptionHtml) ?? detail.description)) {
                 Text(description)
@@ -128,6 +101,37 @@ struct GuestAnimeDetailView: View {
                     .font(.dsBody(12))
                     .foregroundStyle(theme.fg3)
                 Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private func detailHeader(_ detail: AnimeDetail) -> some View {
+        HStack(alignment: .top, spacing: 18) {
+            GuestPosterImage(
+                loader: posterLoader,
+                itemId: item.id,
+                image: detail.image ?? item.image
+            )
+            .frame(width: 110, height: 165)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(displayTitle(for: detail))
+                    .font(.dsTitle(26, weight: .bold))
+                    .foregroundStyle(theme.fg)
+                    .accessibilityIdentifier("guest.detail.title")
+                if let alternate = alternateTitle(for: detail) {
+                    Text(alternate)
+                        .font(.dsMono(11))
+                        .foregroundStyle(theme.fg3)
+                }
+                FlowLayout(spacing: 6) {
+                    ForEach(metadata(for: detail), id: \.self) { value in
+                        DSChip(title: value, size: .small, mono: true)
+                    }
+                }
+                Text("Возрастной рейтинг: \(ratingText(for: detail))")
+                    .font(.dsBody(12))
+                    .foregroundStyle(theme.fg2)
+                    .accessibilityIdentifier("guest.detail.rating")
             }
         }
     }

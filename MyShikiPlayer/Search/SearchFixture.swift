@@ -14,36 +14,36 @@ enum SearchFixture {
     guard enabled else { return nil }
     if alwaysFails { throw URLError(.notConnectedToInternet) }
     if alwaysEmpty { return [] }
-    let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     guard !needle.isEmpty else { return [] }
     switch mode {
     case .anime:
       return []
     case .characters:
-      guard needle.localizedCaseInsensitiveContains("naruto") else { return [] }
+      guard needle.contains("naruto") || needle.contains("наруто") else { return [] }
       return [.person(AnimeRolePersonREST(
         id: 501, name: "Naruto Uzumaki", russian: "Наруто Узумаки", image: nil, url: nil
       ))]
     case .people:
-      if needle.localizedCaseInsensitiveContains("junko") {
+      if needle.contains("junko") || needle.contains("дзюнко") {
         return [.person(AnimeRolePersonREST(
           id: 601, name: "Junko Takeuchi", russian: "Дзюнко Такэути", image: nil, url: nil
         ))]
       }
-      if needle.localizedCaseInsensitiveContains("ishizuka") {
+      if needle.contains("ishizuka") {
         return [.person(AnimeRolePersonREST(
           id: 357, name: "Ishizuka", russian: "Исидзука", image: nil, url: nil
         ))]
       }
       return []
     case .manga:
-      guard needle.localizedCaseInsensitiveContains("berserk") else { return [] }
+      guard needle.contains("berserk") || needle.contains("берсерк") else { return [] }
       return [.manga(MangaREST(
         id: 2, name: "Berserk", russian: "Берсерк", image: nil,
         url: "/mangas/2-berserk", kind: "manga", volumes: 41, chapters: 364
       ))]
     case .ranobe:
-      guard needle.localizedCaseInsensitiveContains("sword") else { return [] }
+      guard needle.contains("sword") || needle.contains("мастера") else { return [] }
       return [.manga(MangaREST(
         id: 21479, name: "Sword Art Online", russian: "Мастера меча онлайн", image: nil,
         url: "/ranobe/z21479-sword-art-online", kind: "light_novel", volumes: 0, chapters: 50

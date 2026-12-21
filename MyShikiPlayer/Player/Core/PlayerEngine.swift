@@ -184,7 +184,11 @@ final class PlayerEngine: ObservableObject {
     func seek(delta: Double) {
         seek(seconds: currentTime + delta)
     }
+}
 
+// MARK: - Player observations
+
+private extension PlayerEngine {
     private func configureBindings() {
         NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)
             .receive(on: DispatchQueue.main)
