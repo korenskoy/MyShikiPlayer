@@ -39,6 +39,7 @@ struct SettingsView: View {
                         Anime365SettingsSection(onConnected: onAnime365Connected)
                             .id("anime365")
                         subtitlesSection
+                        SettingsTransferSection(defaults: .standard, subtitleSettings: .shared)
                         diagnosticsSection
                         updatesSection
                         cacheSection

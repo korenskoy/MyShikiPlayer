@@ -15,7 +15,11 @@ struct MyShikiPlayerApp: App {
     var body: some Scene {
         Window("MyShikiPlayer", id: "main") {
             #if DEBUG
-            if ThemeSettingsFixture.enabled {
+            if SettingsTransferFixture.enabled {
+                SettingsTransferFixtureHost()
+                .defaultAppStorage(SettingsTransferFixture.defaults)
+                .frame(minWidth: 520, minHeight: 560)
+            } else if ThemeSettingsFixture.enabled {
                 ThemeSettingsFixtureHost()
                 .defaultAppStorage(ThemeSettingsFixture.defaults)
                 .frame(minWidth: 520, minHeight: 460)

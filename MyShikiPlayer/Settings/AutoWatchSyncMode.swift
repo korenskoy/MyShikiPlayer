@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Policy for automatic Shikimori episode marks triggered by playback.
 /// Local watch position and manual episode marks are independent of this mode.
-enum AutoWatchSyncMode: String, CaseIterable, Identifiable, Equatable, Sendable {
+enum AutoWatchSyncMode: String, CaseIterable, Identifiable, Equatable, Codable, Sendable {
     case manual
     case listedOnly
     case addWhileWatching

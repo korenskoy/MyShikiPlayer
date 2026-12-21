@@ -91,17 +91,8 @@ struct SubtitleSettingsView: View {
   }
 
   private var fontFamilyPicker: some View {
-    let families = [
-      "SF Pro Display",
-      "SF Pro Text",
-      "SF Pro Rounded",
-      "SF Mono",
-      "Helvetica Neue",
-      "Avenir Next",
-      "Menlo"
-    ]
-    return Picker("Шрифт", selection: $settings.fontFamily) {
-      ForEach(families, id: \.self) { family in
+    Picker("Шрифт", selection: $settings.fontFamily) {
+      ForEach(SubtitleSettings.availableFontFamilies, id: \.self) { family in
         Text(family).tag(family)
       }
     }

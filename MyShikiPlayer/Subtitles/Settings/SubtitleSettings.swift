@@ -11,14 +11,14 @@ import Observation
 
 // MARK: - Enums
 
-enum SubtitlePreferredLanguage: String, CaseIterable, Sendable {
+enum SubtitlePreferredLanguage: String, CaseIterable, Codable, Sendable {
   case auto
   case subRu
   case subEn
   case off
 }
 
-enum SubtitleFontWeight: String, CaseIterable, Sendable {
+enum SubtitleFontWeight: String, CaseIterable, Codable, Sendable {
   case regular
   case medium
   case semibold
@@ -36,7 +36,7 @@ enum SubtitleFontWeight: String, CaseIterable, Sendable {
   }
 }
 
-enum SubtitleBackgroundStyle: String, CaseIterable, Sendable {
+enum SubtitleBackgroundStyle: String, CaseIterable, Codable, Sendable {
   case none
   case shadow
   case box
@@ -470,4 +470,16 @@ final class SubtitleSettings {
   func resolvedAPILanguageFilter(locale: Locale) -> String? {
     resolvedLanguage(locale: locale)?.apiToken
   }
+}
+
+extension SubtitleSettings {
+  nonisolated static let availableFontFamilies: [String] = [
+    "SF Pro Display",
+    "SF Pro Text",
+    "SF Pro Rounded",
+    "SF Mono",
+    "Helvetica Neue",
+    "Avenir Next",
+    "Menlo"
+  ]
 }

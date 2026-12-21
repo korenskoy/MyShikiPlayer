@@ -9,7 +9,7 @@
 
 import Foundation
 
-enum TitleLanguage: String, CaseIterable, Identifiable, Sendable {
+enum TitleLanguage: String, CaseIterable, Identifiable, Codable, Sendable {
     case russian
     case romaji
 
