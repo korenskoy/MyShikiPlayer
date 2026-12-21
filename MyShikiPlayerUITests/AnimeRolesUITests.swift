@@ -29,12 +29,19 @@ extension MyShikiPlayerUITests {
         let expand = app.buttons["details.roles.expand.501"]
         XCTAssertTrue(expand.waitForExistence(timeout: 5))
         expand.click()
-        XCTAssertTrue(app.buttons["details.roles.voice.open.601"].waitForExistence(timeout: 5))
+        let actor = app.buttons["details.roles.voice.open.601"]
+        XCTAssertTrue(actor.waitForExistence(timeout: 5))
+        actor.click()
+
+        let close = app.buttons["entitySheet.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
 
         let search = app.textFields["details.roles.search"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.click()
-        search.typeText("naruto")
+        search.typeText(usesCyrillic ? "наруто" : "naruto")
         XCTAssertTrue(app.buttons["details.roles.expand.501"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["details.roles.expand.502"].waitForNonExistence(timeout: 5))
         app.buttons["details.roles.close"].click()

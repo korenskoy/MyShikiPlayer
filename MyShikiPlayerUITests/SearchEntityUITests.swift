@@ -8,7 +8,7 @@ import XCTest
 
 extension MyShikiPlayerUITests {
   // XCTest can send Command shortcuts when the active keyboard cannot type Latin characters.
-  private var usesCyrillic: Bool {
+  var usesCyrillic: Bool {
     localizedKey(kVK_ANSI_X, fallback: "x") == "ч"
   }
 

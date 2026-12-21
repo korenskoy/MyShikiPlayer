@@ -20,6 +20,8 @@ extension MyShikiPlayerUITests {
             .containing(.button, identifier: "player.compact.toggle")
             .firstMatch
         XCTAssertTrue(originalWindow.waitForExistence(timeout: 5))
+        let video = app.buttons["player.video.playPause"]
+        XCTAssertTrue(video.isHittable)
         let originalFrame = originalWindow.frame
         toggle.click()
 
@@ -39,6 +41,7 @@ extension MyShikiPlayerUITests {
         XCTAssertTrue(waitUntil(timeout: 5) {
             compactWindow.frame.width < originalFrame.width && compactWindow.frame.width <= 520
         })
+        XCTAssertTrue(video.isHittable)
 
         exit.click()
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))

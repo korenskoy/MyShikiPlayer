@@ -26,7 +26,9 @@ extension MyShikiPlayerUITests {
 
         let title = app.staticTexts["entitySheet.title"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 5))
-        XCTAssertEqual(title.label, "Наруто Узумаки")
+        XCTAssertEqual(title.value as? String, "Наруто Узумаки")
+        let close = app.buttons["entitySheet.close"]
+        XCTAssertTrue(close.isHittable)
         XCTAssertTrue(app.buttons["entitySheet.web"].exists)
 
         let actor = app.buttons["entitySheet.open.person.601"]
@@ -34,7 +36,8 @@ extension MyShikiPlayerUITests {
         actor.click()
         let personWork = app.buttons.matching(identifier: "entitySheet.anime.203").firstMatch
         XCTAssertTrue(personWork.waitForExistence(timeout: 5))
-        XCTAssertEqual(title.label, "Дзюнко Такэути")
+        XCTAssertEqual(title.value as? String, "Дзюнко Такэути")
+        XCTAssertTrue(close.isHittable)
         XCTAssertTrue(app.buttons["entitySheet.web"].exists)
         personWork.click()
         XCTAssertTrue(app.staticTexts["details.fixtureOpenedAnime.203"].waitForExistence(timeout: 5))

@@ -256,6 +256,7 @@ struct PlayerEpisodeDownloadBanner: View {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .stroke(theme.line, lineWidth: 1)
                 )
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("player.save.banner")
         }
     }

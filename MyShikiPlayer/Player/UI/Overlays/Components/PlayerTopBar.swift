@@ -56,18 +56,7 @@ struct PlayerTopBar: View {
                 Spacer(minLength: 0)
                 if canSaveEpisode {
                     Button(action: onSaveEpisode) {
-                        Image(systemName: "arrow.down.circle")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.white.opacity(isSavingEpisode ? 0.3 : 0.7))
-                            .frame(width: 30, height: 30)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(Color.white.opacity(0.06))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .stroke(Color.white.opacity(0.15), lineWidth: 1)
-                            )
+                        PlayerTopBarIcon(name: .download)
                     }
                     .buttonStyle(.plain)
                     .disabled(isSavingEpisode)
@@ -77,37 +66,14 @@ struct PlayerTopBar: View {
                 }
                 PlayerShareMenu(content: shareContent, currentTime: shareCurrentTime)
                 Button(action: onToggleAlwaysOnTop) {
-                    DSIcon(
-                        name: isAlwaysOnTop ? .pinFill : .pin,
-                        size: 14,
-                        weight: .semibold
-                    )
-                    .foregroundStyle(Color.white.opacity(isAlwaysOnTop ? 1.0 : 0.7))
-                    .frame(width: 30, height: 30)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(isAlwaysOnTop ? Color.white.opacity(0.18) : Color.white.opacity(0.06))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .stroke(Color.white.opacity(0.15), lineWidth: 1)
-                    )
-                    .animation(.easeInOut(duration: 0.15), value: isAlwaysOnTop)
+                    PlayerTopBarIcon(name: .pin, isActive: isAlwaysOnTop)
                 }
                 .buttonStyle(.plain)
                 .help(isAlwaysOnTop ? "Поверх других окон: вкл" : "Поверх других окон: выкл")
+                .accessibilityLabel("Поверх других окон")
+                .accessibilityValue(isAlwaysOnTop ? "Включено" : "Выключено")
                 Button(action: onToggleCompact) {
-                    DSIcon(name: .pip, size: 14, weight: .semibold)
-                        .foregroundStyle(Color.white.opacity(0.7))
-                        .frame(width: 30, height: 30)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(Color.white.opacity(0.06))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .stroke(Color.white.opacity(0.15), lineWidth: 1)
-                        )
+                    PlayerTopBarIcon(name: .pip)
                 }
                 .buttonStyle(.plain)
                 .help("Компактное окно поверх других")
@@ -132,5 +98,22 @@ struct PlayerTopBar: View {
             )
             .allowsHitTesting(false)
         )
+    }
+}
+
+struct PlayerTopBarIcon: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let name: DSIconName
+    var isActive = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        DSIcon(name: name, size: 14, weight: .semibold)
+            .foregroundStyle(Color.white.opacity(isEnabled ? 0.9 : 0.4))
+            .frame(width: 30, height: 30)
+            .background(Color.white.opacity(isActive ? 0.24 : 0.06), in: shape)
+            .overlay(shape.stroke(Color.white.opacity(isActive ? 0.5 : 0.15), lineWidth: 1))
+            .contentShape(Rectangle())
+            .animation(.easeInOut(duration: 0.15), value: isActive)
     }
 }

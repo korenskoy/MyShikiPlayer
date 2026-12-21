@@ -156,6 +156,7 @@ struct AnimeRolesListSheet: View {
                         .font(.dsMono(10, weight: .semibold))
                         .tracking(1.2)
                         .foregroundStyle(theme.fg3)
+                        .accessibilityIdentifier("details.roles.voice.\(characterId)")
                     FlowLayout(spacing: 8, runSpacing: 8) {
                         ForEach(actors, id: \.id) { actor in
                             voiceActorLink(actor)
@@ -163,7 +164,6 @@ struct AnimeRolesListSheet: View {
                     }
                 }
                 .padding(.top, 2)
-                .accessibilityIdentifier("details.roles.voice.\(characterId)")
             }
         case .failed(let message):
             VStack(alignment: .leading, spacing: 8) {
@@ -214,33 +214,11 @@ struct AnimeRolesListSheet: View {
     }
 
     private func voiceActorLink(_ actor: AnimeRolePersonREST) -> some View {
-        Button {
+        AnimeRoleButton(person: actor) {
             entityPresentation = ShikimoriEntityPresentation(
                 route: .person(id: actor.id), seed: actor
             )
-        } label: {
-            HStack(spacing: 6) {
-                AnimeRoleAvatar(person: actor, size: 24)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(actor.displayName)
-                        .font(.dsBody(12, weight: .semibold))
-                        .foregroundStyle(theme.fg)
-                    if actor.name != actor.displayName {
-                        Text(actor.name)
-                            .font(.dsMono(9))
-                            .foregroundStyle(theme.fg3)
-                    }
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(theme.chipBg)
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
         .accessibilityIdentifier("details.roles.voice.open.\(actor.id)")
     }
 }

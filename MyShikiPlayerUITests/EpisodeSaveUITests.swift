@@ -19,9 +19,10 @@ extension MyShikiPlayerUITests {
         XCTAssertTrue(reveal.label.contains("Finder"))
         let hint = app.staticTexts["player.save.hint"]
         XCTAssertTrue(hint.waitForExistence(timeout: 5))
-        XCTAssertTrue(hint.label.contains("субтитры"))
-        XCTAssertTrue(hint.label.contains("автосинхронизация"))
-        XCTAssertTrue(hint.label.contains("вручную"))
+        let text = try XCTUnwrap(hint.value as? String)
+        XCTAssertTrue(text.contains("субтитры"))
+        XCTAssertTrue(text.contains("автосинхронизация"))
+        XCTAssertTrue(text.contains("вручную"))
         let openIn = app.descendants(matching: .any)["player.save.openIn"]
         XCTAssertTrue(openIn.waitForExistence(timeout: 5))
         openIn.click()
@@ -82,9 +83,10 @@ extension MyShikiPlayerUITests {
 
         let error = app.staticTexts["player.save.error"]
         XCTAssertTrue(error.waitForExistence(timeout: 5))
-        XCTAssertTrue(error.label.contains("Не удалось скачать"))
-        XCTAssertFalse(error.label.contains("http"))
-        XCTAssertFalse(error.label.contains("/"))
+        let text = try XCTUnwrap(error.value as? String)
+        XCTAssertTrue(text.contains("Не удалось скачать"))
+        XCTAssertFalse(text.contains("http"))
+        XCTAssertFalse(text.contains("/"))
         let close = app.buttons["player.save.close"]
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         close.click()

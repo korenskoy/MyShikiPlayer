@@ -74,12 +74,12 @@ struct ShikimoriEntitySheet: View {
                     onOpenEntity: { next, seed in openEntity(next, seed: seed) }
                 )
             }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть") { onClose() }
-                        .accessibilityIdentifier("entitySheet.close")
-                }
-            }
+        }
+        .safeAreaInset(edge: .bottom, alignment: .trailing, spacing: 0) {
+            DSButton("Закрыть", variant: .secondary, size: .small, action: onClose)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("entitySheet.close")
+                .padding(16)
         }
         .frame(minWidth: 660, minHeight: 540)
         .background(theme.bg)
@@ -266,15 +266,17 @@ struct ShikimoriEntityDetailView: View {
                     .foregroundStyle(theme.fg3)
                     .accessibilityIdentifier("entitySheet.actors.empty")
             } else {
-                ForEach(Array(actors.enumerated()), id: \.offset) { _, actor in
+                ForEach(actors, id: \.id) { actor in
+                    let actorRoute = ShikimoriEntityRoute.person(id: actor.id)
                     EntityPersonRow(
                         seed: actor,
                         title: actor.displayName,
                         subtitle: actor.name != actor.displayName ? actor.name : nil,
                         identifier: "entitySheet.open.person.\(actor.id)"
                     ) {
-                        onOpenEntity(.person(id: actor.id), actor)
+                        onOpenEntity(actorRoute, actor)
                     }
+                    .id(actorRoute)
                 }
             }
         }

@@ -72,10 +72,7 @@ struct PlayerView: View {
                     isVisible: isOverlayVisible,
                     canSaveEpisode: downloadSourceIdentity != nil && !downloadModel.isActive,
                     onSaveEpisode: { downloadModel.save(from: session) },
-                    onTogglePlay: {
-                        session.engine.playOrPause()
-                        revealOverlayAndScheduleHide()
-                    },
+                    onTogglePlay: togglePlayback,
                     onExitCompact: { windowMode.exitCompact() }
                 )
                 .ignoresSafeArea()
@@ -252,9 +249,15 @@ struct PlayerView: View {
         PlayerContainerView(player: session.engine.player)
             .background(Color.black)
             .ignoresSafeArea()
-            .onTapGesture {
-                session.engine.playOrPause()
-                revealOverlayAndScheduleHide()
+            .overlay {
+                // AVPlayerView handles mouse events before a gesture attached to it can fire.
+                Button(action: togglePlayback) {
+                    Color.clear.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .accessibilityLabel("Воспроизведение или пауза")
+                .accessibilityIdentifier("player.video.playPause")
             }
             .onHover { hovering in
                 guard hovering else { return }
@@ -269,6 +272,11 @@ struct PlayerView: View {
 
     private var downloadSourceIdentity: EpisodeDownloadSource? {
         EpisodeDownloadSource.current(in: session)
+    }
+
+    private func togglePlayback() {
+        session.engine.playOrPause()
+        revealOverlayAndScheduleHide()
     }
 }
 

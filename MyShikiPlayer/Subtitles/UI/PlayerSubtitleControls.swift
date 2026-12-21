@@ -46,11 +46,9 @@ struct SubtitleMenu: View {
           .padding(.horizontal, 6)
           .padding(.vertical, 8)
       } else {
-        ViewThatFits(in: .vertical) {
-          picker.fixedSize(horizontal: false, vertical: true)
-          ScrollView { picker }
-        }
-        .frame(maxHeight: 480)
+        ScrollView { picker }
+          .frame(maxHeight: 480)
+          .fixedSize(horizontal: false, vertical: true)
 
         if store.isLoadingTracks {
           ProgressView("Поиск других дорожек…")

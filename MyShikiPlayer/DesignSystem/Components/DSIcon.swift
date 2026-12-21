@@ -42,7 +42,8 @@ enum DSIconName: String, CaseIterable {
     case speed
     case pip
     case pin
-    case pinFill
+    case share
+    case download
     case info
     case refresh
     case arrowUp
@@ -90,9 +91,10 @@ enum DSIconName: String, CaseIterable {
         case .link:      return "link"
         case .safari:    return "safari"
         case .speed:     return "gauge.with.dots.needle.50percent"
-        case .pip:       return "pip.enter"
+        case .pip:       return "pip"
         case .pin:       return "pin"
-        case .pinFill:   return "pin.fill"
+        case .share:     return "square.and.arrow.up"
+        case .download:  return "arrow.down.circle"
         case .info:      return "info.circle"
         case .refresh:   return "arrow.clockwise"
         case .arrowUp:   return "arrow.up"

@@ -90,19 +90,11 @@ struct PlayerShareMenu: View {
             Button("Без времени") { share(includeTime: false) }
                 .accessibilityIdentifier("player.share.withoutTime")
         } label: {
-            Image(systemName: "square.and.arrow.up")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(content != nil ? 0.7 : 0.3))
+            PlayerTopBarIcon(name: .share)
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .frame(width: 30, height: 30)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .stroke(Color.white.opacity(0.15), lineWidth: 1)
-                .allowsHitTesting(false)
-        )
         .disabled(content == nil)
         .help(content != nil ? "Поделиться серией" : "Поделиться: нет данных о тайтле")
         .accessibilityLabel("Поделиться")
